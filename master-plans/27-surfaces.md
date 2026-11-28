@@ -1,5 +1,8 @@
 # Master plan 27: Surfaces
 
+Todo lists, documents, and calendars are artifacts now, of the types `todo`,
+`rich_document`, and `calendar`, not Surfaces.
+
 A Surface is an instance of a predefined feature with a strict API inside the
 agent. Its ID is a CUID2, and multiple todo-list Surfaces may exist. A todo
 list is one Surface; a calendar is another possible Surface type. The API lists
@@ -8,7 +11,7 @@ from their sidebar, and every person has their own list and order. Each
 Surface records the people who joined it so the app can show them.
 Members live inside their Surface, not in a separate list beside the catalog.
 An empty member array means nobody joined. The Todo API lives under
-`/v0/surfaces/todo`.
+`/v0/artifacts/:artifactId/todos`.
 Every Surface has a name and an optional image. Admin bots can create them
 through a tool specific to the Surface type, and can add or remove people.
 Any agent can create a document Surface, but only for the person it works for,
