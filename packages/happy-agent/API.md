@@ -656,6 +656,13 @@ with `400` naming the replacement, and its typed Surface routes answer `404`. Th
 one-off withdrawal Steve directly asked for when the three types became artifacts; no request or
 response schema changes for other Surfaces.
 
+Artifact pictures are additive and do not increment the protocol version. A daemon that has them
+reports `capabilities.artifactImages: true` from health, includes `image` on artifact objects and
+in `artifact.updated` changes, accepts `image` on `POST /v0/artifacts`, and serves
+`/v0/artifacts/:artifactId/image`. Older compatible daemons omit the field and the capability,
+ignore or refuse `image` on creation, and answer the picture routes with `404`; a client then
+shows each artifact's type glyph.
+
 Feed views are additive and do not increment the protocol version. A daemon that has them reports
 `capabilities.feedViews: true` from health, accepts `view` on `GET /v0/feed` and
 `POST /v0/feed/read-all`, and adds `view` to feed items and `unreadByView` to the feed, seen, and
@@ -1676,7 +1683,8 @@ Fields:
   `collaborativeDocuments: true` advertises collaborative documents, described under
   Rich documents. `calendarSurfaces: true` advertises calendars, described under
   Calendars. `collaborativeArtifacts: true` advertises todo lists, rich documents, and calendars
-  as artifacts, described under Collaborative artifacts. `feedViews: true` advertises the Feed's
+  as artifacts, described under Collaborative artifacts. `artifactImages: true` advertises
+  artifact pictures, described under Artifacts. `feedViews: true` advertises the Feed's
   Main and Team views, described under Feed. `systemMonitorSurfaces: true` advertises System
   Monitor Surfaces.
   `chatSurfaces: true` advertises chat Surfaces, described under Chat Surfaces.
@@ -11701,7 +11709,8 @@ clients and is inert for these types:
   Surfaces, returns `404 not_found`, exactly as for separators. No `surface.*` event names one
   again.
 - Their stored Surface records, memberships, pictures, and chats stay in storage unchanged; they
-  are no longer part of the catalog, and the artifact that replaces each one carries none of them.
+  are no longer part of the catalog. The artifact that replaces each one carries a copy of its
+  picture, and none of the rest.
 
 Chat, vault, System Monitor, and reference Surfaces are unchanged.
 
@@ -13322,13 +13331,13 @@ machine to keep in step, so the tools are the same for every agent, whichever mo
 whoever executes its other tools. They take the artifact's `artifactId` and a `path` inside it,
 under the file object's path rules below, and otherwise follow the file tools agents already know:
 
-| Tool                  | Arguments                                                                                             | Does                                                                                    |
-| --------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `create_artifact`     | `type`, `title`, `display`, `background`, `cover`, `summary`, `content`, `files`, `url`               | Issues the artifact's ID and makes version 1.0                                          |
-| `write_artifact_file` | `artifactId`, `path`, `content`                                                                       | Writes one whole text file, adding it or replacing the one there                        |
-| `edit_artifact_file`  | `artifactId`, `path`, `old_string`, `new_string`, `replace_all`                                       | Replaces exact text in one text file of the latest version                              |
-| `read_artifact_file`  | `artifactId`, `path`, `version`, `offset`, `limit`                                                    | Reads a text file as numbered lines, or shows an image                                  |
-| `update_artifact`     | `artifactId`, `title`, `display`, `background`, `cover`, `summary`, `files`, `remove`, `major`, `url` | Changes metadata or a live URL, copies files in, removes files, bumps the major version |
+| Tool                  | Arguments                                                                                                          | Does                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `create_artifact`     | `type`, `title`, `display`, `background`, `cover`, `summary`, `content`, `files`, `url`, `imagePath`               | Issues the artifact's ID and makes version 1.0                                                            |
+| `write_artifact_file` | `artifactId`, `path`, `content`                                                                                    | Writes one whole text file, adding it or replacing the one there                                          |
+| `edit_artifact_file`  | `artifactId`, `path`, `old_string`, `new_string`, `replace_all`                                                    | Replaces exact text in one text file of the latest version                                                |
+| `read_artifact_file`  | `artifactId`, `path`, `version`, `offset`, `limit`                                                                 | Reads a text file as numbered lines, or shows an image                                                    |
+| `update_artifact`     | `artifactId`, `title`, `display`, `background`, `cover`, `summary`, `files`, `remove`, `major`, `url`, `imagePath` | Changes metadata or a live URL, copies files in, removes files, bumps the major version, sets the picture |
 
 The daemon issues every artifact's ID in `create_artifact`; the model never chooses one. For a
 Markdown or HTML artifact, optional `content` supplies the complete UTF-8 text of `index.md` or
@@ -13360,6 +13369,14 @@ refused without publishing an artifact. Inline files require no access to the ag
 only `fromPath` copies undergo local-file permission checks. `update_artifact` keeps its existing
 copy-only `files` shape; later inline text changes use the artifact file tools. REST creation and
 update shapes are unchanged.
+
+`imagePath` on `create_artifact` and `update_artifact` is an absolute path on the agent's machine
+to a PNG, JPEG, or WebP of at most 8 MiB that becomes the artifact's picture, under "Pictures";
+`null` on `update_artifact` removes it. It is read through the agent's ordinary file permission
+boundary, with reviewed elevation for outside-workspace or symlink targets. Setting or removing a
+picture makes no version: an `update_artifact` call that changes only the picture makes none, and
+one that changes other things too makes one version and sets the picture with it. A repeated call
+reuses the bytes its first execution read.
 
 `edit_artifact_file` works as an exact-text edit does: `old_string` must appear exactly once in the
 latest version's text unless `replace_all` is `true`, and must differ from `new_string`; otherwise
@@ -13694,6 +13711,20 @@ post-like plain text a client shows under the title.
 Agents give a cover and summary to reports, analyses, and results people would want to see in the
 Feed; the artifact tools tell them so. Scratch and utility artifacts usually have neither.
 
+**Pictures.** Any artifact may have a picture of its own, the small image a client shows beside
+its title in lists, the sidebar, and links, as a Surface's picture is shown. It belongs to the
+artifact, not to a version: setting or removing it makes no version, changes no version's files,
+cover, or summary, and leaves `latestVersion`, `updatedBy`, `updatedSource`, and `updatedAt` as
+they are. It is not a cover: a cover is one of a version's files that sums the version up, while a
+picture names the artifact wherever it is listed. A person sets one at creation or later through
+the picture routes below; an agent through `imagePath` on `create_artifact` or `update_artifact`.
+The input is a PNG, JPEG, or WebP of at most 8 MiB decoded and 40 million pixels, sent as base64
+`data`. The daemon normalizes it to a bounded WebP with the same managed-image function as Surface
+and bot pictures, stores its own bytes, and records its ThumbHash. Invalid or oversized input is
+`400 invalid_request` and changes nothing. The artifact object carries `image`, `null` or
+`{ "thumbhash": "..." }`; there is never a caller-provided path or URL. A daemon with pictures
+reports `capabilities.artifactImages: true` from health.
+
 **Deletion.** Deleting leaves a tombstone. `status` becomes `"deleted"`, `deletedBy`,
 `deletedSource`, and `deletedAt` record the deletion, which is also the artifact's latest change,
 and the artifact leaves every list unless `includeDeleted` asks for it. The tombstone stays readable
@@ -13761,6 +13792,9 @@ updating or deleting an artifact requires `If-Match` with it.
 Fields:
 
 - `id` — stable artifact identifier.
+- `image` — the artifact's picture, `{ "thumbhash": "..." }`, or `null` for none; see
+  "Pictures". Its bytes are served by `GET /v0/artifacts/:artifactId/image`. Absent on older
+  daemons.
 - `type` — one of the types above; it never changes.
 - `title` — the latest version's title: 1–256 nonblank characters without ASCII control
   characters.
@@ -14185,6 +14219,8 @@ Request:
   `"cover.webp"`, or `null` for none. Omitted takes the type's default: an `image`'s own file or an
   `image_series`' first, and none for other types. See "Covers and summaries".
 - `summary` — optional; the first version's summary. Omitted or `null` means none.
+- `image` — optional; the artifact's picture, `{ "data": "<base64>" }`, under "Pictures".
+  Omitted means none. Daemons with `capabilities.artifactImages`.
 
 The first version's `display` is `null`.
 
@@ -14245,6 +14281,31 @@ Response — `200`: `{ "artifact": { ... } }` with the new `latestVersion`, and 
 event after commit, echoing `mutationId`. File errors are `400` and upload errors `404`, as in
 creation. `404` when no such artifact exists; `409 conflict` with `currentVersion` and `artifact`
 when `If-Match` names an older version or the artifact is deleted.
+
+### `GET /v0/artifacts/:artifactId/image`
+
+The artifact's picture: its WebP bytes with `Content-Type: image/webp`, a content-derived `ETag`,
+and the shared private image cache policy; a matching `If-None-Match` returns `304`. `404` when
+no such artifact exists, when it has no picture, or when it is deleted.
+
+### `PUT /v0/artifacts/:artifactId/image`
+
+Sets or replaces the artifact's picture. Requires `If-Match` with the artifact's `version`. The
+body is `{ "data": "<base64>", "mutationId": "..." }`, `mutationId` optional, under "Pictures".
+
+Response — `200`: `{ "artifact": { ... } }` with the new `image` and `version`, and an
+`artifact.updated` event after commit, echoing `mutationId`. A picture whose normalized bytes
+equal the stored one changes nothing, answers `200` with the artifact as it is, and emits nothing.
+Invalid or oversized input, or any other field, is `400 invalid_request`. `404` when no such
+artifact exists; `409 conflict` with `currentVersion` and `artifact` when `If-Match` names an
+older version or the artifact is deleted.
+
+### `DELETE /v0/artifacts/:artifactId/image`
+
+Removes the artifact's picture. Requires `If-Match`; the body is `{}` or
+`{ "mutationId": "..." }`. Response — `200`: `{ "artifact": { ... } }` with `image: null`, and an
+`artifact.updated` event after commit, echoing `mutationId`. Removing an absent picture changes
+nothing and emits nothing. Errors are as for `PUT`.
 
 ### `POST /v0/artifacts/:artifactId/delete`
 
@@ -14397,7 +14458,7 @@ Clients read the artifact again to see a change.
 }
 ```
 
-`id`, `mutationId`, `source`, and `summary` follow the ordinary creation rules. `files` is
+`id`, `mutationId`, `source`, `summary`, and `image` follow the ordinary creation rules. `files` is
 `400 invalid_request` for these types, as are `cover` and `background` other than `null`. Optional
 `text` is accepted only for `rich_document`, as its initial Markdown, described under
 [Rich documents](#rich-documents); `text` on any other type is `400 invalid_request`. Every other
@@ -14409,7 +14470,7 @@ artifact unchanged with `201`, as for every artifact.
 An agent creates one with `create_artifact`, giving `type` `todo`, `rich_document`, or `calendar`
 and a `title`, and for `rich_document` optionally the initial Markdown as `content`. It takes no
 `files`, `url`, `cover`, `background`, or `display`, and `content` on a todo list or calendar is
-refused. The agent is the artifact's author and the place it works in is its source, as for every
+refused. `imagePath` gives it a picture, as for any artifact. The agent is the artifact's author and the place it works in is its source, as for every
 artifact it publishes. Creation is never reviewed: the new artifact is the agent's own.
 
 #### Moving Surfaces to artifacts
@@ -14430,8 +14491,11 @@ or removing anything the Surface stored:
   with the Surface's `creatorUserId`; when the Surface had no creator, `userId` is `null`, which in
   team mode a client shows as someone unknown. `source` is `null`, and the artifact holds the one
   version 1.0 with the inert fallback file. `updatedAt` equals `createdAt`.
-- The Surface's picture, its members and their sidebar order, and its shared chat are not carried
-  over. They stay in storage unchanged. A former Surface chat's agent remains an ordinary agent.
+- The Surface's picture becomes the artifact's picture, the same normalized WebP and ThumbHash.
+- The Surface's members and their sidebar order, and its shared chat, are not carried over. A
+  former Surface chat's agent remains an ordinary agent.
+- Nothing the Surface stored is changed or removed, its picture's bytes included: the move copies
+  what it carries.
 - A Surface whose ID already names an artifact is skipped, so the move is idempotent and a daemon
   restarted halfway finishes it.
 - Important documents keep their IDs and name the `rich_document` artifacts.
@@ -16928,6 +16992,10 @@ agent's change carries none.
       routes.
       Daemons predating live-URL artifacts omit `live`; current daemons include the new version's
       `{ "url", "networkId" }`, or `null` for file content.
+    - A change of the artifact's picture is also `artifact.updated`, with the same fields as they
+      already are, since it makes no version, and the new `image`. Current daemons include
+      `image`, the picture after the change, in every `artifact.updated`; older daemons omit
+      it. Clients refetch the picture's bytes when it changed.
 - `artifact.deleted` — the artifact was deleted and is now a tombstone.
     - `artifactId` (ID string), `previousVersion`, `version`, `changes`.
     - `changes` holds `status`, `deletedBy`, `deletedSource`, `deletedAt`, `updatedBy`,
