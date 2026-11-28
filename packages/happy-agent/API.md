@@ -638,6 +638,32 @@ them includes `live` on artifact and version objects and in `artifact.updated` c
 remain unchanged: live artifacts have an inert HTML entry for older clients. Clients that
 understand `live` use the recorded URL and network instead of that entry.
 
+Collaborative artifacts are additive and do not increment the protocol version. A daemon that
+serves them reports `capabilities.collaborativeArtifacts: true` from health; clients detect them
+through that capability alone, never through the protocol number, because other servers of this
+API advertise the capability at other protocol versions. Such a daemon lists `todo`,
+`rich_document`, and `calendar` artifacts, accepts them on `POST /v0/artifacts` without `files`,
+serves their content under `/v0/artifacts/:artifactId/todos`, `/document`, and `/calendar`, adds
+`artifactId` to todos, documents, calendar events, their events and live frames, and their search
+results, adds `promptDocument` to `rich_document` artifacts, and accepts the `artifact` viewers
+target. Older compatible daemons omit the capability, refuse those types with `400`, and answer
+the content routes with `404`; clients then keep using todo, document, and calendar Surfaces. A
+client that does not know the new types shows them as it shows any unknown type: the title, and
+the inert fallback entry. Against a current daemon, the old Surface API is inert for these three
+types, as described under [Withdrawn Surface types](#withdrawn-surface-types): an older client
+sees no todo lists, documents, or calendars in the Surface catalog, its creation of one is refused
+with `400` naming the replacement, and its typed Surface routes answer `404`. This is the
+one-off withdrawal Steve directly asked for when the three types became artifacts; no request or
+response schema changes for other Surfaces.
+
+Feed views are additive and do not increment the protocol version. A daemon that has them reports
+`capabilities.feedViews: true` from health, accepts `view` on `GET /v0/feed` and
+`POST /v0/feed/read-all`, and adds `view` to feed items and `unreadByView` to the feed, seen, and
+read-all responses and to `feed.unread.updated`. Clients detect them through the capability
+alone. Older compatible daemons omit all of these, ignore the query parameter, and refuse `view`
+in the read-all body with `400`; a client then shows one feed. Without `view`, a current daemon
+answers exactly as before, so older clients see both views together.
+
 User settings are additive and do not increment the protocol version. A daemon that serves them
 always includes `userSettings` in desktop bootstrap and never answers `GET /v0/user-settings` with
 `404`. Older compatible daemons omit the bootstrap field, answer the user-settings routes with
@@ -1647,9 +1673,12 @@ Fields:
   of protocol version or provider entitlement. `workspaceBridges: true` advertises the local
   bridges described under Workspaces. Optional `desktopLiveCapabilities` lists the additive
   voice desktop capability names the daemon accepts; see Live voice sessions.
-  `collaborativeDocuments: true` advertises collaborative document Surfaces, described under
-  Document Surfaces. `calendarSurfaces: true` advertises calendar Surfaces, described under
-  Calendar Surfaces. `systemMonitorSurfaces: true` advertises System Monitor Surfaces.
+  `collaborativeDocuments: true` advertises collaborative documents, described under
+  Rich documents. `calendarSurfaces: true` advertises calendars, described under
+  Calendars. `collaborativeArtifacts: true` advertises todo lists, rich documents, and calendars
+  as artifacts, described under Collaborative artifacts. `feedViews: true` advertises the Feed's
+  Main and Team views, described under Feed. `systemMonitorSurfaces: true` advertises System
+  Monitor Surfaces.
   `chatSurfaces: true` advertises chat Surfaces, described under Chat Surfaces.
   `vaults: true` advertises vault Surfaces and vault uploads, described under Vault Surfaces.
   `surfaceEditing: true` advertises renaming Surfaces and changing their images, described under
@@ -9373,7 +9402,11 @@ tool-call ID. Live events, history reads (including `omitToolData=true`), and re
 same presentation. It appears only on success, never on a running or failed call. The model
 receives a short confirmation, not the compiled document. No artifact, file,
 catalog mutation, independent action endpoint, or new run is created by showing it. It is also
-available in Read only mode because it only presents the agent's response.
+available in Read only mode because it only presents the agent's response. An inline view is Gen
+UI, not an artifact: clients never label, list, count, or open it as an artifact, and it never
+reaches the artifact catalog, search, or the Feed. When an agent wants to show a native view, its
+instructions steer it to this inline tool; a `gen_ui` artifact is for a view people must find
+again outside the conversation, and agents are told to avoid one otherwise.
 
 The existing authoring limits apply to the internally constructed document: 256 KiB of compact
 UTF-8 JSON, 200 nodes, depth 6. The compiled document
@@ -9512,12 +9545,12 @@ Happy mobile app registers `happy://` for its own deep links, such as `happy://s
 
 | Kind        | URL                                                            | Names                                                         |
 | ----------- | -------------------------------------------------------------- | ------------------------------------------------------------- |
-| `artifact`  | `happy://artifacts/<id>`, `happy://artifacts/<id>?version=<N>` | an artifact, or one version of it                             |
+| `artifact`  | `happy://artifacts/<id>`, `happy://artifacts/<id>?version=<N>` | an artifact, such as a todo list, or one version of it        |
 | `agent`     | `happy://agents/<id>`                                          | an agent: a task's, a bot's, a subtask, or another root agent |
 | `project`   | `happy://projects/<id>`                                        | a project                                                     |
 | `workspace` | `happy://workspaces/<id>`                                      | a workspace                                                   |
 | `service`   | `happy://workspaces/<workspaceId>/services/<id>`               | a service in a workspace                                      |
-| `surface`   | `happy://surfaces/<id>`                                        | a Surface of any type, such as a todo list, document, or chat |
+| `surface`   | `happy://surfaces/<id>`                                        | a Surface of any type, such as a vault or chat                |
 | `user`      | `happy://users/<id>`                                           | a person, by their Happy user ID                              |
 | `settings`  | `happy://settings/<page>`                                      | a page of the client's settings; see "Settings links"         |
 
@@ -9538,6 +9571,9 @@ page       = "general" / "account" / "sharing" / "servers" / "instructions" / "s
 
 - Matching is case-sensitive: the scheme, hosts, `services/`, and `?version=` are written exactly
   as shown. A URL is at most 4,096 characters.
+- Todo lists, documents, and calendars that were Surfaces are artifacts with the same IDs. A
+  client that opens a `surface` link whose ID names no Surface opens the artifact with that ID,
+  so older links keep working; agents write `happy://artifacts/<id>` for them.
 - `version` is a positive decimal integer without leading zeros, at most nine digits, and only an
   artifact takes it.
 - Anything else under `happy://` that is not a file URL as described under "File links" is
@@ -11509,16 +11545,17 @@ Response — `200`: `{ "bot": { ... } }` with `avatar` `null`.
 
 ## Surfaces
 
-A Surface is an instance of a predefined feature with its own typed API. Every instance has a
-CUID2 ID and a human name. Multiple independent Surfaces of each type may exist, with separate
-content, history, and members. Supported types are `todo`, `document`, `calendar`, `system_monitor`,
-`chat`, `vault`, `artifact`, `bot`, and `task`. System Monitors share host telemetry rather than independent
-content. A `chat` Surface is a conversation among people; it is unrelated to the shared agent chat
-every chat-enabled Surface may own.
-The catalog initially has no instances.
-All onboarded authenticated people may read and modify Surface data, whether
-or not they joined. Joining and leaving control only the person's sidebar. Creating a Surface
-does not create a workspace, agent, or chat; the separate chat-ensure operation below is lazy.
+A Surface is an instance of a predefined feature with its own typed API. Every instance has a CUID2
+ID and a human name. Multiple independent Surfaces of each type may exist, with separate content,
+history, and members. Supported types are `system_monitor`, `chat`, `vault`, `artifact`, `bot`, and
+`task`. System Monitors share host telemetry rather than independent content. Todo lists, documents,
+and calendars were Surface types and are now artifacts; see
+[Withdrawn Surface types](#withdrawn-surface-types) and
+[Collaborative artifacts](#collaborative-artifacts). A `chat` Surface is a conversation among people; it is unrelated to the shared agent chat every chat-enabled
+Surface may own. The catalog initially has no instances. All onboarded authenticated people may read
+and modify Surface data, whether or not they joined. Joining and leaving control only the person's
+sidebar. Creating a Surface does not create a workspace, agent, or chat; the separate chat-ensure
+operation below is lazy.
 
 ### Surface catalog and members
 
@@ -11546,16 +11583,10 @@ or nullable member field in responses, and no duplicate `userIds` list. The Surf
 covers its name, image, and all its member records. Its identity and type never change; its name
 and image change only through `PATCH /v0/surfaces/:surfaceId`.
 `name` is 1–256 nonblank characters without ASCII control characters.
-Document Surfaces have optional additive `promptDocument`: `null` when the document is not one of
-the installation's important documents (see [Document Surfaces](#document-surfaces)), or
-`{ "description": "...", "name": "..." }` when it is. `description` is the admin's description of
-what the document covers and when to read it. `name` is present only when the admin gave the
-document its own display name for agents' instructions; otherwise agents see the Surface's `name`.
-Current daemons include it on caller-facing catalog, desktop bootstrap, and single-Surface
-responses for document Surfaces; other types omit it, and older daemons may omit it. It is
-resolved when the Surface is read and is not part of the Surface's stored version chain: marking
-or unmarking a document changes no Surface version, and shared `surface.created` and
-`surface.updated` events omit it. Clients refetch the catalog to see a change.
+Older daemons include optional `promptDocument` on document Surfaces. Documents are artifacts
+now, and their `promptDocument` is described under
+[Collaborative artifacts](#collaborative-artifacts); no Surface a current daemon returns carries
+it.
 
 Each member has `userId`, `orderKey`, and `joinedAt`. In standalone mode `userId` is `null`,
 matching the existing profile and task identity convention; in team mode it is the
@@ -11593,15 +11624,14 @@ Surface data or history. Changing one member never changes another member's orde
 catalog in ascending ID order with members nested in every Surface. The event cursor is captured
 before snapshot reads. Unknown query fields are ignored.
 
-`POST /v0/surfaces` accepts `{ "id": "...", "type": "todo", "name": "Shopping",
-"mutationId": "..." }`; `id` and `mutationId` are optional. It creates one independent empty
-list, records the authenticated caller as `creatorUserId` (`null` in standalone mode), joins
-that person at the end of their sidebar, and returns
-`201 { "surface": {...} }`. Repeating a supplied ID returns the existing Surface without changing
-it or rejoining, and emits no event. New creation emits shared `surface.created` containing
-`surface` and optional `mutationId`. Invalid names, IDs, or unsupported types return
-`400 invalid_request`. There is no Surface deletion route; leaving removes it only from the
-caller's sidebar. HTTP request bodies cannot supply `creatorUserId`.
+`POST /v0/surfaces` accepts `{ "id": "...", "type": "vault", "name": "Shared files", "mutationId":
+"..." }`; `id` and `mutationId` are optional. It creates one independent empty Surface of that type,
+records the authenticated caller as `creatorUserId` (`null` in standalone mode), joins that person
+at the end of their sidebar, and returns `201 { "surface": {...} }`. Repeating a supplied ID returns
+the existing Surface without changing it or rejoining, and emits no event. New creation emits shared
+`surface.created` containing `surface` and optional `mutationId`. Invalid names, IDs, or unsupported
+types return `400 invalid_request`. There is no Surface deletion route; leaving removes it only from
+the caller's sidebar. HTTP request bodies cannot supply `creatorUserId`.
 
 Creation additionally accepts optional `image` containing base64 `data` for a PNG, JPEG, or
 WebP, at most 8 MiB decoded and 40 million pixels. The daemon normalizes it to a bounded WebP,
@@ -11652,142 +11682,33 @@ bytes, ThumbHash, `updatedAt`, and version commit atomically, and shared `surfac
 follows commit, echoing `mutationId` when supplied. Members, their order, the creator, the chat,
 the Surface's content, and its history are unchanged.
 
-### Todo data and permanent versions
+### Withdrawn Surface types
 
-Each Todo Surface owns one shared plain list. A todo contains:
+`todo`, `document`, and `calendar` are no longer Surface types. Todo lists, documents, and
+calendars are artifacts of the types `todo`, `rich_document`, and `calendar`, described under
+[Collaborative artifacts](#collaborative-artifacts). Every Surface of those types that an earlier
+daemon stored becomes an artifact with the same ID when the daemon upgrades, as described under
+[Moving Surfaces to artifacts](#moving-surfaces-to-artifacts). The old Surface API stays for older
+clients and is inert for these types:
 
-```json
-{
-    "id": "t4k8m2q9w1e5r7y3u6i0o2p4",
-    "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
-    "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
-    "text": "Pick up groceries",
-    "status": "active",
-    "orderKey": "5",
-    "createdAt": 1755300000000,
-    "updatedAt": 1755400000000,
-    "completedAt": null,
-    "deletedAt": null,
-    "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e"
-}
-```
+- `GET /v0/surfaces`, desktop bootstrap `surfaces`, and `list_surfaces` never contain a `todo`,
+  `document`, or `calendar` Surface.
+- `POST /v0/surfaces` with `type` `todo`, `document`, or `calendar` returns `400 invalid_request`
+  and creates nothing. Its message names the replacement, such as "Todo lists are artifacts now.
+  Create one with POST /v0/artifacts."
+- Every route under `/v0/surfaces/todo/`, `/v0/surfaces/document/`, and `/v0/surfaces/calendar/`,
+  and every catalog, membership, image, edit, and chat route given the ID of one of these former
+  Surfaces, returns `404 not_found`, exactly as for separators. No `surface.*` event names one
+  again.
+- Their stored Surface records, memberships, pictures, and chats stay in storage unchanged; they
+  are no longer part of the catalog, and the artifact that replaces each one carries none of them.
 
-`id` is a CUID2. `text` is plain text, 1–10,000 characters, containing a non-whitespace character
-and no ASCII control characters except tab and newline. `status` is `active`, `completed`, or
-`deleted`. Only active todos have an `orderKey`; inactive ones have `null`. Active todos have
-`completedAt: null` and `deletedAt: null`. Completed todos have a completion timestamp and
-`deletedAt: null`. Deleted todos have a deletion timestamp and retain their prior completion
-timestamp, if any. All timestamps are epoch milliseconds. The version is a UUIDv7 resource
-version. Clients use plain string comparisons for keys, never locale-aware collation.
-
-An active todo whose stored text starts with the exact ASCII prefix `# ` is a section heading.
-Clients render it without a checkbox and omit it from counts of outstanding tasks. Its display
-label is the text after those first two characters, without further trimming or Markdown parsing.
-`## Title`, ` # Title`, `#\tTitle`, and `#Title` are ordinary todos. Editing uses the full stored
-text, including the prefix; adding or removing it changes the presentation without changing the
-record's identity. A heading uses the same active ordering, text updates, deletion, and permanent
-history as any other todo. It has no separate type, field, or route. The API still allows all
-ordinary status changes; completion and deletion preserve its full text, and do not rewrite
-earlier snapshots. This convention does not prescribe how clients style historical rows.
-
-`authorUserId` is an optional additive field containing the installation-local Happy user ID of
-the todo's author, resolvable through `GET /v0/users`, or `null` when no author is attributed or
-in standalone mode. Current daemons always include it. It is set once at creation and appears
-unchanged in every full revision snapshot. No edit, status change, deletion, reorder, or
-application of a historical state may change it. Todos and revision snapshots stored before
-attribution was added read as `authorUserId: null`; revision actors are never used to backfill it.
-
-Every creation, text edit, status change, deletion, and reorder atomically
-stores the new full todo snapshot as an immutable revision alongside the latest todo and its
-durable notification intent; publication to the shared event journal follows commit.
-A revision is `{ "todo": {...}, "actor": { "userId": null, "agentId": null },
-"source": "api" }`. `actor.userId` is the authenticated Happy user ID for HTTP mutations, or
-the identified person whose message the agent is working on for tools; it is `null` in
-standalone mode or when no person is identified. `actor.agentId` is the executing agent ID for
-tools and `null` for HTTP. `source` is `api` or `tool`. These values are resolved from trusted
-execution context and cannot be supplied in request bodies. A revision's actor records who
-performed that mutation and is independent of the todo's immutable `authorUserId`. Revisions
-retain the full snapshot including author, text, and tombstones. Revisions are permanent;
-ordinary event-journal retention never removes todo history. A no-op adds neither a revision
-nor an event. All operations participate in a caller's transaction and notify only after commit.
-
-All mutations of existing todos require `If-Match` with the current todo version. Missing or
-malformed headers return `400 invalid_request`; stale ones return `409 conflict` with
-`currentVersion` and the authoritative `todo`, including when it is deleted. Unknown IDs return
-`404 not_found`. Invalid bodies, unsupported fields, invalid list scope, or malformed paging
-parameters return `400 invalid_request`. Creation and Surface member mutations do not use `If-Match`.
-
-### Todo routes
-
-The collection prefix is `/v0/surfaces/todo/:surfaceId`. There is no generic single-Surface read
-route: `GET /v0/surfaces` supplies the catalog; the typed prefix reads one list's todo data.
-Every operation checks that the Surface has type `todo` and scopes todo and revision lookups to that instance.
-Unknown Surfaces and todos or revisions belonging to a different Surface return `404 not_found`.
-Using a non-todo Surface with a todo route also returns `404 not_found`.
-Active ordering, creation retry IDs, and history are isolated to their Surface.
-
-- `GET` lists `200 { "todos": [...], "cursor": "..." }`. Optional `scope` is `active` (default),
-  `completed`, `deleted`, or `all`. Active scope loads every active todo, sorted by `orderKey`
-  then ID, without paging. Completed and deleted scopes sort newest `completedAt` and
-  `deletedAt` first, respectively, then ID. `all` groups active, completed, and deleted in
-  that order with the same within-group ordering. The cursor precedes snapshot reads.
-- `POST` accepts `{ "text": "Pick up groceries", "id": "...", "mutationId": "..." }`. `id`
-  and `mutationId` are optional. Creation records the authenticated caller as `authorUserId`
-  (`null` in standalone mode), inserts an active todo at the top of the active list with a new
-  fractional key before its first item (without changing existing keys), and returns
-  `201 { "todo": {...} }`, emitting shared `todo.created`. A repeated supplied ID returns the current todo
-  unchanged with `201`, even after deletion or restart, and emits no event; other valid fields
-  are ignored. This ID is the creation retry key; `mutationId` remains only an echo. HTTP request
-  bodies cannot supply `authorUserId`, on creation or any subsequent mutation.
-- `GET /:todoId` returns `200 { "todo": {...} }`, including deleted tombstones.
-- `PATCH /:todoId` accepts `{ "text": "...", "status": "completed", "mutationId": "..." }`.
-  At least one of `text` or `status` is required. Status is `active`, `completed`, or `deleted`.
-  Omitting it keeps the current status. Text may be edited in any state. Moving an inactive
-  todo to `active` clears both lifecycle timestamps and appends a fresh key at the active tail.
-  Moving to `completed` clears the key and deletion timestamp and sets a new completion time.
-  Moving to `deleted` clears the key, sets a new deletion time, and retains any completion time.
-  Repeating the current status preserves its timestamps and key. Callers cannot supply audit
-  timestamps or historical versions. To apply an old revision, read its fields, then use this
-  ordinary update with the current `If-Match`; use ordinary reorder for active placement.
-  An identical edit is a no-op. Returns `200 { "todo": {...} }` and emits shared `todo.updated`
-  for a change.
-- `POST /:todoId/reorder` accepts `{ "afterId": "...", "mutationId": "..." }`, with
-  `afterId: null` meaning first. Only an active todo may move, and a non-null anchor must be a
-  different active todo. Completed or deleted targets and inactive, unknown, or self anchors
-  return `409 conflict` with the current target todo. Only the moved key changes; neighbours
-  keep their keys. The response is `200 { "todo": {...} }`; a change emits `todo.updated`.
-  Moving to the current position is a no-op and does not consume a version.
-- `DELETE /:todoId` accepts `{}` or `{ "mutationId": "..." }`, marks the todo deleted, clears
-  its key, and returns `200 { "todo": {...} }`. Already deleted is a no-op after checking
-  `If-Match`. A change emits `todo.updated`; deletion never removes a revision.
-- `GET /:todoId/versions` returns `200` with `versions` (immutable revisions, oldest first) and
-  `nextAfterVersion` (a UUIDv7 or `null`). `afterVersion` is an optional exclusive
-  UUIDv7 revision cursor belonging to this todo; unknown cursors return `404 not_found`.
-  `limit` is optional, default 100, from 1 through 200. `nextAfterVersion` names this page's
-  last revision when another page exists, otherwise `null`. Appending revisions never changes
-  prior pages; clients may continue pagination while mutations occur.
-- `GET /:todoId/versions/:version` returns `200 { "revision": {...} }` for that immutable
-  revision. Unknown versions return `404 not_found`.
-
-There are no dedicated restore, unarchive, or revert routes or tools. History reads and ordinary
-updates allow any prior editable state to be applied without rewriting its original revision.
+Chat, vault, System Monitor, and reference Surfaces are unchanged.
 
 ### Surface tools and events
 
-Every ordinary agent model receives fixed common tools `list_surfaces`, `list_todos`,
-`create_todo`, `update_todo`, `reorder_todo`, `delete_todo`, and `list_todo_versions`.
-They call the same strict typed operations as the API.
-`create_todo` requires an explicit `authorUserId` parameter: an installation-local Happy user ID
-or `null`. The model must supply it; the daemon never infers it from the execution context.
-It sets the todo's immutable author, not the revision actor.
-New todos are inserted at the top, as with HTTP creation. Returning an inactive todo to active
-still appends at the end; it is not a new creation.
-Agents create and edit section headings using the same text-prefix convention. `list_todos`
-returns headings in their ordinary list positions; summaries of outstanding work exclude active
-heading rows from the task count.
-Todo mutation tools supply the current version they read, and receive an explicit conflict on a
-stale version rather than silently overwriting. `list_surfaces` lists instance IDs, types, names,
-nested members, and `promptDocument` for document Surfaces.
+Every ordinary agent model receives the fixed common tool `list_surfaces`, which lists instance
+IDs, types, names, and nested members. It calls the same strict typed operations as the API.
 Every ordinary agent model also receives `update_surface`, accepting `surfaceId`, optional
 `name`, and optional `imagePath`: an absolute PNG, JPEG, or WebP path (8 MiB maximum) that
 replaces the image, or `null` to remove it. At least one of `name` and `imagePath` is required.
@@ -11796,29 +11717,29 @@ membership, and never joins anyone. Images are read through the ordinary Compute
 permission boundary, with reviewed elevation for outside-workspace or symlink targets. It
 requires shared Auto review. Durable replay reuses the first execution's image bytes and returns
 the previously committed result without changing the Surface again.
-Active admin bots additionally receive the type-specific `create_todo_surface` tool, accepting
-`name`, required explicit `creatorUserId` (an installation-local Happy user ID or `null`), and
-optional absolute `imagePath`, plus `add_surface_user` and `remove_surface_user`, accepting
-`surfaceId` and `userId` (null only for standalone).
-These tools require an actual active admin bot, checked both at tool selection and execution;
-ordinary agents and non-admin or archived bots cannot invoke them. Images are read through the
-ordinary Compute filesystem permission boundary, with reviewed elevation for outside-workspace
-or symlink targets. Creation makes an independent list and stores the explicit `creatorUserId`,
-never inferring it from execution context. A non-null creator joins at the end of their sidebar;
-in standalone mode the local person joins with null identity. In team mode a null creator
-creates no member, even when the agent has an identified person. Adding a user appends the
-Surface to that person's sidebar; removing them leaves data and history intact. Team targets must be existing
+Active admin bots additionally receive type-specific Surface creation tools, described with each
+type, plus `add_surface_user` and `remove_surface_user`, accepting `surfaceId` and `userId` (null
+only for standalone). These tools require an actual active admin bot, checked both at tool
+selection and execution; ordinary agents and non-admin or archived bots cannot invoke them.
+Creation tools accept `name`, a required explicit `creatorUserId` (an installation-local Happy
+user ID or `null`), and optional absolute `imagePath`. Images are read through the ordinary
+Compute filesystem permission boundary, with reviewed elevation for outside-workspace or symlink
+targets. Creation makes an independent Surface and stores the explicit `creatorUserId`, never
+inferring it from execution context. A non-null creator joins at the end of their sidebar; in
+standalone mode the local person joins with null identity. In team mode a null creator creates no
+member, even when the agent has an identified person. Adding a user appends the Surface to that
+person's sidebar; removing them leaves data and history intact. Team targets must be existing
 local members who can sign in, not exported-bot guests. The same existing-member validation
-applies to non-null todo authors and Surface creators: unknown users and exported-bot guests
-are rejected with `not_found`. Null attribution is allowed in team mode; in standalone mode
-only null is allowed, and a non-null attribution is rejected with `invalid_request`. Missing
-or malformed required tool attribution parameters are rejected as invalid arguments without
-creating anything. Admin changes use the same idempotence,
-versions, and shared events as self join/leave. Every todo tool requires `surfaceId`.
-Tools otherwise never join, leave, or reorder anyone's sidebar. Reading or modifying todos never joins
-the caller automatically. Read tools require no review; mutation tools own ordinary shared Auto
-review and run within the current permission boundary. Durable tool
-replay returns the previously committed result without appending another revision or event.
+applies to non-null Surface creators: unknown users and exported-bot guests are rejected with
+`not_found`. Null attribution is allowed in team mode; in standalone mode only null is allowed,
+and a non-null attribution is rejected with `invalid_request`. Missing or malformed required tool
+attribution parameters are rejected as invalid arguments without creating anything. Admin
+changes use the same idempotence, versions, and shared events as self join/leave.
+Tools otherwise never join, leave, or reorder anyone's sidebar. Read tools require no review;
+mutation tools own ordinary shared Auto review and run within the current permission boundary.
+Durable tool replay returns the previously committed result without changing anything again.
+`create_todo_surface`, `create_document_surface`, and `create_calendar_surface` no longer exist;
+agents create todo lists, documents, and calendars with `create_artifact`.
 
 `surface.updated` carries `surfaceId`, `previousVersion`, `version`, `changes` (the complete new
 `members` plus `updatedAt`, optional `chatAgentId` when the chat is first associated, optional
@@ -11829,584 +11750,9 @@ people, the current name and image, and learns when the chat exists. It covers j
 reordering, editing the name or image, and first chat creation; there are no separate member
 events. Existing fields remain present on chat-only and edit-only changes, with members
 unchanged.
-`todo.created` carries the full `todo` and optional `mutationId`.
-`todo.updated` carries `surfaceId`, `todoId`, `previousVersion`, `version`, `changes` (the
-changed mutable fields, always including `updatedAt`), and optional `mutationId`. All todo events
-are shared. Consumers follow normal version-chain reconciliation and refetch on gaps.
 
 Desktop bootstrap adds optional `surfaces` (the complete catalog with nested members), exactly
-as the list route returns. No todos or revision history are loaded into desktop bootstrap;
-opening Todo fetches its list with its snapshot cursor.
-
-### Document Surfaces
-
-A `document` Surface owns one shared rich-text document that people and agents edit at the same
-time. It is not a workspace file or an artifact. Its content is a Yjs CRDT document edited with
-BlockNote, so concurrent edits merge without conflicts and without losing anyone's text. Markdown
-is a read-only projection of it for reading, agents, and older clients. A daemon that serves this
-model reports `capabilities.collaborativeDocuments: true` from health.
-
-`POST /v0/surfaces` accepts `{ "type": "document", "name": "Notes", "text": "# Notes\n",
-"id": "...", "image": { "data": "..." }, "mutationId": "..." }`. Only `type` and `name` are
-required. Optional `text` is Markdown of at most 262,144 UTF-16 code units with no NUL; it is
-converted to blocks and stored as the document's first change, `seq` 1. Omitted or empty `text`
-creates an empty document with no change yet (`seq` 0). Images, creator attribution, automatic
-creator membership, supplied-ID retries, and `surface.created` follow the catalog rules. The
-Surface, its first change, and the notification intent commit atomically. Repeating an existing
-Surface ID does not replace its document or add a change.
-
-#### Content model
-
-Each document is one Yjs `Y.Doc`. Its root `Y.XmlFragment` named `document` holds BlockNote
-blocks, and its root `Y.Map` named `threads` holds BlockNote comment threads. The content model
-is BlockNote 0.51's default block schema plus its comment mark. The daemon and every editing
-client use the same BlockNote version and change it together; clients never write blocks, inline
-content, or marks outside that model. The daemon stores and relays every change unchanged,
-including content outside the model, but leaves such content out of Markdown and refuses agent
-Markdown writes to a document that contains it.
-
-Binary values on the wire are standard base64: a change is a Yjs update (version 1 encoding), a
-state vector is a Yjs state vector, and presence is a y-protocols awareness update.
-
-#### Permanent history
-
-Every accepted change is one entry in the document's permanent, append-only log. `seq` is a
-positive integer that increases by exactly one per entry, starting at 1. An entry is:
-
-```json
-{
-    "seq": 42,
-    "actor": { "userId": "u1x2y3z4a5b6c7d8e9f0g1h2", "agentId": null },
-    "source": "api",
-    "mutationId": "...",
-    "createdAt": 1755400000000,
-    "size": 318
-}
-```
-
-`actor.userId` is the authenticated person who sent the change (null in standalone mode or for a
-conversion); `actor.agentId` is the agent for tool edits, otherwise null. `source` is `api`,
-`tool`, or `conversion`. `mutationId` is the request's value verbatim, or null. `size` is the
-decoded change in bytes. The log is never pruned, by event retention, restart, or compaction.
-The version at `seq` N is the log replayed through entry N. There is no delete or restore: to
-revert, read an old version and write its content as a new change, so history only grows.
-
-A change is at most 1 MiB decoded. A document's stored state is at most 16 MiB encoded and its
-Markdown at most 262,144 UTF-16 code units. A change that does not decode as a Yjs update, or
-that would exceed a limit, returns `400 invalid_request` and changes nothing. A change that adds
-nothing the document does not already contain returns the current `seq` and appends nothing.
-Document data has the same access as other Surface data.
-
-#### Routes
-
-The prefix is `/v0/surfaces/document/:surfaceId`. Every route checks the Surface has type
-`document`; unknown or wrong-type Surfaces return `404 not_found`. Unsupported body or query
-fields and malformed values return `400 invalid_request`.
-
-- `GET` returns `200 { "document": {...}, "cursor": "..." }`, the Markdown projection:
-
-    ```json
-    {
-        "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
-        "text": "# Notes\n",
-        "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
-        "lastEditorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
-        "createdAt": 1755300000000,
-        "updatedAt": 1755400000000,
-        "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e",
-        "seq": 42
-    }
-    ```
-
-    `text` is normalized Markdown of the content. Formatting Markdown cannot express, such as
-    colors, underline, alignment, and comment threads, is left out. `authorUserId` is the
-    immutable Surface creator or null. `lastEditorUserId` is the latest entry's `actor.userId`.
-    `updatedAt` is the latest entry's time, or `createdAt` when there is none. `version` is a
-    UUIDv7 derived from `seq`; it changes exactly when `seq` does. `seq` is the latest entry's,
-    or 0; it is optional on the wire because older daemons omit it. The shared event cursor is
-    captured before the read. Optional `?seq=N` returns the projection as of entry N; `N`
-    outside 1 through the latest `seq` returns `404 not_found`.
-
-- `PUT` is withdrawn. It returns `405 method_not_allowed` with `Allow: GET` and the message
-  "Editing this document needs a newer Happy.", reads no body, and changes nothing.
-- `GET /state` returns `200 { "seq": 42, "update": "...", "stateVector": "..." }`: the document's
-  current state as one Yjs update, its state vector, and the latest `seq`. Optional
-  `?stateVector=` returns only what that state lacks; absent or empty means the whole document.
-  Optional `?seq=N` instead returns the whole document as of entry N. Supplying both, or a `seq`
-  outside 1 through the latest, is invalid.
-- `POST /updates` accepts `{ "mutationId": "...", "update": "..." }`, both required, and returns
-  `200 { "seq": 43 }` once the change is stored. It needs no `If-Match`: changes merge. Repeating
-  a `mutationId` already accepted for this document returns its original `seq` and appends and
-  sends nothing. Clients choose a fresh mutation ID for each change and reuse it only to retry
-  that same change.
-- `GET /updates` returns `200 { "updates": [...], "nextAfterSeq": null }`: log entries without
-  change bytes, oldest first. Optional `afterSeq` is an exclusive non-negative integer; optional
-  `limit` is 1 through 200, default 100. `nextAfterSeq` is the last returned `seq` when another
-  page exists, otherwise null. New entries never change earlier pages.
-- `GET /versions` and `GET /versions/:version` read the Markdown revisions a document had before
-  it became collaborative; a document created collaboratively has none. `GET /versions` returns
-  `200 { "versions": [...], "nextAfterVersion": null }` with immutable summaries
-  `{ "version": "...", "updatedAt": 1755400000000, "actor": { "userId": null, "agentId": null },
-"source": "api", "mutationId": "..." }`, oldest first, without text. Optional `afterVersion`
-  is an exclusive UUIDv7 cursor belonging to this document (unknown: `404 not_found`); optional
-  `limit` is 1 through 200, default 100; `nextAfterVersion` is the last returned version when
-  another page exists, otherwise null. `GET /versions/:version` returns `200 { "revision":
-{ "document": {...}, "actor": {...}, "source": "api", "mutationId": "..." } }`, the exact
-  frozen Markdown snapshot without `seq`. Unknown versions return `404 not_found`.
-- `POST /subscribe` accepts `{ "streamId": "..." }` and returns `200 { "seq": 42 }`.
-  `POST /unsubscribe` accepts the same body and returns `200 {}`; unsubscribing a stream that is
-  not subscribed is a no-op. Both are described under live editing below.
-- `POST /presence` accepts `{ "streamId": "...", "awarenessClientId": 123, "update": "..." }`
-  and returns `200 {}`. Presence is relayed, never stored. Presence sent through a stream that is
-  not subscribed to this document returns `200 {}` and is relayed to nobody.
-
-Every accepted change commits its log entry and stored state in one transaction, composable with
-its caller's transaction, and is sent to subscribers only after commit. Writes to one document
-are serialized, so entries commit and are sent in `seq` order.
-
-#### Live editing through the event stream
-
-Live changes and presence travel on the existing `GET /v0/events/stream`, so no other connection
-is needed. Its `hello` frame carries an optional `streamId`, a CUID2 naming that one stream
-connection; it is absent on daemons without collaborative documents. A client subscribes the
-stream to each document it has open. Only the person who opened a stream can subscribe it or
-send presence through it; another person's, a closed, or an unknown `streamId` returns
-`404 not_found`. A stream can be subscribed to at most 32 documents, and a document can have at
-most 64 subscribed streams; more returns `409 conflict`.
-
-Subscribed streams receive two kinds of live frame. Live frames have no SSE `id:` line and no
-cursor, never enter the event journal, are never replayed, and are sent only to subscribed
-streams; a client that never subscribes never receives one, and a reconnect's `Last-Event-ID` is
-unaffected.
-
-- `event: document.update` with data `{ "surfaceId": "...", "seq": 43, "update": "...",
-"mutationId": "...", "actor": {...}, "source": "api" }`. A stream receives each subscribed
-  document's changes in strictly increasing `seq` from the moment it subscribed, including
-  changes its own client sent. Applying a change twice is harmless.
-- `event: document.presence` with data `{ "surfaceId": "...", "clientKey": "...",
-"revision": 7, "active": true, "awarenessClientId": 123, "update": "..." }`. `clientKey` is
-  opaque and assigned per stream and document; `revision` increases with each frame for that
-  key. A stream never receives its own presence. When the presence's stream closes or
-  unsubscribes, or sends no presence for 30 seconds, the others receive
-  `{ "surfaceId": "...", "clientKey": "...", "revision": 8, "active": false,
-"awarenessClientId": 123 }`. On subscribing, a stream receives the document's current active
-  presence.
-
-To catch up, a client reads `GET /state?stateVector=` with its own state vector after
-subscribing. A change committed in between arrives in that response, as a frame, or both, which
-is harmless. A gap in a document's `seq`, and a stream that was closed for falling behind, are
-repaired the same way. A reconnected stream has a new `streamId`, and the old stream's
-subscriptions and presence end when it closes; the client subscribes each open document again
-and catches up.
-
-Clients batch typing: at most one `POST /updates` in flight per document, at least 200 ms apart.
-They send presence at most every 250 ms and refresh it every 15 seconds while it stays active.
-Every window shares a few connections per host, so a client never holds a request open waiting
-for changes; the event stream delivers them.
-
-#### Older documents
-
-A document stored as Markdown by an earlier daemon becomes collaborative once, the first time it
-is read or written, in one transaction: its current text becomes entry 1, with
-`source: "conversion"` and a null actor. Its Markdown revisions stay readable at `/versions`.
-
-#### Events
-
-`surface.document.updated` is no longer emitted, and its name is not reused. Document content
-never enters the event journal; live clients receive it through subscribed streams, and others
-read it on demand. Document content and history are not included in desktop bootstrap.
-
-#### Agent tools
-
-Ordinary models receive `read_document` (`surfaceId`, optional `seq` to read an older version),
-`update_document` (`surfaceId`, the `seq` it read, and full replacement Markdown `text`),
-`edit_document` (`surfaceId`, exact `old_string`, its replacement `new_string`, and optional
-`replace_all`), and `list_document_versions` (`surfaceId`, optional `afterSeq`, optional `limit` from 1 through 20,
-default 10). `read_document` returns the Markdown and the `seq` it was read at, says when
-content Markdown cannot show was left out, and, when the document is one of the installation's
-important documents, includes its `promptDocument`. `update_document` compares the agent's
-Markdown with the version at that `seq`, block by block, and applies only the difference to the
-current document as one change, inside the write transaction. Edits people made after that
-version are kept, and unchanged text appends nothing. Blank lines carry empty paragraphs:
-blocks are one blank line apart, three blank lines in a row are one empty paragraph, and every
-two more are another; at the start or end of the text every two blank lines are one. An agent
-adds or removes empty paragraphs by writing more or fewer blank lines. A `seq` outside 1
-through the latest is invalid, except 0 for an empty document. A document containing content outside the content model refuses the
-write with an error telling the agent why. `edit_document` replaces exact text in the latest
-version's Markdown and applies the result the same way, so it takes no `seq`. `old_string`
-must appear exactly once unless `replace_all` is true; absent, repeated, empty, or unchanged
-text is refused without writing. It returns `{ seq, changed, replacements }` and not the
-document. `list_document_versions` lists log entries.
-Reading needs no review; updates and edits are durable and own ordinary shared-data Auto review
-with no filesystem elevation. Every agent additionally receives `create_document_surface`,
-accepting `name`, required explicit `creatorUserId`, optional initial Markdown `text`, and
-optional absolute `imagePath`. An agent that is not an active admin bot may only name the
-person it is working for, or `null` when it is working for nobody; an active admin bot may
-name anyone. Its attribution, creator join rules, image handling, and permission boundaries
-match `create_todo_surface`. Creation follows the catalog's default
-team membership policy; reading or editing document content never joins anyone.
-
-Active admin bots also receive `list_prompt_documents`, `mark_prompt_document`, and
-`unmark_prompt_document`, which manage the installation's important documents: one
-installation-wide list of document Surfaces that every agent's instructions name, with a
-description, as standing guidance to read with `read_document` before acting on work it covers.
-`mark_prompt_document` accepts `surfaceId`, a required non-blank `description` of at most 1,024
-characters, and an optional `name`. It accepts only an existing document Surface, allows at most
-32 marked documents, and leaves the document unchanged. Marking an already marked document
-replaces its description and name but keeps its original mark time; an identical mark changes
-nothing. `unmark_prompt_document` accepts `surfaceId`; unmarking a document that is not marked
-changes nothing. `list_prompt_documents` returns every marked document with its description,
-name, mark time, and marking agent, including documents agents can no longer read. Agents see
-the list ordered by mark time, oldest first, ties broken by Surface ID. Each entry shows the given
-`name`, or else the Surface's live name, together with its `surfaceId` and
-`happy://surfaces/<surfaceId>` link. A marked Surface that is missing or no longer a document is
-left out. Changes apply from each agent's next model request. Authority is checked at tool
-selection and again at execution. Mark and unmark are durable, require Auto or Full access, and
-always own Auto review as an installation-wide instruction change with no filesystem elevation.
-Listing needs no review. Marking and unmarking change the document Surface's `promptDocument`
-field but no Surface version, and emit no event.
-
-### Calendar Surfaces
-
-A `calendar` Surface owns one shared set of calendar events that people and agents create, move,
-and edit. Events live only in Happy: there is no external calendar sync, subscription feed, or
-import, and the daemon makes no network request for calendar data. Recurring events are expanded
-by the daemon. Clients and models read expanded occurrences from the range read and never
-compute recurrences themselves.
-
-`POST /v0/surfaces` accepts `{ "type": "calendar", "name": "Team", "id": "...",
-"image": { "data": "..." }, "mutationId": "..." }`. Only `type` and `name` are required. It
-creates an empty calendar. Images, creator attribution, automatic creator membership,
-supplied-ID retries, and `surface.created` follow the catalog rules.
-
-#### Event data
-
-```json
-{
-    "id": "e4k8m2q9w1e5r7y3u6i0o2p4",
-    "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
-    "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
-    "title": "Team sync",
-    "notes": "Agenda in the shared doc.",
-    "location": "Room 4",
-    "timing": {
-        "kind": "timed",
-        "start": 1760943600000,
-        "end": 1760947200000,
-        "timeZone": "Europe/Berlin"
-    },
-    "recurrence": {
-        "frequency": "weekly",
-        "interval": 1,
-        "weekdays": ["monday", "thursday"],
-        "until": null,
-        "count": 10
-    },
-    "status": "active",
-    "createdAt": 1755300000000,
-    "updatedAt": 1755400000000,
-    "deletedAt": null,
-    "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e"
-}
-```
-
-`id` is a CUID2. `title` is always a string of 0–1,024 characters with no ASCII control
-characters. It may be empty or contain only whitespace; clients show such a title as their own
-placeholder, such as "(No title)". `notes` is `null` or 1–10,000 characters with no ASCII control
-characters except tab and newline. `location` is `null` or 1–1,024 characters containing a
-non-whitespace character and no ASCII control characters. Text is stored exactly as supplied,
-without trimming. `status` is `active` or `deleted`. An active event has `deletedAt: null`; a
-deleted event is a tombstone with a deletion timestamp that keeps every other field. `createdAt`, `updatedAt`, and `deletedAt` are epoch milliseconds. `version` is a
-UUIDv7 resource version.
-
-`authorUserId` follows the todo author rules exactly. It is the installation-local Happy user ID
-of the event's author, or `null`, set once at creation, never changed by any edit, deletion, or
-application of an earlier state, and repeated unchanged in every revision snapshot.
-
-#### Timing
-
-`timing` is one of two kinds.
-
-- **Timed:** `{ "kind": "timed", "start": 1760943600000, "end": 1760947200000,
-"timeZone": "Europe/Berlin" }`. `start` and `end` are instants in epoch milliseconds, with
-  `start < end` and both in `0` through `253402300799999` (the end of year 9999 UTC). `timeZone`
-  is an IANA time zone name such as `Europe/Berlin`, `America/New_York`, or `UTC`. The daemon
-  accepts any name its time zone database recognizes, including links such as `US/Eastern`, and
-  stores it exactly as supplied. Numeric offsets such as `+02:00` are not time zones. An
-  unrecognized name returns `400 invalid_request`. The time zone gives the event its local
-  wall-clock time: the event's local start is `start` read in `timeZone`.
-- **All-day:** `{ "kind": "allDay", "startDate": "2026-10-20", "endDate": "2026-10-21" }`.
-  Dates are `YYYY-MM-DD` Gregorian calendar dates from `1970-01-01` through `9999-12-31`.
-  `endDate` is exclusive and later than `startDate`, so a one-day event on 20 October has
-  `endDate: "2026-10-21"`. All-day events have no time zone: they cover the same dates wherever
-  they are viewed.
-
-An event lasts at most 366 days: `end - start` is at most 31,622,400,000 ms for timed events, and
-`endDate` is at most 366 days after `startDate` for all-day events. A longer event returns
-`400 invalid_request`.
-
-#### Recurrence
-
-`recurrence` is `null` for a one-off event, or a rule:
-
-```json
-{
-    "frequency": "monthly",
-    "interval": 1,
-    "until": "2027-06-30",
-    "count": null
-}
-```
-
-- `frequency` is `daily`, `weekly`, `monthly`, or `yearly`.
-- `interval` is an integer from 1 through 1,000: every `interval` days, weeks, months, or years.
-- `weekdays` exists only on weekly rules. It is `null` or 1–7 unique values from `monday`,
-  `tuesday`, `wednesday`, `thursday`, `friday`, `saturday`, and `sunday`, stored in that
-  Monday-first order whatever order the request used. `null` means the weekday of the event's
-  start, and follows the start when the timing changes.
-- `until` is `null` or an inclusive `YYYY-MM-DD` date no earlier than the start date.
-- `count` is `null` or an integer from 1 through 10,000: the total number of occurrences,
-  including the first.
-
-At most one of `until` and `count` is non-null; both `null` repeats forever. A weekly rule with
-`weekdays` on a daily, monthly, or yearly frequency, both `until` and `count`, or an `until`
-before the start date returns `400 invalid_request`. Requests may omit `interval` (default 1),
-`weekdays` (default `null`), `until`, and `count` (default `null`). Responses always include
-every field of the rule, so a stored rule can be sent back verbatim.
-
-The **start date** is the event's local start date: `startDate` for all-day events, and the date
-of `start` in `timeZone` for timed events. Its **local start time** is the wall-clock time of
-`start` in `timeZone`, to the millisecond. The event's own timing is always the first
-occurrence, index 0. Later occurrences fall on these local dates after the start date:
-
-- **Daily:** every `interval` days.
-- **Weekly:** every listed weekday (or the start's weekday when `weekdays` is `null`) in every
-  `interval`-th week. Weeks begin on Monday, and week 0 is the week containing the start date.
-  The start is always index 0, even when `weekdays` does not list its weekday.
-- **Monthly:** the start date's day of the month, every `interval` months. A month without that
-  day is skipped, as in RFC 5545: a series starting on 31 January continues on 31 March, not
-  28 February or 3 March.
-- **Yearly:** the start date's month and day, every `interval` years. A series starting on
-  29 February occurs only in leap years among those selected.
-
-Occurrences are numbered 0, 1, 2, … in date order. Skipped months and years produce no
-occurrence and consume no number, and `count` counts produced occurrences only. `until` keeps
-occurrences whose local date is on or before it.
-
-Timed occurrences are expanded in the event's own time zone, so the local start time stays fixed
-across daylight-saving changes: a 09:00 Berlin meeting stays at 09:00 Berlin time in both summer
-and winter, and its instant moves by an hour. Each occurrence's start is its local date at the
-local start time, converted to an instant in `timeZone`. A wall-clock time that does not exist
-because clocks jumped forward is moved forward by the length of the jump: 02:30 on a day that
-skips from 02:00 to 03:00 becomes 03:30. A wall-clock time that occurs twice because clocks went
-back uses the earlier instant. This matches RFC 5545 and JavaScript Temporal's `compatible`
-disambiguation. Every timed occurrence lasts exactly `end - start` milliseconds. Every all-day
-occurrence spans as many days as the event, with `endDate` shifted by the same number of days as
-`startDate`.
-
-There are no per-occurrence exceptions. An occurrence cannot be edited, moved, or deleted on its
-own: editing or deleting an event changes the whole series. To move a whole series, update the
-event's `timing`.
-
-#### Range reads and occurrences
-
-`GET /v0/surfaces/calendar/:surfaceId?from=1759269600000&to=1761951600000&timeZone=Europe%2FBerlin`
-returns every occurrence of the calendar's active events that overlaps the instant range
-`[from, to)`, with the events they belong to:
-
-```json
-{
-    "events": [{ "id": "e4k8m2q9w1e5r7y3u6i0o2p4", "...": "..." }],
-    "occurrences": [
-        {
-            "eventId": "e4k8m2q9w1e5r7y3u6i0o2p4",
-            "index": 3,
-            "timing": {
-                "kind": "timed",
-                "start": 1761552000000,
-                "end": 1761555600000,
-                "timeZone": "Europe/Berlin"
-            }
-        }
-    ],
-    "truncated": false,
-    "cursor": "..."
-}
-```
-
-- `from` and `to` are required epoch milliseconds written as plain decimal integers, with
-  `0 <= from < to <= 253402300800000` and `to - from` at most 100 days (8,640,000,000 ms).
-  One month or one week view, including its leading and trailing days, is one read.
-- `timeZone` is required: the IANA time zone in which the client shows the range. It decides
-  only how all-day occurrences meet the instant range. An all-day occurrence covers
-  `[midnight of startDate, midnight of endDate)` in that zone. A midnight that does not exist
-  there uses the same forward rule as recurrence expansion. Timed occurrences ignore it.
-- A timed occurrence overlaps when its start is before `to` and its end is after `from`. An
-  all-day occurrence overlaps when its covered range does, so an occurrence that started before
-  the range and is still running is included.
-- Each occurrence has `eventId`, its zero-based `index` in the series, and `timing` of the same
-  shape as an event's. A timed occurrence repeats its event's `timeZone`. An occurrence's
-  identity is `eventId` with `index`, and it is valid only for the event version it was read at.
-  A one-off event has exactly one occurrence, index 0, whose timing equals the event's.
-- `occurrences` is sorted by start, then all-day before timed at the same start, then `eventId`,
-  then `index`. An all-day occurrence's start is its zone midnight for this ordering.
-- `events` holds exactly the events referenced by `occurrences`, each once, in ascending ID
-  order, as full event objects. Deleted events and their occurrences never appear in a range
-  read.
-- At most 5,000 occurrences are returned. When more overlap the range, the response holds the
-  first 5,000 in the order above and `truncated: true`; the client reads a narrower range.
-  Otherwise `truncated` is `false`.
-- `cursor` is the shared event cursor captured before the read.
-
-Missing, repeated, or malformed `from`, `to`, or `timeZone`, `from >= to`, or a range over 100
-days return `400 invalid_request`. Other query fields are ignored.
-
-#### Permanent history and restoration
-
-Every creation, edit, timing or recurrence change, deletion, and return to active atomically
-stores the event's complete new snapshot as an immutable revision, alongside the current event
-and its durable notification intent. Publication to the shared event journal follows commit.
-A revision is `{ "event": {...}, "actor": { "userId": null, "agentId": null },
-"source": "api" }`. Its snapshot holds every field of the event: title, notes, location, timing
-kind with its start and end or dates and time zone, the full recurrence rule, status, the
-tombstone timestamp, the author, and the version. `actor` and `source` follow the todo revision
-rules exactly. They come from trusted execution context, never from a request body, and are
-independent of `authorUserId`. A no-op stores neither a revision nor an event. Revisions are
-permanent: deletion, later edits, applying an earlier state, restart, and event-journal retention
-never remove or change one. All operations participate in a caller's transaction and notify only
-after commit.
-
-There is no restore, revert, or undelete route or tool. Any earlier state can be restored exactly
-with the ordinary update. To restore one, read a revision and send its `title`, `notes`,
-`location`, `timing`, `recurrence`, and `status` through `PATCH` with the current version in
-`If-Match`. Every field a revision holds can be set this way. Sending `status: "active"`
-undeletes a deleted event. `title: ""` empties the title, and `notes: null` and
-`location: null` clear them. `recurrence: null` removes a rule, and a full rule replaces one.
-`timing` switches freely between timed and all-day.
-A revision's `recurrence` is accepted verbatim. The result equals that revision in every editable
-field. Server-owned fields stay server-owned: `id`, `surfaceId`, `authorUserId`, and `createdAt`
-never change, `updatedAt` and `version` are new, and a restored deleted state gets a new
-`deletedAt`. Applying an earlier state appends exactly one new revision and never rewrites the
-revision it came from. Applying a state equal to the current one is a no-op.
-
-All mutations of existing events require `If-Match` with the current event version. Missing or
-malformed headers return `400 invalid_request`. A stale one returns `409 conflict` with
-`currentVersion` and the authoritative `event`, including when it is deleted. Unknown event IDs
-return `404 not_found`. Invalid bodies, unsupported fields, and malformed paging parameters return
-`400 invalid_request`. Creation does not use `If-Match`.
-
-#### Routes
-
-The prefix is `/v0/surfaces/calendar/:surfaceId`. Every operation checks that the Surface has
-type `calendar` and scopes event and revision lookups to that instance. Unknown Surfaces, a
-Surface of another type, and events or revisions belonging to a different Surface return
-`404 not_found`. Calendar routes given a todo, document, or reference Surface also return
-`404 not_found`, as todo and document routes do for a calendar.
-
-- `GET` is the range read above.
-- `POST` accepts `{ "title": "Team sync", "notes": null, "location": "Room 4", "timing": {...},
-"recurrence": {...}, "id": "...", "mutationId": "..." }`. Only `timing` is required. `title`
-  defaults to `""`, `notes`, `location`, and `recurrence` default to `null`, and `id` and
-  `mutationId` are optional. Creation records the authenticated caller as `authorUserId`
-  (`null` in standalone mode), stores an active event, and returns `201 { "event": {...} }`,
-  emitting shared
-  `calendar_event.created`. A repeated supplied ID returns the current event unchanged with
-  `201`, even after deletion or restart, and emits no event; the other fields are ignored. This
-  ID is the creation retry key, and `mutationId` is only an echo. HTTP bodies cannot supply
-  `authorUserId`, `status`, or timestamps.
-- `GET /:eventId` returns `200 { "event": {...} }`, including deleted tombstones.
-- `PATCH /:eventId` accepts any non-empty subset of `title`, `notes`, `location`, `timing`,
-  `recurrence`, and `status`, plus optional `mutationId`. It requires at least one of those six
-  fields. `status` is `active` or `deleted`. `timing` and `recurrence` replace the whole value;
-  there is no partial merge inside them. The resulting event must be valid as a whole. For
-  example, moving the timing past a rule's `until` returns `400 invalid_request` unless the same
-  request also changes the rule. Fields may be edited in any status. Moving to `deleted` sets a
-  new `deletedAt`. Moving to `active` clears it. Repeating the current status keeps its
-  timestamp. An identical edit is a no-op. The response is `200 { "event": {...} }`, and a
-  change emits `calendar_event.updated`. Dragging an event or an occurrence to a new time is one
-  `PATCH` of `timing`. Resizing it is the same. Because there are no per-occurrence exceptions,
-  a client moving an occurrence of a series applies the same shift to the event's own timing.
-- `DELETE /:eventId` accepts `{}` or `{ "mutationId": "..." }`, marks the event deleted, and
-  returns `200 { "event": {...} }`. Already deleted is a no-op after checking `If-Match`. A
-  change emits `calendar_event.updated`. Deletion never removes a revision.
-- `GET /:eventId/versions` returns `200` with `versions` (immutable revisions, oldest first) and
-  `nextAfterVersion` (a UUIDv7 or `null`). `afterVersion` is an optional exclusive UUIDv7
-  revision cursor belonging to this event, and unknown cursors return `404 not_found`. `limit`
-  is optional, default 100, from 1 through 200. `nextAfterVersion` names this page's last
-  revision when another page exists, otherwise `null`. Appending revisions never changes prior
-  pages.
-- `GET /:eventId/versions/:version` returns `200 { "revision": {...} }` for that immutable
-  revision. Unknown versions return `404 not_found`.
-
-#### Events
-
-`calendar_event.created` carries the full `event` and optional `mutationId`.
-`calendar_event.updated` carries `surfaceId`, `eventId`, `previousVersion`, `version`, `changes`,
-and optional `mutationId`. `changes` holds the changed fields among `title`, `notes`,
-`location`, `timing`, `recurrence`, `status`, and `deletedAt`, always with `updatedAt`. `timing`
-and `recurrence` appear whole. Both events are shared. Consumers follow normal version-chain
-reconciliation and refetch an event on a gap. Events carry series records, not occurrences: a
-client showing a range reads that range again after a `calendar_event.*` event for its calendar,
-and never derives occurrences from a payload. Calendar events, occurrences, and history are not
-part of desktop bootstrap; opening a calendar reads its visible range with that read's cursor.
-
-#### Agent tools
-
-Every ordinary agent model receives fixed common tools `list_calendar_events`,
-`create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, and
-`list_calendar_event_versions`. They call the same typed operations as the API. Tools state times
-as ISO 8601 text instead of epoch milliseconds, so models never convert instants themselves:
-
-- A tool **timed** timing is `{ "kind": "timed", "start": "2026-10-20T09:00",
-"end": "2026-10-20T10:00", "timeZone": "Europe/Berlin" }`. `start` and `end` are local
-  wall-clock date-times in `timeZone`, written `YYYY-MM-DDTHH:mm`, with optional `:ss` and
-  `.sss`. An optional trailing offset (`+02:00`, `-05:00`, or `Z`) must equal `timeZone`'s
-  offset at that wall-clock time, or the call is invalid. The offset selects between the two
-  instants of a repeated hour. Without an offset, the daemon applies the expansion rule: a
-  skipped time moves forward, and a repeated time uses the earlier instant. **All-day** timing
-  is the API form, with `endDate` exclusive. Recurrence rules are the API form.
-- Tool output writes every timed value as a local date-time with its offset, such as
-  `2026-10-20T09:00:00+02:00`, so any tool output can be passed back as tool input. An event's
-  and a revision's timing is written in the event's own `timeZone`.
-
-The tools are:
-
-- `list_calendar_events` accepts `surfaceId`, `from`, `to`, and `timeZone`. `from` and `to` are
-  local dates (`YYYY-MM-DD`, meaning midnight) or local date-times in `timeZone`, with `from`
-  before `to` and at most 100 days apart. It returns `timeZone`, the occurrences overlapping the
-  range, the active events they belong to (with versions for guarded edits), and `truncated`.
-  Occurrence times are written in the requested `timeZone`, the zone the person thinks in. Each
-  occurrence names its `eventId` and `index`. At most 200 occurrences are returned, in the range
-  read's order. When more exist, `truncated` is `true` and the description tells the model to
-  narrow the range. It is the same daemon expansion as the range read.
-- `create_calendar_event` accepts `surfaceId`, optional `title` (default `""`, which may be
-  blank), optional `notes` and `location`, `timing`, optional `recurrence`, and a required
-  explicit `authorUserId`, with the exact semantics, validation, and replay of `create_todo`'s
-  `authorUserId`.
-- `update_calendar_event` accepts `surfaceId`, `eventId`, the `version` it read, and any of
-  `title`, `notes` (string or `null`), `location` (string or `null`), `timing`, `recurrence`
-  (rule or `null`), and `status` (`active` or `deleted`). Its description tells models that
-  edits change the whole series, and that restoring means reading a revision with
-  `list_calendar_event_versions` and passing its fields here with the current version.
-  `status: "active"` undeletes.
-- `delete_calendar_event` accepts `surfaceId`, `eventId`, and `version`, and tombstones the whole
-  series while keeping every revision.
-- `list_calendar_event_versions` accepts `surfaceId`, `eventId`, optional `afterVersion`, and
-  optional `limit` from 1 through 20, default 10. It returns full revisions oldest first, with
-  their actors and with timing in the tool form, and `nextAfterVersion`. Like todos, there is no
-  separate single-revision tool. Each page entry is the complete snapshot.
-
-Mutation tools supply the version they read and receive an explicit conflict on a stale version.
-Read tools require no review. Mutation tools are durable and transactional, own ordinary
-shared-data Auto review, and run within the current permission boundary without filesystem
-elevation. Durable replay of a creation reuses its call-stable event ID. Every replay returns
-the committed result without appending another revision or event. Reading or modifying events
-never joins anyone to the Surface.
-
-Active admin bots additionally receive `create_calendar_surface`, accepting `name`, required
-explicit `creatorUserId`, and optional absolute `imagePath`. Its authority, attribution, creator
-join rules, image handling, durable replay, and permission boundaries match
-`create_todo_surface`.
+as the list route returns.
 
 ### System Monitor Surfaces
 
@@ -12561,7 +11907,7 @@ processes by CPU and the top five by resident memory. Active admin bots addition
 receive `create_system_monitor_surface`, accepting `name`, required explicit `creatorUserId`,
 and optional absolute `imagePath`. Authority checks at selection and execution, attribution,
 creator joins, image handling, durable replay, and permission boundaries match
-`create_todo_surface`.
+the Surface creation tools under Surface tools and events.
 
 ### Chat Surfaces
 
@@ -12732,7 +12078,7 @@ Both require no review and run within the current permission boundary. Reading n
 anyone to the Surface. Active admin bots additionally receive `create_chat_surface`, accepting
 `name`, required explicit `creatorUserId`, and optional absolute `imagePath`. Its authority,
 attribution, creator join rules, image handling, durable replay, and permission boundaries match
-`create_todo_surface`.
+the Surface creation tools under Surface tools and events.
 
 ### Vault Surfaces
 
@@ -13424,7 +12770,7 @@ to the Surface.
 Active admin bots additionally receive `create_vault_surface`, accepting `name`, required explicit
 `creatorUserId`, optional absolute `imagePath`, and optional `retention`. Its authority,
 attribution, creator join rules, image handling, durable replay, and permission boundaries match
-`create_todo_surface`.
+the Surface creation tools under Surface tools and events.
 
 ### Reference Surfaces
 
@@ -13500,8 +12846,9 @@ The reference never joins anyone to the target's own task list or changes its ex
 
 ### Shared Surface chats
 
-The chat-enabled types are `todo`, `document`, `calendar`, `system_monitor`, `chat`, `vault`,
-`artifact`, `bot`, and `task`. Each may own exactly
+The chat-enabled types are `system_monitor`, `chat`, `vault`, `artifact`, `bot`, and `task`. The
+chats of former todo, document, and calendar Surfaces are no longer reachable through a Surface;
+their agents remain ordinary agents. Each may own exactly
 one shared persistent conversation, created lazily when a person explicitly opens its chat.
 Unsupported types have no chat: their ensure operation returns `409 conflict` and leaves
 `chatAgentId` null. A reference Surface's contextual chat is separate from the target
@@ -13518,7 +12865,7 @@ control routes. Sending the first message is a separate ordinary agent `send` wi
 stable message ID.
 
 The chat route matches only this exact POST path. In particular, it does not capture
-`POST /v0/surfaces/todo/:surfaceId`, document routes, or membership routes.
+typed Surface routes or membership routes.
 The Surface ID must be a 24-character CUID2, never a route word such as `todo`, `document`, or
 `chat`. No valid existing method/path pair is repurposed.
 
@@ -13568,9 +12915,8 @@ archive, reorder, and child creation; and attaching another root agent all retur
 Surface membership changes never stop the chat, delete its folder, or discard history, even
 when nobody remains joined. Since Surfaces have no deletion route, their chats and folders
 remain for the Surface's lifetime. The agent's context names its Surface ID, type, and stored
-label, and tells it to use ordinary Surface tools, plus document tools for document content,
-calendar tools for calendar events, vault tools for a vault's folders and files, and the read-only message
-tools for a chat Surface's conversation. A calendar chat's context calls its Surface a calendar. A chat Surface's agent
+label, and tells it to use ordinary Surface tools, plus vault tools for a vault's folders and
+files and the read-only message tools for a chat Surface's conversation. A chat Surface's agent
 context calls its Surface a conversation among people, and tells the agent it reads that
 conversation but cannot post to it, so it answers in its own shared chat.
 It receives no admin role, no new subtask-creation eligibility, and no implicit join, creation,
@@ -13956,7 +13302,9 @@ Response — `200`: `{ "task": { ... }, "membership": { ... } }` with `archivedA
 An artifact is finished work published for people to see: a Markdown document or an HTML page with
 the pictures and other files it uses, a live web page reached by URL, an image, an ordered series
 of images, a video, a document such as a PDF, or a Gen UI document, a small native view built from
-a fixed set of components. Artifacts are global. One catalog holds every
+a fixed set of components. Todo lists, rich-text documents, and calendars that people and agents
+keep editing together are artifacts too, described under
+[Collaborative artifacts](#collaborative-artifacts). Artifacts are global. One catalog holds every
 artifact on the installation, and in team mode every member sees all of it, wherever each artifact
 was made. Each artifact remembers
 where it was created — its `source` — and who created it and who last changed it.
@@ -13989,8 +13337,12 @@ file supplied at that entry path or a live `url`, and is refused for other artif
 must satisfy the same non-empty and byte-size limits as any other artifact file. Without `content`
 or an entry in `files`, a Markdown or HTML artifact starts from a short entry holding its title. A
 Gen UI artifact needs its document: `content` supplies `index.genui.json`, and without it or an
-entry in `files` the call is refused. An image, image series, video, or document starts from the
-files the call supplies. Initial content
+entry in `files` the call is refused. Gen UI artifacts are for views people must find again
+outside the conversation; the tools tell agents to show a native view inline with the `gen_ui`
+tool instead whenever it answers the conversation. An image, image series, video, or document
+starts from the files the call supplies. A todo list, rich document, or calendar takes no files:
+`content` is a rich document's initial Markdown, and the others refuse it; see
+[Collaborative artifacts](#collaborative-artifacts). Initial content
 and all supplied files publish together as one version 1.0; a rejected call publishes no artifact.
 `files` on `create_artifact` and `update_artifact` copies files from the agent's machine, each
 `{ "fromPath": "...", "path": "..." }`,
@@ -14110,15 +13462,18 @@ Existing `page` presentations remain readable as history.
 
 **Types.** The type decides the entry and which files a version may hold:
 
-| `type`         | Entry               | Files                                       | Size limits                                  |
-| -------------- | ------------------- | ------------------------------------------- | -------------------------------------------- |
-| `markdown`     | `index.md`, UTF-8   | the entry plus any other files; 1–256 files | entry 4 MiB; 256 MiB together                |
-| `html`         | `index.html`, UTF-8 | the entry plus any other files; 1–256 files | entry 16 MiB; 256 MiB together               |
-| `image`        | its one file        | exactly one image                           | 32 MiB                                       |
-| `image_series` | the first file      | 1–64 images, shown in `path` order          | 32 MiB each, 256 MiB together                |
-| `video`        | its one file        | exactly one video                           | 256 MiB                                      |
-| `document`     | its one file        | exactly one document                        | 64 MiB                                       |
-| `gen_ui`       | `index.genui.json`  | the entry plus any other files; 1–256 files | entry 256 KiB; 32 MiB each, 256 MiB together |
+| `type`          | Entry               | Files                                       | Size limits                                  |
+| --------------- | ------------------- | ------------------------------------------- | -------------------------------------------- |
+| `markdown`      | `index.md`, UTF-8   | the entry plus any other files; 1–256 files | entry 4 MiB; 256 MiB together                |
+| `html`          | `index.html`, UTF-8 | the entry plus any other files; 1–256 files | entry 16 MiB; 256 MiB together               |
+| `image`         | its one file        | exactly one image                           | 32 MiB                                       |
+| `image_series`  | the first file      | 1–64 images, shown in `path` order          | 32 MiB each, 256 MiB together                |
+| `video`         | its one file        | exactly one video                           | 256 MiB                                      |
+| `document`      | its one file        | exactly one document                        | 64 MiB                                       |
+| `gen_ui`        | `index.genui.json`  | the entry plus any other files; 1–256 files | entry 256 KiB; 32 MiB each, 256 MiB together |
+| `todo`          | `index.html`        | the daemon's one inert fallback file        | see Collaborative artifacts                  |
+| `rich_document` | `index.html`        | the daemon's one inert fallback file        | see Collaborative artifacts                  |
+| `calendar`      | `index.html`        | the daemon's one inert fallback file        | see Collaborative artifacts                  |
 
 - Images: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, and `image/svg+xml`.
 - Videos: `video/mp4`, `video/webm`, `video/quicktime`, and `video/ogg`.
@@ -14424,6 +13779,9 @@ Fields:
 - `summary` — the latest version's summary, or `null` for none. Absent on older daemons.
 - `live` — the latest version's `{ "url", "networkId" }`, or `null` for file content. Absent on
   older daemons. When present and non-null, it takes precedence over `entry`; see "Live URLs".
+- `promptDocument` — only on `rich_document` artifacts: `null`, or the important-document
+  `{ "description", "name"? }`; see [Collaborative artifacts](#collaborative-artifacts). It is
+  not covered by `version`. Absent on other types and on older daemons.
 - `source` — where the artifact was created, or `null`.
 - `createdBy`, `createdAt` — who created the artifact, and when.
 - `updatedBy`, `updatedSource`, `updatedAt` — who made the latest change, where, and when. After
@@ -14818,6 +14176,9 @@ Request:
   the workspace. A source naming a bot, task, project, workspace, or agent that does not exist is
   `400`.
 - `files` — required, 1–256 version files, as described above: every file of the first version.
+  It is required for every type except the collaborative `todo`, `rich_document`, and `calendar`,
+  which refuse it; see [Collaborative artifacts](#collaborative-artifacts).
+- `text` — only for `rich_document`: the document's initial Markdown. Any other type refuses it.
 - `background` — optional; the first version's background, as described above. Omitted or `null`
   means none. Leave it out unless the content needs one fixed canvas.
 - `cover` — optional; the `path` of the first version's cover among `files`, such as
@@ -14877,7 +14238,8 @@ version is the next minor one.
 
 For live-URL artifacts, metadata-only changes preserve `live` and keep the existing inert entry,
 including when the title changes. `files`, `remove`, and `replaceAll` are refused even when empty or false;
-the live URL can only be changed through the agent tools.
+the live URL can only be changed through the agent tools. Collaborative artifacts refuse them the
+same way and keep their inert entry; their content changes through their own routes.
 
 Response — `200`: `{ "artifact": { ... } }` with the new `latestVersion`, and an `artifact.updated`
 event after commit, echoing `mutationId`. File errors are `400` and upload errors `404`, as in
@@ -14978,6 +14340,822 @@ Errors, beside the common ones:
 
 The secret change emits `secret.created` or `secret.updated`, and the grant `secret.attached`,
 exactly as the Secrets chapter describes, after commit.
+
+### Collaborative artifacts
+
+Todo lists, documents, and calendars are artifacts whose content people and agents keep editing in
+place: `todo` holds a todo list, `rich_document` a rich-text document edited together in real
+time, and `calendar` a calendar of events. These three are the **collaborative artifacts**. They
+are ordinary artifacts in every other respect: one catalog lists them with every other artifact,
+`GET /v0/artifacts?type=todo` and the other filters work on them, search finds them by title, the
+Feed shows them as `artifact` subjects, people and agents delete them as tombstones, and a Happy
+link to one is `happy://artifacts/<id>`. A daemon that serves them reports
+`capabilities.collaborativeArtifacts: true` from health; clients detect them through that
+capability alone.
+
+**Content lives beside the catalog.** A collaborative artifact's content is not a version's
+files. Its todos, its document, or its calendar events are read and changed through the typed
+routes below, each with its own permanent history: every todo and calendar event keeps its full
+revisions, and the document keeps its append-only change log. Changing content never makes an
+artifact version and never changes the artifact object: its `version`, `latestVersion`,
+`updatedBy`, `updatedSource`, and `updatedAt` stay as they are, and no `artifact.updated` is
+emitted.
+
+**Versions are the catalog's.** Versions of a collaborative artifact record only its catalog
+metadata. Like a live-URL artifact, its first version holds one daemon-generated inert
+`index.html` with a fixed notice to open the artifact in a newer Happy client; it contains no
+title, script, redirect, or link, and `entry`, `files`, `fileCount`, and `size` describe that
+file. Renaming is an ordinary `PATCH /v0/artifacts/:artifactId` with `title`, which makes the next
+minor version holding the same file; `summary` and `major` work the same way. `files`,
+`remove`, and `replaceAll` are `400 invalid_request` even when empty or false, and so is naming a
+cover, because there is no file a cover could be. `write_artifact_file` and `edit_artifact_file`
+refuse a collaborative artifact with a message naming its type's own tools. A deleted
+collaborative artifact answers every content route with `404 not_found`; its content stays in
+storage.
+
+**Important documents.** A `rich_document` artifact also has optional additive `promptDocument`:
+`null` when it is not one of the installation's important documents (see
+[Rich documents](#rich-documents)), or `{ "description": "...", "name": "..." }` when it is.
+`description` is the admin's description of what the document covers and when to read it.
+`name` is present only when the admin gave the document its own display name for agents'
+instructions; otherwise agents see the artifact's `title`. Current daemons include it on every
+`rich_document` artifact they return; other types omit it, and older daemons and servers without
+important documents may omit it. It is resolved when the artifact is read and is not part of the
+artifact's `version`: marking or unmarking a document changes no version and emits no event.
+Clients read the artifact again to see a change.
+
+**Creating one.** A person creates a collaborative artifact through `POST /v0/artifacts` with
+`type` `todo`, `rich_document`, or `calendar`, a `title`, and no `files`:
+
+```json
+{
+    "mutationId": "...",
+    "id": "s4k8m2q9w1e5r7y3u6i0o2p4",
+    "type": "rich_document",
+    "title": "Launch notes",
+    "text": "# Launch notes\n"
+}
+```
+
+`id`, `mutationId`, `source`, and `summary` follow the ordinary creation rules. `files` is
+`400 invalid_request` for these types, as are `cover` and `background` other than `null`. Optional
+`text` is accepted only for `rich_document`, as its initial Markdown, described under
+[Rich documents](#rich-documents); `text` on any other type is `400 invalid_request`. Every other
+type still requires `files` and refuses `text`. The response is `201 { "artifact": {...} }` with
+an empty list, document, or calendar, created by the authenticated person, and an
+`artifact.created` event follows commit, echoing `mutationId`. Repeating `id` returns the current
+artifact unchanged with `201`, as for every artifact.
+
+An agent creates one with `create_artifact`, giving `type` `todo`, `rich_document`, or `calendar`
+and a `title`, and for `rich_document` optionally the initial Markdown as `content`. It takes no
+`files`, `url`, `cover`, `background`, or `display`, and `content` on a todo list or calendar is
+refused. The agent is the artifact's author and the place it works in is its source, as for every
+artifact it publishes. Creation is never reviewed: the new artifact is the agent's own.
+
+#### Moving Surfaces to artifacts
+
+Todo lists, documents, and calendars were once `todo`,
+`document`, and `calendar` Surfaces. When a daemon that has collaborative artifacts first starts,
+it makes every such Surface an artifact, once and in one transaction per batch, without changing
+or removing anything the Surface stored:
+
+- The artifact has the Surface's ID, so a stored `happy://surfaces/<id>` link and every ID a
+  client or agent kept still names the same list, document, or calendar. Its type is `todo`,
+  `rich_document`, or `calendar` respectively.
+- Its content and permanent history are the Surface's, unchanged: every todo, calendar event, and
+  revision with its author and actor, and the document's whole change log with every `seq`, and
+  its Markdown revisions from before it became collaborative.
+- Its `title` is the Surface's name, and `createdAt` is when the Surface was created.
+  `createdBy`, `updatedBy`, and version 1's `createdBy` are `{ "kind": "user", "userId": ... }`
+  with the Surface's `creatorUserId`; when the Surface had no creator, `userId` is `null`, which in
+  team mode a client shows as someone unknown. `source` is `null`, and the artifact holds the one
+  version 1.0 with the inert fallback file. `updatedAt` equals `createdAt`.
+- The Surface's picture, its members and their sidebar order, and its shared chat are not carried
+  over. They stay in storage unchanged. A former Surface chat's agent remains an ordinary agent.
+- A Surface whose ID already names an artifact is skipped, so the move is idempotent and a daemon
+  restarted halfway finishes it.
+- Important documents keep their IDs and name the `rich_document` artifacts.
+- The Feed's history and every person's entries for a moved Surface become entries about the
+  artifact, as described in the Feed chapter.
+
+The move emits no `artifact.created` or other event. A client that held the Surface catalog reads
+the artifact catalog again when it sees the capability. A client given a `happy://surfaces/<id>`
+link that names no Surface opens `happy://artifacts/<id>`.
+
+#### Todo lists
+
+##### Todo data and permanent versions
+
+Each `todo` artifact owns one shared plain list. A todo contains:
+
+```json
+{
+    "id": "t4k8m2q9w1e5r7y3u6i0o2p4",
+    "artifactId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+    "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+    "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
+    "text": "Pick up groceries",
+    "status": "active",
+    "orderKey": "5",
+    "createdAt": 1755300000000,
+    "updatedAt": 1755400000000,
+    "completedAt": null,
+    "deletedAt": null,
+    "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e"
+}
+```
+
+`id` is a CUID2. `artifactId` names the todo list; `surfaceId` repeats it, always equal, for
+clients written before todo lists became artifacts. `text` is plain text, 1–10,000 characters,
+containing a non-whitespace character and no ASCII control characters except tab and newline.
+`status` is `active`, `completed`, or
+`deleted`. Only active todos have an `orderKey`; inactive ones have `null`. Active todos have
+`completedAt: null` and `deletedAt: null`. Completed todos have a completion timestamp and
+`deletedAt: null`. Deleted todos have a deletion timestamp and retain their prior completion
+timestamp, if any. All timestamps are epoch milliseconds. The version is a UUIDv7 resource
+version. Clients use plain string comparisons for keys, never locale-aware collation.
+
+An active todo whose stored text starts with the exact ASCII prefix `# ` is a section heading.
+Clients render it without a checkbox and omit it from counts of outstanding tasks. Its display
+label is the text after those first two characters, without further trimming or Markdown parsing.
+`## Title`, ` # Title`, `#\tTitle`, and `#Title` are ordinary todos. Editing uses the full stored
+text, including the prefix; adding or removing it changes the presentation without changing the
+record's identity. A heading uses the same active ordering, text updates, deletion, and permanent
+history as any other todo. It has no separate type, field, or route. The API still allows all
+ordinary status changes; completion and deletion preserve its full text, and do not rewrite
+earlier snapshots. This convention does not prescribe how clients style historical rows.
+
+`authorUserId` is an optional additive field containing the installation-local Happy user ID of
+the todo's author, resolvable through `GET /v0/users`, or `null` when no author is attributed or
+in standalone mode. Current daemons always include it. It is set once at creation and appears
+unchanged in every full revision snapshot. No edit, status change, deletion, reorder, or
+application of a historical state may change it. Todos and revision snapshots stored before
+attribution was added read as `authorUserId: null`; revision actors are never used to backfill it.
+
+Every creation, text edit, status change, deletion, and reorder atomically
+stores the new full todo snapshot as an immutable revision alongside the latest todo and its
+durable notification intent; publication to the shared event journal follows commit.
+A revision is `{ "todo": {...}, "actor": { "userId": null, "agentId": null },
+"source": "api" }`. `actor.userId` is the authenticated Happy user ID for HTTP mutations, or
+the identified person whose message the agent is working on for tools; it is `null` in
+standalone mode or when no person is identified. `actor.agentId` is the executing agent ID for
+tools and `null` for HTTP. `source` is `api` or `tool`. These values are resolved from trusted
+execution context and cannot be supplied in request bodies. A revision's actor records who
+performed that mutation and is independent of the todo's immutable `authorUserId`. Revisions
+retain the full snapshot including author, text, and tombstones. Revisions are permanent;
+ordinary event-journal retention never removes todo history. A no-op adds neither a revision
+nor an event. All operations participate in a caller's transaction and notify only after commit.
+
+All mutations of existing todos require `If-Match` with the current todo version. Missing or
+malformed headers return `400 invalid_request`; stale ones return `409 conflict` with
+`currentVersion` and the authoritative `todo`, including when it is deleted. Unknown IDs return
+`404 not_found`. Invalid bodies, unsupported fields, invalid list scope, or malformed paging
+parameters return `400 invalid_request`. Creation does not use `If-Match`.
+
+##### Todo routes
+
+The collection prefix is `/v0/artifacts/:artifactId/todos`. `GET /v0/artifacts/:artifactId`
+reads the list's catalog record; the typed prefix reads its todo data. Every operation checks that
+the artifact exists, is not deleted, and has type `todo`, and scopes todo and revision lookups to
+that list. Unknown or deleted artifacts, artifacts of another type, and todos or revisions
+belonging to a different list return `404 not_found`. Active ordering, creation retry IDs, and
+history are isolated to their list.
+
+- `GET` lists `200 { "todos": [...], "cursor": "..." }`. Optional `scope` is `active` (default),
+  `completed`, `deleted`, or `all`. Active scope loads every active todo, sorted by `orderKey`
+  then ID, without paging. Completed and deleted scopes sort newest `completedAt` and
+  `deletedAt` first, respectively, then ID. `all` groups active, completed, and deleted in
+  that order with the same within-group ordering. The cursor precedes snapshot reads.
+- `POST` accepts `{ "text": "Pick up groceries", "id": "...", "mutationId": "..." }`. `id`
+  and `mutationId` are optional. Creation records the authenticated caller as `authorUserId`
+  (`null` in standalone mode), inserts an active todo at the top of the active list with a new
+  fractional key before its first item (without changing existing keys), and returns
+  `201 { "todo": {...} }`, emitting shared `todo.created`. A repeated supplied ID returns the current todo
+  unchanged with `201`, even after deletion or restart, and emits no event; other valid fields
+  are ignored. This ID is the creation retry key; `mutationId` remains only an echo. HTTP request
+  bodies cannot supply `authorUserId`, on creation or any subsequent mutation.
+- `GET /:todoId` returns `200 { "todo": {...} }`, including deleted tombstones.
+- `PATCH /:todoId` accepts `{ "text": "...", "status": "completed", "mutationId": "..." }`.
+  At least one of `text` or `status` is required. Status is `active`, `completed`, or `deleted`.
+  Omitting it keeps the current status. Text may be edited in any state. Moving an inactive
+  todo to `active` clears both lifecycle timestamps and appends a fresh key at the active tail.
+  Moving to `completed` clears the key and deletion timestamp and sets a new completion time.
+  Moving to `deleted` clears the key, sets a new deletion time, and retains any completion time.
+  Repeating the current status preserves its timestamps and key. Callers cannot supply audit
+  timestamps or historical versions. To apply an old revision, read its fields, then use this
+  ordinary update with the current `If-Match`; use ordinary reorder for active placement.
+  An identical edit is a no-op. Returns `200 { "todo": {...} }` and emits shared `todo.updated`
+  for a change.
+- `POST /:todoId/reorder` accepts `{ "afterId": "...", "mutationId": "..." }`, with
+  `afterId: null` meaning first. Only an active todo may move, and a non-null anchor must be a
+  different active todo. Completed or deleted targets and inactive, unknown, or self anchors
+  return `409 conflict` with the current target todo. Only the moved key changes; neighbours
+  keep their keys. The response is `200 { "todo": {...} }`; a change emits `todo.updated`.
+  Moving to the current position is a no-op and does not consume a version.
+- `DELETE /:todoId` accepts `{}` or `{ "mutationId": "..." }`, marks the todo deleted, clears
+  its key, and returns `200 { "todo": {...} }`. Already deleted is a no-op after checking
+  `If-Match`. A change emits `todo.updated`; deletion never removes a revision.
+- `GET /:todoId/versions` returns `200` with `versions` (immutable revisions, oldest first) and
+  `nextAfterVersion` (a UUIDv7 or `null`). `afterVersion` is an optional exclusive
+  UUIDv7 revision cursor belonging to this todo; unknown cursors return `404 not_found`.
+  `limit` is optional, default 100, from 1 through 200. `nextAfterVersion` names this page's
+  last revision when another page exists, otherwise `null`. Appending revisions never changes
+  prior pages; clients may continue pagination while mutations occur.
+- `GET /:todoId/versions/:version` returns `200 { "revision": {...} }` for that immutable
+  revision. Unknown versions return `404 not_found`.
+
+There are no dedicated restore, unarchive, or revert routes or tools. History reads and ordinary
+updates allow any prior editable state to be applied without rewriting its original revision.
+
+##### Todo tools and events
+
+Every ordinary agent model receives fixed common tools `list_todos`, `create_todo`,
+`update_todo`, `reorder_todo`, `delete_todo`, and `list_todo_versions`. They call the same strict
+typed operations as the routes above, and every one requires `artifactId`, the todo list's
+artifact ID.
+`create_todo` requires an explicit `authorUserId` parameter: an installation-local Happy user ID
+or `null`. The model must supply it; the daemon never infers it from the execution context.
+It sets the todo's immutable author, not the revision actor. A non-null author must be an
+existing local member who can sign in; unknown users and exported-bot guests are rejected with
+`not_found`. In standalone mode only null is allowed, and a non-null author is rejected with
+`invalid_request`.
+New todos are inserted at the top, as with HTTP creation. Returning an inactive todo to active
+still appends at the end; it is not a new creation.
+Agents create and edit section headings using the same text-prefix convention. `list_todos`
+returns headings in their ordinary list positions; summaries of outstanding work exclude active
+heading rows from the task count.
+Todo mutation tools supply the current version they read, and receive an explicit conflict on a
+stale version rather than silently overwriting. Read tools require no review; mutation tools own
+ordinary shared Auto review and run within the current permission boundary. Durable tool replay
+returns the previously committed result without appending another revision or event.
+
+`todo.created` carries the full `todo` and optional `mutationId`.
+`todo.updated` carries `artifactId`, `surfaceId` (equal to `artifactId`), `todoId`,
+`previousVersion`, `version`, `changes` (the changed mutable fields, always including
+`updatedAt`), and optional `mutationId`. All todo events are shared. Consumers follow normal
+version-chain reconciliation and refetch on gaps. No todos or revision history are loaded into
+desktop bootstrap; opening a todo list fetches its list with its snapshot cursor.
+
+#### Rich documents
+
+A `rich_document` artifact owns one shared rich-text document that people and agents edit at the
+same time. It is not a workspace file, and it is not the `document` artifact type, which holds an
+uploaded file such as a PDF. Its content is a Yjs CRDT document edited with BlockNote, so
+concurrent edits merge without conflicts and without losing anyone's text. Markdown is a
+read-only projection of it for reading, agents, and older clients. A daemon that serves this
+model reports `capabilities.collaborativeDocuments: true` from health.
+
+Creation through `POST /v0/artifacts` accepts optional `text`, Markdown of at most 262,144
+UTF-16 code units with no NUL; it is converted to blocks and stored as the document's first
+change, `seq` 1. Omitted or empty `text` creates an empty document with no change yet (`seq` 0).
+The artifact, its first version, its first change, and the notification intent commit
+atomically. Repeating an existing artifact ID does not replace its document or add a change.
+
+##### Content model
+
+Each document is one Yjs `Y.Doc`. Its root `Y.XmlFragment` named `document` holds BlockNote
+blocks, and its root `Y.Map` named `threads` holds BlockNote comment threads. The content model
+is BlockNote 0.51's default block schema plus its comment mark. The daemon and every editing
+client use the same BlockNote version and change it together; clients never write blocks, inline
+content, or marks outside that model. The daemon stores and relays every change unchanged,
+including content outside the model, but leaves such content out of Markdown and refuses agent
+Markdown writes to a document that contains it.
+
+Binary values on the wire are standard base64: a change is a Yjs update (version 1 encoding), a
+state vector is a Yjs state vector, and presence is a y-protocols awareness update.
+
+##### Permanent history
+
+Every accepted change is one entry in the document's permanent, append-only log. `seq` is a
+positive integer that increases by exactly one per entry, starting at 1. An entry is:
+
+```json
+{
+    "seq": 42,
+    "actor": { "userId": "u1x2y3z4a5b6c7d8e9f0g1h2", "agentId": null },
+    "source": "api",
+    "mutationId": "...",
+    "createdAt": 1755400000000,
+    "size": 318
+}
+```
+
+`actor.userId` is the authenticated person who sent the change (null in standalone mode or for a
+conversion); `actor.agentId` is the agent for tool edits, otherwise null. `source` is `api`,
+`tool`, or `conversion`. `mutationId` is the request's value verbatim, or null. `size` is the
+decoded change in bytes. The log is never pruned, by event retention, restart, or compaction.
+The version at `seq` N is the log replayed through entry N. There is no delete or restore: to
+revert, read an old version and write its content as a new change, so history only grows.
+
+A change is at most 1 MiB decoded. A document's stored state is at most 16 MiB encoded and its
+Markdown at most 262,144 UTF-16 code units. A change that does not decode as a Yjs update, or
+that would exceed a limit, returns `400 invalid_request` and changes nothing. A change that adds
+nothing the document does not already contain returns the current `seq` and appends nothing.
+Document data has the same access as the artifact that holds it.
+
+##### Routes
+
+The prefix is `/v0/artifacts/:artifactId/document`. Every route checks that the artifact exists,
+is not deleted, and has type `rich_document`; unknown, deleted, or wrong-type artifacts return
+`404 not_found`. Unsupported body or query fields and malformed values return
+`400 invalid_request`.
+
+- `GET` returns `200 { "document": {...}, "cursor": "..." }`, the Markdown projection:
+
+    ```json
+    {
+        "artifactId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+        "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+        "text": "# Notes\n",
+        "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
+        "lastEditorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
+        "createdAt": 1755300000000,
+        "updatedAt": 1755400000000,
+        "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e",
+        "seq": 42
+    }
+    ```
+
+    `text` is normalized Markdown of the content. Formatting Markdown cannot express, such as
+    colors, underline, alignment, and comment threads, is left out. `artifactId` names the document,
+    and `surfaceId` repeats it, always equal, for older clients. `authorUserId` is the person who
+    created the document, or null when an agent created it, when no creator is attributed, and in
+    standalone mode; it never changes. `lastEditorUserId` is the latest entry's `actor.userId`.
+    `updatedAt` is the latest entry's time, or `createdAt` when there is none. `version` is a UUIDv7
+    derived from `seq`; it changes exactly when `seq` does. `seq` is the latest entry's, or 0; it is
+    optional on the wire because older daemons omit it. The shared event cursor is captured before
+    the read. Optional `?seq=N` returns the projection as of entry N; `N` outside 1 through the
+    latest `seq` returns `404 not_found`.
+
+- `PUT` is withdrawn. It returns `405 method_not_allowed` with `Allow: GET` and the message
+  "Editing this document needs a newer Happy.", reads no body, and changes nothing.
+- `GET /state` returns `200 { "seq": 42, "update": "...", "stateVector": "..." }`: the document's
+  current state as one Yjs update, its state vector, and the latest `seq`. Optional
+  `?stateVector=` returns only what that state lacks; absent or empty means the whole document.
+  Optional `?seq=N` instead returns the whole document as of entry N. Supplying both, or a `seq`
+  outside 1 through the latest, is invalid.
+- `POST /updates` accepts `{ "mutationId": "...", "update": "..." }`, both required, and returns
+  `200 { "seq": 43 }` once the change is stored. It needs no `If-Match`: changes merge. Repeating
+  a `mutationId` already accepted for this document returns its original `seq` and appends and
+  sends nothing. Clients choose a fresh mutation ID for each change and reuse it only to retry
+  that same change.
+- `GET /updates` returns `200 { "updates": [...], "nextAfterSeq": null }`: log entries without
+  change bytes, oldest first. Optional `afterSeq` is an exclusive non-negative integer; optional
+  `limit` is 1 through 200, default 100. `nextAfterSeq` is the last returned `seq` when another
+  page exists, otherwise null. New entries never change earlier pages.
+- `GET /versions` and `GET /versions/:version` read the Markdown revisions a document had before
+  it became collaborative; a document created collaboratively has none. `GET /versions` returns
+  `200 { "versions": [...], "nextAfterVersion": null }` with immutable summaries
+  `{ "version": "...", "updatedAt": 1755400000000, "actor": { "userId": null, "agentId": null },
+"source": "api", "mutationId": "..." }`, oldest first, without text. Optional `afterVersion`
+  is an exclusive UUIDv7 cursor belonging to this document (unknown: `404 not_found`); optional
+  `limit` is 1 through 200, default 100; `nextAfterVersion` is the last returned version when
+  another page exists, otherwise null. `GET /versions/:version` returns `200 { "revision":
+{ "document": {...}, "actor": {...}, "source": "api", "mutationId": "..." } }`, the exact
+  frozen Markdown snapshot without `seq`. Unknown versions return `404 not_found`.
+- `POST /subscribe` accepts `{ "streamId": "..." }` and returns `200 { "seq": 42 }`.
+  `POST /unsubscribe` accepts the same body and returns `200 {}`; unsubscribing a stream that is
+  not subscribed is a no-op. Both are described under live editing below.
+- `POST /presence` accepts `{ "streamId": "...", "awarenessClientId": 123, "update": "..." }`
+  and returns `200 {}`. Presence is relayed, never stored. Presence sent through a stream that is
+  not subscribed to this document returns `200 {}` and is relayed to nobody.
+
+Every accepted change commits its log entry and stored state in one transaction, composable with
+its caller's transaction, and is sent to subscribers only after commit. Writes to one document
+are serialized, so entries commit and are sent in `seq` order.
+
+##### Live editing through the event stream
+
+Live changes and presence travel on the existing `GET /v0/events/stream`, so no other connection
+is needed. Its `hello` frame carries an optional `streamId`, a CUID2 naming that one stream
+connection; it is absent on daemons without collaborative documents. A client subscribes the
+stream to each document it has open. Only the person who opened a stream can subscribe it or
+send presence through it; another person's, a closed, or an unknown `streamId` returns
+`404 not_found`. A stream can be subscribed to at most 32 documents, and a document can have at
+most 64 subscribed streams; more returns `409 conflict`.
+
+Subscribed streams receive two kinds of live frame. Live frames have no SSE `id:` line and no
+cursor, never enter the event journal, are never replayed, and are sent only to subscribed
+streams; a client that never subscribes never receives one, and a reconnect's `Last-Event-ID` is
+unaffected.
+
+- `event: document.update` with data `{ "artifactId": "...", "surfaceId": "...", "seq": 43, "update": "...",
+"mutationId": "...", "actor": {...}, "source": "api" }`. A stream receives each subscribed
+  document's changes in strictly increasing `seq` from the moment it subscribed, including
+  changes its own client sent. Applying a change twice is harmless.
+- `event: document.presence` with data `{ "artifactId": "...", "surfaceId": "...", "clientKey": "...",
+"revision": 7, "active": true, "awarenessClientId": 123, "update": "..." }`. `clientKey` is
+  opaque and assigned per stream and document; `revision` increases with each frame for that
+  key. A stream never receives its own presence. When the presence's stream closes or
+  unsubscribes, or sends no presence for 30 seconds, the others receive
+  `{ "artifactId": "...", "surfaceId": "...", "clientKey": "...", "revision": 8, "active": false,
+"awarenessClientId": 123 }`. On subscribing, a stream receives the document's current active
+  presence. In every frame `surfaceId` equals `artifactId`.
+
+To catch up, a client reads `GET /state?stateVector=` with its own state vector after
+subscribing. A change committed in between arrives in that response, as a frame, or both, which
+is harmless. A gap in a document's `seq`, and a stream that was closed for falling behind, are
+repaired the same way. A reconnected stream has a new `streamId`, and the old stream's
+subscriptions and presence end when it closes; the client subscribes each open document again
+and catches up.
+
+Clients batch typing: at most one `POST /updates` in flight per document, at least 200 ms apart.
+They send presence at most every 250 ms and refresh it every 15 seconds while it stays active.
+Every window shares a few connections per host, so a client never holds a request open waiting
+for changes; the event stream delivers them.
+
+##### Older documents
+
+A document stored as Markdown by an earlier daemon becomes collaborative once, the first time it
+is read or written, in one transaction: its current text becomes entry 1, with
+`source: "conversion"` and a null actor. Its Markdown revisions stay readable at `/versions`.
+
+##### Events
+
+`surface.document.updated` is no longer emitted, and its name is not reused. Document content
+never enters the event journal; live clients receive it through subscribed streams, and others
+read it on demand. Document content and history are not included in desktop bootstrap.
+
+##### Agent tools
+
+Ordinary models receive `read_document` (`artifactId`, optional `seq` to read an older version),
+`update_document` (`artifactId`, the `seq` it read, and full replacement Markdown `text`),
+`edit_document` (`artifactId`, exact `old_string`, its replacement `new_string`, and optional
+`replace_all`), and `list_document_versions` (`artifactId`, optional `afterSeq`, optional `limit` from 1 through 20,
+default 10). `read_document` returns the Markdown and the `seq` it was read at, says when
+content Markdown cannot show was left out, and, when the document is one of the installation's
+important documents, includes its `promptDocument`. `update_document` compares the agent's
+Markdown with the version at that `seq`, block by block, and applies only the difference to the
+current document as one change, inside the write transaction. Edits people made after that
+version are kept, and unchanged text appends nothing. Blank lines carry empty paragraphs:
+blocks are one blank line apart, three blank lines in a row are one empty paragraph, and every
+two more are another; at the start or end of the text every two blank lines are one. An agent
+adds or removes empty paragraphs by writing more or fewer blank lines. A `seq` outside 1
+through the latest is invalid, except 0 for an empty document. A document containing content outside the content model refuses the
+write with an error telling the agent why. `edit_document` replaces exact text in the latest
+version's Markdown and applies the result the same way, so it takes no `seq`. `old_string`
+must appear exactly once unless `replace_all` is true; absent, repeated, empty, or unchanged
+text is refused without writing. It returns `{ seq, changed, replacements }` and not the
+document. `list_document_versions` lists log entries.
+Reading needs no review; updates and edits are durable and own ordinary shared-data Auto review
+with no filesystem elevation. Agents create documents with `create_artifact`, as described under
+[Collaborative artifacts](#collaborative-artifacts).
+
+Active admin bots also receive `list_prompt_documents`, `mark_prompt_document`, and
+`unmark_prompt_document`, which manage the installation's important documents: one installation-wide
+list of `rich_document` artifacts that every agent's instructions name, with a description, as
+standing guidance to read with `read_document` before acting on work it covers.
+`mark_prompt_document` accepts `artifactId`, a required non-blank `description` of at most 1,024
+characters, and an optional `name`. It accepts only an existing, active `rich_document` artifact,
+allows at most 32 marked documents, and leaves the document unchanged. Marking an already marked
+document replaces its description and name but keeps its original mark time; an identical mark
+changes nothing. `unmark_prompt_document` accepts `artifactId`; unmarking a document that is not
+marked changes nothing. `list_prompt_documents` returns every marked document with its description,
+name, mark time, and marking agent, including documents agents can no longer read. Agents see the
+list ordered by mark time, oldest first, ties broken by artifact ID. Each entry shows the given
+`name`, or else the artifact's live title, together with its `artifactId` and
+`happy://artifacts/<artifactId>` link. A marked document that is missing, deleted, or not a
+`rich_document` artifact is left out. Documents marked while they were Surfaces stay marked under
+the same ID. Changes apply from each agent's next model request. Authority is checked at tool
+selection and again at execution. Mark and unmark are durable, require Auto or Full access, and
+always own Auto review as an installation-wide instruction change with no filesystem elevation.
+Listing needs no review. Marking and unmarking change the artifact's `promptDocument` field but no
+artifact version, and emit no event.
+
+#### Calendars
+
+A `calendar` artifact owns one shared set of calendar events that people and agents create, move,
+and edit. Events live only in Happy: there is no external calendar sync, subscription feed, or
+import, and the daemon makes no network request for calendar data. Recurring events are expanded
+by the daemon. Clients and models read expanded occurrences from the range read and never
+compute recurrences themselves.
+
+Creation through `POST /v0/artifacts` makes an empty calendar.
+
+##### Event data
+
+```json
+{
+    "id": "e4k8m2q9w1e5r7y3u6i0o2p4",
+    "artifactId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+    "surfaceId": "s4k8m2q9w1e5r7y3u6i0o2p4",
+    "authorUserId": "u1x2y3z4a5b6c7d8e9f0g1h2",
+    "title": "Team sync",
+    "notes": "Agenda in the shared doc.",
+    "location": "Room 4",
+    "timing": {
+        "kind": "timed",
+        "start": 1760943600000,
+        "end": 1760947200000,
+        "timeZone": "Europe/Berlin"
+    },
+    "recurrence": {
+        "frequency": "weekly",
+        "interval": 1,
+        "weekdays": ["monday", "thursday"],
+        "until": null,
+        "count": 10
+    },
+    "status": "active",
+    "createdAt": 1755300000000,
+    "updatedAt": 1755400000000,
+    "deletedAt": null,
+    "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e"
+}
+```
+
+`id` is a CUID2. `artifactId` names the calendar; `surfaceId` repeats it, always equal, for
+older clients. `title` is always a string of 0–1,024 characters with no ASCII control
+characters. It may be empty or contain only whitespace; clients show such a title as their own
+placeholder, such as "(No title)". `notes` is `null` or 1–10,000 characters with no ASCII control
+characters except tab and newline. `location` is `null` or 1–1,024 characters containing a
+non-whitespace character and no ASCII control characters. Text is stored exactly as supplied,
+without trimming. `status` is `active` or `deleted`. An active event has `deletedAt: null`; a
+deleted event is a tombstone with a deletion timestamp that keeps every other field. `createdAt`, `updatedAt`, and `deletedAt` are epoch milliseconds. `version` is a
+UUIDv7 resource version.
+
+`authorUserId` follows the todo author rules exactly. It is the installation-local Happy user ID
+of the event's author, or `null`, set once at creation, never changed by any edit, deletion, or
+application of an earlier state, and repeated unchanged in every revision snapshot.
+
+##### Timing
+
+`timing` is one of two kinds.
+
+- **Timed:** `{ "kind": "timed", "start": 1760943600000, "end": 1760947200000,
+"timeZone": "Europe/Berlin" }`. `start` and `end` are instants in epoch milliseconds, with
+  `start < end` and both in `0` through `253402300799999` (the end of year 9999 UTC). `timeZone`
+  is an IANA time zone name such as `Europe/Berlin`, `America/New_York`, or `UTC`. The daemon
+  accepts any name its time zone database recognizes, including links such as `US/Eastern`, and
+  stores it exactly as supplied. Numeric offsets such as `+02:00` are not time zones. An
+  unrecognized name returns `400 invalid_request`. The time zone gives the event its local
+  wall-clock time: the event's local start is `start` read in `timeZone`.
+- **All-day:** `{ "kind": "allDay", "startDate": "2026-10-20", "endDate": "2026-10-21" }`.
+  Dates are `YYYY-MM-DD` Gregorian calendar dates from `1970-01-01` through `9999-12-31`.
+  `endDate` is exclusive and later than `startDate`, so a one-day event on 20 October has
+  `endDate: "2026-10-21"`. All-day events have no time zone: they cover the same dates wherever
+  they are viewed.
+
+An event lasts at most 366 days: `end - start` is at most 31,622,400,000 ms for timed events, and
+`endDate` is at most 366 days after `startDate` for all-day events. A longer event returns
+`400 invalid_request`.
+
+##### Recurrence
+
+`recurrence` is `null` for a one-off event, or a rule:
+
+```json
+{
+    "frequency": "monthly",
+    "interval": 1,
+    "until": "2027-06-30",
+    "count": null
+}
+```
+
+- `frequency` is `daily`, `weekly`, `monthly`, or `yearly`.
+- `interval` is an integer from 1 through 1,000: every `interval` days, weeks, months, or years.
+- `weekdays` exists only on weekly rules. It is `null` or 1–7 unique values from `monday`,
+  `tuesday`, `wednesday`, `thursday`, `friday`, `saturday`, and `sunday`, stored in that
+  Monday-first order whatever order the request used. `null` means the weekday of the event's
+  start, and follows the start when the timing changes.
+- `until` is `null` or an inclusive `YYYY-MM-DD` date no earlier than the start date.
+- `count` is `null` or an integer from 1 through 10,000: the total number of occurrences,
+  including the first.
+
+At most one of `until` and `count` is non-null; both `null` repeats forever. A weekly rule with
+`weekdays` on a daily, monthly, or yearly frequency, both `until` and `count`, or an `until`
+before the start date returns `400 invalid_request`. Requests may omit `interval` (default 1),
+`weekdays` (default `null`), `until`, and `count` (default `null`). Responses always include
+every field of the rule, so a stored rule can be sent back verbatim.
+
+The **start date** is the event's local start date: `startDate` for all-day events, and the date
+of `start` in `timeZone` for timed events. Its **local start time** is the wall-clock time of
+`start` in `timeZone`, to the millisecond. The event's own timing is always the first
+occurrence, index 0. Later occurrences fall on these local dates after the start date:
+
+- **Daily:** every `interval` days.
+- **Weekly:** every listed weekday (or the start's weekday when `weekdays` is `null`) in every
+  `interval`-th week. Weeks begin on Monday, and week 0 is the week containing the start date.
+  The start is always index 0, even when `weekdays` does not list its weekday.
+- **Monthly:** the start date's day of the month, every `interval` months. A month without that
+  day is skipped, as in RFC 5545: a series starting on 31 January continues on 31 March, not
+  28 February or 3 March.
+- **Yearly:** the start date's month and day, every `interval` years. A series starting on
+  29 February occurs only in leap years among those selected.
+
+Occurrences are numbered 0, 1, 2, … in date order. Skipped months and years produce no
+occurrence and consume no number, and `count` counts produced occurrences only. `until` keeps
+occurrences whose local date is on or before it.
+
+Timed occurrences are expanded in the event's own time zone, so the local start time stays fixed
+across daylight-saving changes: a 09:00 Berlin meeting stays at 09:00 Berlin time in both summer
+and winter, and its instant moves by an hour. Each occurrence's start is its local date at the
+local start time, converted to an instant in `timeZone`. A wall-clock time that does not exist
+because clocks jumped forward is moved forward by the length of the jump: 02:30 on a day that
+skips from 02:00 to 03:00 becomes 03:30. A wall-clock time that occurs twice because clocks went
+back uses the earlier instant. This matches RFC 5545 and JavaScript Temporal's `compatible`
+disambiguation. Every timed occurrence lasts exactly `end - start` milliseconds. Every all-day
+occurrence spans as many days as the event, with `endDate` shifted by the same number of days as
+`startDate`.
+
+There are no per-occurrence exceptions. An occurrence cannot be edited, moved, or deleted on its
+own: editing or deleting an event changes the whole series. To move a whole series, update the
+event's `timing`.
+
+##### Range reads and occurrences
+
+`GET /v0/artifacts/:artifactId/calendar?from=1759269600000&to=1761951600000&timeZone=Europe%2FBerlin`
+returns every occurrence of the calendar's active events that overlaps the instant range
+`[from, to)`, with the events they belong to:
+
+```json
+{
+    "events": [{ "id": "e4k8m2q9w1e5r7y3u6i0o2p4", "...": "..." }],
+    "occurrences": [
+        {
+            "eventId": "e4k8m2q9w1e5r7y3u6i0o2p4",
+            "index": 3,
+            "timing": {
+                "kind": "timed",
+                "start": 1761552000000,
+                "end": 1761555600000,
+                "timeZone": "Europe/Berlin"
+            }
+        }
+    ],
+    "truncated": false,
+    "cursor": "..."
+}
+```
+
+- `from` and `to` are required epoch milliseconds written as plain decimal integers, with
+  `0 <= from < to <= 253402300800000` and `to - from` at most 100 days (8,640,000,000 ms).
+  One month or one week view, including its leading and trailing days, is one read.
+- `timeZone` is required: the IANA time zone in which the client shows the range. It decides
+  only how all-day occurrences meet the instant range. An all-day occurrence covers
+  `[midnight of startDate, midnight of endDate)` in that zone. A midnight that does not exist
+  there uses the same forward rule as recurrence expansion. Timed occurrences ignore it.
+- A timed occurrence overlaps when its start is before `to` and its end is after `from`. An
+  all-day occurrence overlaps when its covered range does, so an occurrence that started before
+  the range and is still running is included.
+- Each occurrence has `eventId`, its zero-based `index` in the series, and `timing` of the same
+  shape as an event's. A timed occurrence repeats its event's `timeZone`. An occurrence's
+  identity is `eventId` with `index`, and it is valid only for the event version it was read at.
+  A one-off event has exactly one occurrence, index 0, whose timing equals the event's.
+- `occurrences` is sorted by start, then all-day before timed at the same start, then `eventId`,
+  then `index`. An all-day occurrence's start is its zone midnight for this ordering.
+- `events` holds exactly the events referenced by `occurrences`, each once, in ascending ID
+  order, as full event objects. Deleted events and their occurrences never appear in a range
+  read.
+- At most 5,000 occurrences are returned. When more overlap the range, the response holds the
+  first 5,000 in the order above and `truncated: true`; the client reads a narrower range.
+  Otherwise `truncated` is `false`.
+- `cursor` is the shared event cursor captured before the read.
+
+Missing, repeated, or malformed `from`, `to`, or `timeZone`, `from >= to`, or a range over 100
+days return `400 invalid_request`. Other query fields are ignored.
+
+##### Permanent history and restoration
+
+Every creation, edit, timing or recurrence change, deletion, and return to active atomically
+stores the event's complete new snapshot as an immutable revision, alongside the current event
+and its durable notification intent. Publication to the shared event journal follows commit.
+A revision is `{ "event": {...}, "actor": { "userId": null, "agentId": null },
+"source": "api" }`. Its snapshot holds every field of the event: title, notes, location, timing
+kind with its start and end or dates and time zone, the full recurrence rule, status, the
+tombstone timestamp, the author, and the version. `actor` and `source` follow the todo revision
+rules exactly. They come from trusted execution context, never from a request body, and are
+independent of `authorUserId`. A no-op stores neither a revision nor an event. Revisions are
+permanent: deletion, later edits, applying an earlier state, restart, and event-journal retention
+never remove or change one. All operations participate in a caller's transaction and notify only
+after commit.
+
+There is no restore, revert, or undelete route or tool. Any earlier state can be restored exactly
+with the ordinary update. To restore one, read a revision and send its `title`, `notes`, `location`,
+`timing`, `recurrence`, and `status` through `PATCH` with the current version in `If-Match`. Every
+field a revision holds can be set this way. Sending `status: "active"` undeletes a deleted event.
+`title: ""` empties the title, and `notes: null` and `location: null` clear them. `recurrence: null`
+removes a rule, and a full rule replaces one. `timing` switches freely between timed and all-day. A
+revision's `recurrence` is accepted verbatim. The result equals that revision in every editable
+field. Server-owned fields stay server-owned: `id`, `artifactId`, `surfaceId`, `authorUserId`, and
+`createdAt` never change, `updatedAt` and `version` are new, and a restored deleted state gets a new
+`deletedAt`. Applying an earlier state appends exactly one new revision and never rewrites the
+revision it came from. Applying a state equal to the current one is a no-op.
+
+All mutations of existing events require `If-Match` with the current event version. Missing or
+malformed headers return `400 invalid_request`. A stale one returns `409 conflict` with
+`currentVersion` and the authoritative `event`, including when it is deleted. Unknown event IDs
+return `404 not_found`. Invalid bodies, unsupported fields, and malformed paging parameters return
+`400 invalid_request`. Creation does not use `If-Match`.
+
+##### Routes
+
+The prefix is `/v0/artifacts/:artifactId/calendar`. Every operation checks that the artifact
+exists, is not deleted, and has type `calendar`, and scopes event and revision lookups to that
+calendar. Unknown or deleted artifacts, artifacts of another type, and events or revisions
+belonging to a different calendar return `404 not_found`.
+
+- `GET` is the range read above.
+- `POST` accepts `{ "title": "Team sync", "notes": null, "location": "Room 4", "timing": {...},
+"recurrence": {...}, "id": "...", "mutationId": "..." }`. Only `timing` is required. `title`
+  defaults to `""`, `notes`, `location`, and `recurrence` default to `null`, and `id` and
+  `mutationId` are optional. Creation records the authenticated caller as `authorUserId`
+  (`null` in standalone mode), stores an active event, and returns `201 { "event": {...} }`,
+  emitting shared
+  `calendar_event.created`. A repeated supplied ID returns the current event unchanged with
+  `201`, even after deletion or restart, and emits no event; the other fields are ignored. This
+  ID is the creation retry key, and `mutationId` is only an echo. HTTP bodies cannot supply
+  `authorUserId`, `status`, or timestamps.
+- `GET /:eventId` returns `200 { "event": {...} }`, including deleted tombstones.
+- `PATCH /:eventId` accepts any non-empty subset of `title`, `notes`, `location`, `timing`,
+  `recurrence`, and `status`, plus optional `mutationId`. It requires at least one of those six
+  fields. `status` is `active` or `deleted`. `timing` and `recurrence` replace the whole value;
+  there is no partial merge inside them. The resulting event must be valid as a whole. For
+  example, moving the timing past a rule's `until` returns `400 invalid_request` unless the same
+  request also changes the rule. Fields may be edited in any status. Moving to `deleted` sets a
+  new `deletedAt`. Moving to `active` clears it. Repeating the current status keeps its
+  timestamp. An identical edit is a no-op. The response is `200 { "event": {...} }`, and a
+  change emits `calendar_event.updated`. Dragging an event or an occurrence to a new time is one
+  `PATCH` of `timing`. Resizing it is the same. Because there are no per-occurrence exceptions,
+  a client moving an occurrence of a series applies the same shift to the event's own timing.
+- `DELETE /:eventId` accepts `{}` or `{ "mutationId": "..." }`, marks the event deleted, and
+  returns `200 { "event": {...} }`. Already deleted is a no-op after checking `If-Match`. A
+  change emits `calendar_event.updated`. Deletion never removes a revision.
+- `GET /:eventId/versions` returns `200` with `versions` (immutable revisions, oldest first) and
+  `nextAfterVersion` (a UUIDv7 or `null`). `afterVersion` is an optional exclusive UUIDv7
+  revision cursor belonging to this event, and unknown cursors return `404 not_found`. `limit`
+  is optional, default 100, from 1 through 200. `nextAfterVersion` names this page's last
+  revision when another page exists, otherwise `null`. Appending revisions never changes prior
+  pages.
+- `GET /:eventId/versions/:version` returns `200 { "revision": {...} }` for that immutable
+  revision. Unknown versions return `404 not_found`.
+
+##### Events
+
+`calendar_event.created` carries the full `event` and optional `mutationId`.
+`calendar_event.updated` carries `artifactId`, `surfaceId` (equal to `artifactId`), `eventId`,
+`previousVersion`, `version`, `changes`, and optional `mutationId`. `changes` holds the changed
+fields among `title`, `notes`, `location`, `timing`, `recurrence`, `status`, and `deletedAt`, always
+with `updatedAt`. `timing` and `recurrence` appear whole. Both events are shared. Consumers follow
+normal version-chain reconciliation and refetch an event on a gap. Events carry series records, not
+occurrences: a client showing a range reads that range again after a `calendar_event.*` event for
+its calendar, and never derives occurrences from a payload. Calendar events, occurrences, and
+history are not part of desktop bootstrap; opening a calendar reads its visible range with that
+read's cursor.
+
+##### Agent tools
+
+Every ordinary agent model receives fixed common tools `list_calendar_events`,
+`create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, and
+`list_calendar_event_versions`. They call the same typed operations as the API. Tools state times
+as ISO 8601 text instead of epoch milliseconds, so models never convert instants themselves:
+
+- A tool **timed** timing is `{ "kind": "timed", "start": "2026-10-20T09:00",
+"end": "2026-10-20T10:00", "timeZone": "Europe/Berlin" }`. `start` and `end` are local
+  wall-clock date-times in `timeZone`, written `YYYY-MM-DDTHH:mm`, with optional `:ss` and
+  `.sss`. An optional trailing offset (`+02:00`, `-05:00`, or `Z`) must equal `timeZone`'s
+  offset at that wall-clock time, or the call is invalid. The offset selects between the two
+  instants of a repeated hour. Without an offset, the daemon applies the expansion rule: a
+  skipped time moves forward, and a repeated time uses the earlier instant. **All-day** timing
+  is the API form, with `endDate` exclusive. Recurrence rules are the API form.
+- Tool output writes every timed value as a local date-time with its offset, such as
+  `2026-10-20T09:00:00+02:00`, so any tool output can be passed back as tool input. An event's
+  and a revision's timing is written in the event's own `timeZone`.
+
+The tools are:
+
+- `list_calendar_events` accepts `artifactId`, `from`, `to`, and `timeZone`. `from` and `to` are
+  local dates (`YYYY-MM-DD`, meaning midnight) or local date-times in `timeZone`, with `from`
+  before `to` and at most 100 days apart. It returns `timeZone`, the occurrences overlapping the
+  range, the active events they belong to (with versions for guarded edits), and `truncated`.
+  Occurrence times are written in the requested `timeZone`, the zone the person thinks in. Each
+  occurrence names its `eventId` and `index`. At most 200 occurrences are returned, in the range
+  read's order. When more exist, `truncated` is `true` and the description tells the model to
+  narrow the range. It is the same daemon expansion as the range read.
+- `create_calendar_event` accepts `artifactId`, optional `title` (default `""`, which may be
+  blank), optional `notes` and `location`, `timing`, optional `recurrence`, and a required
+  explicit `authorUserId`, with the exact semantics, validation, and replay of `create_todo`'s
+  `authorUserId`.
+- `update_calendar_event` accepts `artifactId`, `eventId`, the `version` it read, and any of
+  `title`, `notes` (string or `null`), `location` (string or `null`), `timing`, `recurrence`
+  (rule or `null`), and `status` (`active` or `deleted`). Its description tells models that
+  edits change the whole series, and that restoring means reading a revision with
+  `list_calendar_event_versions` and passing its fields here with the current version.
+  `status: "active"` undeletes.
+- `delete_calendar_event` accepts `artifactId`, `eventId`, and `version`, and tombstones the whole
+  series while keeping every revision.
+- `list_calendar_event_versions` accepts `artifactId`, `eventId`, optional `afterVersion`, and
+  optional `limit` from 1 through 20, default 10. It returns full revisions oldest first, with
+  their actors and with timing in the tool form, and `nextAfterVersion`. Like todos, there is no
+  separate single-revision tool. Each page entry is the complete snapshot.
+
+Mutation tools supply the version they read and receive an explicit conflict on a stale version.
+Read tools require no review. Mutation tools are durable and transactional, own ordinary
+shared-data Auto review, and run within the current permission boundary without filesystem
+elevation. Durable replay of a creation reuses its call-stable event ID. Every replay returns
+the committed result without appending another revision or event. Agents create calendars
+with `create_artifact`.
 
 ### Artifact data
 
@@ -15315,7 +15493,8 @@ tool, newest first, filtered by level, user, and time. Pages cannot read it.
 ## Feed
 
 The Feed is one list per person of what happened on the installation: new tasks, bots, and
-Surfaces, new todos, edits to documents, and new and changed artifacts. Changes to one thing that
+Surfaces, new artifacts, new todos in todo lists, edits to rich documents, and new versions of
+artifacts. Changes to one thing that
 the person has not looked at yet fold into one entry. Once they look at it, the next change starts
 a new entry. A daemon that serves the Feed reports `capabilities.feed: true` from health.
 
@@ -15323,9 +15502,9 @@ a new entry. A daemon that serves the Feed reports `capabilities.feed: true` fro
 
 - `task` — a task, by its task ID.
 - `bot` — a bot, by its bot ID.
-- `surface` — a Surface of any type, by its Surface ID. A todo list's new todos and a document's
-  edits are changes to their Surface, so they fold into the Surface's entry.
-- `artifact` — an artifact, by its artifact ID.
+- `surface` — a Surface of any type, by its Surface ID.
+- `artifact` — an artifact, by its artifact ID. A todo list's new todos and a rich document's
+  edits are changes to their artifact, so they fold into the artifact's entry.
 
 The set of types grows with the product; a client leaves out an entry whose type it does not
 recognize.
@@ -15337,10 +15516,13 @@ recognize.
 | `task`     | the task was created                            | creation                 | `team`, `task:<taskId>`          |
 | `bot`      | the bot was created                             | creation                 | `team`, `bot:<botId>`            |
 | `surface`  | the Surface was created, of any type            | creation                 | `team`, `surface:<surfaceId>`    |
-| `surface`  | a todo was created in a todo list               | update: one new todo     | `surface:<surfaceId>`            |
-| `surface`  | a document was edited                           | update: one edit session | `surface:<surfaceId>`            |
 | `artifact` | the artifact was created with its first version | creation                 | from its `source`, below         |
 | `artifact` | a new version was made                          | update: one new version  | from the version's source, below |
+| `artifact` | a todo was created in a `todo` artifact         | update: one new todo     | from its `source`, below         |
+| `artifact` | a `rich_document` artifact was edited           | update: one edit session | from its `source`, below         |
+
+A new version of a `todo`, `rich_document`, or `calendar` artifact, which only renames it or
+changes its summary, does not reach the Feed.
 
 Document edits are folded before they reach the Feed: a person's or agent's edits to one document
 form one **edit session**, which ends after 10 minutes without an edit by that same actor. A
@@ -15367,9 +15549,9 @@ client resolves:
 - a `surface` subject or `surface:` cluster from bootstrap `surfaces` and `GET /v0/surfaces`, and
   the `surface.*` events; its picture from `GET /v0/surfaces/:surfaceId/image`. Surfaces are never
   deleted.
-- the newest todo (`latest.todoId`) from `GET /v0/surfaces/todo/:surfaceId/:todoId`, deleted
+- the newest todo (`latest.todoId`) from `GET /v0/artifacts/:artifactId/todos/:todoId`, deleted
   todos included, and the `todo.*` events; the document edit that began a session
-  (`latest.seq`) from `GET /v0/surfaces/document/:surfaceId?seq=N` and `GET .../updates`.
+  (`latest.seq`) from `GET /v0/artifacts/:artifactId/document?seq=N` and `GET .../updates`.
 - an `artifact` subject from `GET /v0/artifacts/:artifactId`, which also answers a deleted
   artifact's tombstone, `GET /v0/artifacts?includeDeleted=true`, and the `artifact.*` events; the
   version an entry names (`latest.artifactVersion`) from
@@ -15453,6 +15635,26 @@ and every person's entries for it are removed, and each person holding such an e
 **Privacy.** Each person's entries, unread count, subscriptions, and Feed events are their own. In
 team mode one member never reads or receives another member's.
 
+**Views.** Each person's feed has two views. **Main** is what concerns the reader; **Team** holds
+other people's tasks, so they stay out of the main view without being lost. An entry about a
+`task` belongs to Team when the task's `ownerUserId` is not the reader, including a task that has
+no owner; every other entry belongs to Main. In standalone mode every entry belongs to Main. An
+entry's view is decided when it opens and never changes, because a task's owner never changes.
+Clients read one view with `view` on `GET /v0/feed`, show its unread count from `unreadByView`,
+and route live entries by their `view`. A daemon that has views reports
+`capabilities.feedViews: true` from health; clients detect them through that capability alone.
+Without `view`, every route reads and closes entries of both views together, as it always did.
+
+**Moved Surfaces.** When todo, document, and calendar Surfaces became artifacts with the same IDs
+(see [Moving Surfaces to artifacts](#moving-surfaces-to-artifacts)), the Feed moved with them in
+the same upgrade: every retained change and entry about such a Surface became one about the
+artifact. Its subject is `{ "type": "artifact", "id": ... }` with the same ID, a creation's
+`latest` is `{ "type": "artifact.created", "artifactVersion": 1 }`, `todo.created` and
+`document.edited` keep their `todoId` and `seq`, and its cluster `surface:<surfaceId>` became
+`team`, the cluster of an artifact with no source. Entries keep their `id`, `cursor`, counts,
+actors, times, and whether they were seen; the move raises no unread count and emits no Feed
+event. Subscriptions to and mutes of a moved Surface's cluster no longer apply to anything.
+
 ### The feed item object
 
 ```json
@@ -15472,7 +15674,8 @@ team mode one member never reads or receives another member's.
     "latest": { "type": "artifact.updated", "artifactVersion": 50 },
     "firstAt": 1755300000000,
     "lastAt": 1755400000000,
-    "seenAt": null
+    "seenAt": null,
+    "view": "main"
 }
 ```
 
@@ -15487,7 +15690,7 @@ team mode one member never reads or receives another member's.
 - `cluster` — the home cluster of the newest change folded in.
 - `created` — whether the subject's creation is among the folded changes.
 - `updates` — how many further changes are folded in: new todos for a todo list, edit sessions for
-  a document, new versions for an artifact.
+  a rich document, new versions for any other artifact.
 - `actors` — who made the folded changes: the first five distinct actors, in the order they first
   acted. An actor is `{ "userId", "agentId" }`. A person acting directly has their `userId` and a
   `null` `agentId`. An agent's change has its `agentId`, with `userId` naming the person it was
@@ -15500,7 +15703,7 @@ team mode one member never reads or receives another member's.
       `todo.created`, `document.edited`, `artifact.created`, or `artifact.updated`. The set grows
       with the product; a client treats a type it does not recognize as a change to the subject
       without further detail.
-    - `todoId` — for `todo.created`, the new todo's ID, in the Surface the entry is about.
+    - `todoId` — for `todo.created`, the new todo's ID, in the todo list the entry is about.
     - `seq` — for `document.edited`, the `seq` of the document change that began the edit
       session.
     - `artifactVersion` — for `artifact.created` and `artifact.updated`, the number of the version
@@ -15515,11 +15718,13 @@ team mode one member never reads or receives another member's.
 - `firstAt`, `lastAt` — when the oldest and newest folded changes happened, epoch milliseconds.
 - `seenAt` — when the person saw the entry, or `null` while it is open. Seeded entries and entries
   of the person's own changes carry the time they were written.
+- `view` — `"main"` or `"team"`, the view the entry belongs to; see Views. Absent on daemons
+  without views. The set may grow; a client treats a value it does not know as `"main"`.
 
-**Peek entries.** Peeking and the history it reads have no person attached, so a peek entry is
-the feed item without `id`, `version`, and `seenAt`: `cursor`, `subject`, `cluster`, `created`,
-`updates`, `actors`, `actorCount`, `latest`, `firstAt`, and `lastAt`, folding every change to
-the subject that the window covers.
+**Peek entries.** Peeking and the history it reads have no person attached, so a peek entry is the
+feed item without `id`, `version`, `seenAt`, and `view`: `cursor`, `subject`, `cluster`, `created`,
+`updates`, `actors`, `actorCount`, `latest`, `firstAt`, and `lastAt`, folding every change to the
+subject that the window covers.
 
 ### The cluster object
 
@@ -15559,9 +15764,12 @@ Query parameters:
   `hasMore` page within that filtered list. An unknown type matches nothing and is not an error,
   and empty names are skipped, so a list naming none lists nothing. Daemons with
   `capabilities.feedSubjectFilter`.
+- `view` — optional; `main` or `team`. Only entries of that view are listed (see Views), and
+  `subjects`, `before`, `limit`, and `hasMore` work within it. Omitted, entries of both views are
+  listed. Daemons with `capabilities.feedViews`.
 
-A malformed `before` or `limit`, or a `subjects` list naming more than 32 types or a type longer
-than 64 characters, is `400 invalid_request`.
+A malformed `before` or `limit`, a `subjects` list naming more than 32 types or a type longer
+than 64 characters, or a `view` other than `main` or `team` is `400 invalid_request`.
 
 **Highlights.** Clients offer a Highlights view of the Feed: entries about artifacts and tasks,
 read with `subjects=artifact,task`. Live `feed.*` events are not filtered; a client showing a
@@ -15575,6 +15783,7 @@ Response — `200`:
         /* feed item objects, newest cursor first */
     ],
     "unread": 3,
+    "unreadByView": { "main": 2, "team": 1 },
     "filteredUnread": 1,
     "hasMore": true,
     "cursor": "01991f3a-6d2f-7000-8000-3a0b2c4d5e6f"
@@ -15582,9 +15791,13 @@ Response — `200`:
 ```
 
 - `items` — at most `limit` entries.
-- `unread` — how many of the caller's entries are open, of every subject type, filtered or not.
-- `filteredUnread` — with `subjects`, how many of the caller's entries about those types are open;
-  absent without `subjects`.
+- `unread` — how many of the caller's entries are open, of every subject type and view, filtered
+  or not.
+- `unreadByView` — how many of the caller's open entries belong to each view, whatever the query
+  filters; `main` and `team` add up to `unread`. Absent on daemons without views. The set of views
+  may grow; a client ignores one it does not know.
+- `filteredUnread` — with `subjects`, how many of the caller's entries about those types are open,
+  within `view` when one is given; absent without `subjects`.
 - `hasMore` — whether older entries exist beyond this page.
 - `cursor` — the event cursor captured before reading. Follow the `feed.*` events from it. An entry
   that takes in a change while a client pages moves to the top, so a client merges entries by
@@ -15617,7 +15830,8 @@ Request:
 Subjects the caller has no open entry for, including unknown subjects and types, change nothing
 and are not an error. Unknown fields and malformed values are `400 invalid_request`.
 
-Response — `200`: `{ "items": [ /* the entries this request closed */ ], "unread": 2 }`. Each
+Response — `200`: `{ "items": [ /* the entries this request closed */ ], "unread": 2,
+"unreadByView": { "main": 1, "team": 1 } }`. `unreadByView` is absent on daemons without views. Each
 closed entry emits `feed.item.updated`, then `feed.unread.updated` follows once, all after
 commit and echoing `mutationId`. A request that closes nothing emits nothing.
 
@@ -15625,15 +15839,20 @@ commit and echoing `mutationId`. A request that closes nothing emits nothing.
 
 Closes every open entry of the caller.
 
-Request: `{}`, or `{ "through": "...", "subjects": ["artifact", "task"], "mutationId": "..." }`.
+Request: `{}`, or `{ "through": "...", "subjects": ["artifact", "task"], "view": "main",
+"mutationId": "..." }`.
 Optional `through` is an entry `cursor`: only open entries whose `cursor` is not newer close, so
 entries that arrived after the client last drew the feed stay open. Optional `subjects` is a JSON
 array of up to 32 subject types, each 1–64 characters: only open entries about those types close,
 so "Mark all read" in a filtered view such as Highlights closes only what that view shows. An
 unknown type closes nothing. Daemons with `capabilities.feedSubjectFilter`; older daemons refuse
-`subjects` with `400`.
+`subjects` with `400`. Optional `view`, `main` or `team`, closes only open entries of that view,
+combined with `subjects` and `through` when they are given. Daemons with `capabilities.feedViews`;
+older daemons refuse `view` with `400`.
 
-Response — `200`: `{ "unread": 0 }`, the caller's remaining open entries of every subject type. Each closed entry emits
+Response — `200`: `{ "unread": 0, "unreadByView": { "main": 0, "team": 0 } }`, the caller's
+remaining open entries of every subject type and view, with `unreadByView` as on
+`GET /v0/feed`. Each closed entry emits
 `feed.item.updated`, then `feed.unread.updated` follows once, all after commit and echoing
 `mutationId`. A request that closes nothing emits nothing.
 
@@ -15681,15 +15900,19 @@ Response — `200`: `{ "cluster": { ... }, "entries": [ /* peek entries, newest 
 
 ## Viewers
 
-Viewers say who is looking at an agent session or a Surface right now, and when each other person
-was last there. The name is `viewers` because presence already means Online and Away. Viewers
-exist only in team mode. A daemon that serves them reports `capabilities.viewers: true` from
+Viewers say who is looking at an agent session, a Surface, or an artifact right now, and when each
+other person was last there. The name is `viewers` because presence already means Online and Away.
+Viewers exist only in team mode. A daemon that serves them reports `capabilities.viewers: true` from
 health; clients call the viewers routes only then. In standalone mode, and on older daemons, health
 omits the flag and every viewers route returns `404`; clients then hide viewers and stop calling
 until the event stream reconnects with a new `streamId`.
 
 **Targets.** A target is `{ "type": "agent", "id": "..." }` for an agent session, by its agent
-ID, or `{ "type": "surface", "id": "..." }` for a Surface of any type, by its Surface ID. An agent
+ID, `{ "type": "surface", "id": "..." }` for a Surface of any type, by its Surface ID, or
+`{ "type": "artifact", "id": "..." }` for an artifact of any type, by its artifact ID. The
+`artifact` target is additive; a daemon without collaborative artifacts drops it like any unknown
+type. A todo list, document, or calendar that was a Surface is viewed through its `artifact`
+target, and the `lastSeenAt` its people had on the Surface target is not carried over. An agent
 ID is 2 to 32 lowercase letters and digits starting with a letter. A target of any other `type` is
 an object with a string `type` and a string `id`; the daemon drops it silently and answers it with
 an empty list. Any other field of a target is ignored. A newer client viewing a type or sending a
@@ -16438,10 +16661,10 @@ protocol change.
 | ---------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `vault_file`     | `fileId`      | `surfaceId`, `fileId`, `name`, `path`, `kind` (`"file"` or `"artifact"`), `match`, `innerPath`, `line`, `snippet` |
 | `vault_folder`   | `folderId`    | `surfaceId`, `folderId`, `name`, `path`, `match`                                                                  |
-| `document`       | `surfaceId`   | `surfaceId`, `name`, `match`, `line`, `snippet`                                                                   |
+| `document`       | `surfaceId`   | `artifactId`, `surfaceId`, `name`, `match`, `line`, `snippet`                                                     |
 | `message`        | `messageId`   | `agentId`, `messageId`, `role` (`"user"` or `"agent"`), `snippet`, `createdAt`, `workspaceId`, `projectId`        |
-| `todo`           | `todoId`      | `surfaceId`, `todoId`, `text`, `status` (`"active"` or `"completed"`)                                             |
-| `calendar_event` | `eventId`     | `surfaceId`, `eventId`, `title`, `allDay`, `start`, `match`, `snippet`                                            |
+| `todo`           | `todoId`      | `artifactId`, `surfaceId`, `todoId`, `text`, `status` (`"active"` or `"completed"`)                               |
+| `calendar_event` | `eventId`     | `artifactId`, `surfaceId`, `eventId`, `title`, `allDay`, `start`, `match`, `snippet`                              |
 | `artifact`       | `artifactId`  | `artifactId`, `title`, `artifactType`, `match`, `snippet`                                                         |
 | `surface`        | `surfaceId`   | `surfaceId`, `surfaceType`, `name`                                                                                |
 | `agent`          | `agentId`     | `agentId`, `title`, `kind` (`"chat"`, `"task"`, `"subtask"`, or `"bot"`), `archived`, `workspaceId`, `projectId`  |
@@ -16457,10 +16680,15 @@ protocol change.
   appears and at most 200 characters of that line around it. They are `null` for other matches.
   `innerPath` names the file inside a vault app holding the text, and is otherwise `null`.
 - A vault file is the vault's plain file or vault app at `path`; a vault folder is a folder.
-- A `document` is a document Surface, matched by its name or by the text of its Markdown
-  projection and its comments. A match in a comment has a `snippet` from the comment and a `null`
-  `line`. Other Surfaces, vaults included, are `surface` results matched by name, with
+- A `document` is a `rich_document` artifact, matched by its title, as `name`, or by the text of
+  its Markdown projection and its comments. A match in a comment has a `snippet` from the comment
+  and a `null` `line`. Surfaces, vaults included, are `surface` results matched by name, with
   `surfaceType` as the catalog reports it.
+- `artifactId` on a `document`, `todo`, or `calendar_event` result names the collaborative
+  artifact that holds it, and `surfaceId` repeats it, always equal, for older clients. A client
+  opens the result through the artifact. These results come only from active collaborative
+  artifacts; a deleted one's content is never returned. The artifact itself is also an
+  `artifact` result, matched by its title.
 - A `message` is one message of a conversation the caller can see under the rules for `agent`
   results, titled or not, matched by its text: what a person wrote (`"user"`), or what an agent
   wrote (`"agent"`), its replies and messages it sent another agent. Reasoning, tool calls, tool output, and system and service
@@ -17047,6 +17275,8 @@ text reaches clients through that subject's own events, never through the Feed.
 - `feed.unread.updated` — the person's count of open entries changed. It follows the item events
   of the same change.
     - `unread` (non-negative integer).
+    - `unreadByView` (`{ "main", "team" }` non-negative integers adding up to `unread`; absent on
+      daemons without Feed views).
 
 The set grows with the product; clients skip event types they do not recognize.
 
@@ -17135,7 +17365,7 @@ to pass the underlying journal event through normally.
 After `hello`, every event is one SSE frame: the SSE `id:` field carries the event's `cursor`
 (feeding `Last-Event-ID`), the `event:` field is the event's `type`, and `data:` is the
 envelope. The exceptions are the live `document.update` and `document.presence` frames
-described under Document Surfaces, and the live `viewers.updated` frame described under Viewers:
+described under Rich documents, and the live `viewers.updated` frame described under Viewers:
 they carry no `id:` line and no cursor, are not journal events, and reach only a stream its
 client subscribed to a document or said views a target.
 In team mode, the same owner filtering applies to replay and live delivery. Hidden Happy
@@ -17342,9 +17572,8 @@ Response — `200`:
   into `tasks`. Additive; absent together with `tasks`.
 - `surfaces` — exactly the catalog with nested members from `GET /v0/surfaces`. Additive and
   absent on daemons without Surface support. Follow shared `surface.updated` from the bootstrap cursor.
-  Todo data and revision history are loaded on demand through the Todo Surface endpoints.
-  Calendar events, occurrences, and revision history are likewise loaded on demand through the
-  Calendar Surface endpoints.
+  It never contains todo lists, documents, or calendars; their content and history are loaded
+  on demand through the routes under Collaborative artifacts.
 - `feedUnread` — the caller's count of open Feed entries, exactly `unread` from `GET /v0/feed`, so
   a client can show the Feed's badge before reading the Feed itself. Follow `feed.unread.updated`
   from the bootstrap `cursor`. Optional; absent on daemons without the Feed and for guests.
