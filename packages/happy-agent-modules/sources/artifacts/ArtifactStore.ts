@@ -323,6 +323,30 @@ export async function insertArtifact(
 }
 
 /**
+ * Date an artifact that still has only its first version and revision from `at`, moving its
+ * creation, last update, and first version together. Returns whether it changed.
+ */
+export async function updateArtifactCreatedAt(
+    ctx: Context,
+    artifactId: string,
+    at: number,
+): Promise<boolean> {
+    const rows = await agentDatabaseRows<{ id: string }>(
+        ctx.db,
+        sql`UPDATE ${sql.raw(ARTIFACTS_TABLE)} SET created_at = ${at}, updated_at = ${at}
+            WHERE id = ${artifactId} AND latest_version = 1 AND revision = 1
+            RETURNING id`,
+    );
+    if (rows.length === 0) return false;
+    await agentDatabaseRun(
+        ctx.db,
+        sql`UPDATE ${sql.raw(ARTIFACT_VERSIONS_TABLE)} SET created_at = ${at}
+            WHERE artifact_id = ${artifactId} AND number = 1`,
+    );
+    return true;
+}
+
+/**
  * Store a new version and the catalog row it leaves behind. The revision compare refuses a row
  * that moved meanwhile, and nothing is written unless all of it is.
  */

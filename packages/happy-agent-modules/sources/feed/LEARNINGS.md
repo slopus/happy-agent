@@ -75,4 +75,6 @@ would otherwise point at a Surface nobody can open. The import tells transaction
 with `artifact_imported`, and the Feed rewrites that subject's changes and entries in the same
 transaction: the subject becomes the artifact, `surface.created` becomes the artifact's first
 version, and the Surface's own cluster becomes `team`. Entries keep their identity, cursor,
-counts, and seen state, and nothing is announced, because nothing new happened.
+counts, and seen state, and nothing is announced, because nothing new happened. The log's
+`surface.created` is the only record of when the Surface was made, so the Feed also asks the
+artifacts module to date the new artifact from it, which only ever moves it earlier.

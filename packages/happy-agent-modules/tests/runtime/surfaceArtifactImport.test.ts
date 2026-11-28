@@ -192,4 +192,46 @@ describe("Surfaces an earlier daemon stored", () => {
             (await runtime.modules.artifacts.list(ctx)).artifacts.map((artifact) => artifact.id),
         ).not.toContain(IDS.todo);
     }, 30_000);
+
+    it("are dated by the Feed's record of their creation when it still holds one", async () => {
+        let { runtime, ctx, restart } = await fixture();
+        // A team Surface with no creator joins nobody, so only the Feed knows when it was made.
+        const surface = head("todo", IDS.todo, { members: [], updatedAt: 9_000 });
+        const changeId = "01900000-0000-7000-8000-000000000001";
+        const change = {
+            id: changeId,
+            subject: { type: "surface", id: IDS.todo },
+            latest: { type: "surface.created" },
+            clusters: ["team", `surface:${IDS.todo}`],
+            audience: { kind: "everyone" },
+            actor: { userId: null, agentId: null },
+            occurredAt: 3_000,
+        };
+        await agentDatabaseRun(
+            ctx.db,
+            sql`INSERT INTO happy_agent_surfaces(key,value_json) VALUES (${`surface.${IDS.todo}`},${JSON.stringify(surface)})`,
+        );
+        await agentDatabaseRun(
+            ctx.db,
+            sql`INSERT INTO happy_agent_feed_changes (id, subject_type, subject_id, occurred_at, audience_users, record)
+                VALUES (${changeId}, 'surface', ${IDS.todo}, 3000, NULL, ${JSON.stringify(change)})`,
+        );
+        await agentDatabaseRun(
+            ctx.db,
+            sql`DELETE FROM happy_agent_surfaces WHERE key = 'artifact-import'`,
+        );
+
+        ({ runtime, ctx } = await restart());
+        const { artifacts } = runtime.modules;
+        const artifact = await vi.waitFor(
+            async () => {
+                const found = await artifacts.get(ctx, IDS.todo);
+                expect(found).toBeDefined();
+                return found!;
+            },
+            { timeout: 20_000 },
+        );
+        expect(artifact).toMatchObject({ createdAt: 3_000, updatedAt: 3_000 });
+        expect(await artifacts.getVersion(ctx, IDS.todo, 1)).toMatchObject({ createdAt: 3_000 });
+    }, 30_000);
 });

@@ -274,9 +274,12 @@ export class FeedModule implements AgentModule {
             });
         });
         artifacts.onEventTransactional(async (ctx, event) => {
-            // A Surface that became an artifact takes its Feed history with it.
+            // A Surface that became an artifact takes its Feed history with it, and the log's
+            // record of its creation dates the artifact better than the Surface could.
             if (event.type === "artifact_imported") {
-                await moveFeedSurfaceToArtifact(ctx, event.artifact.id);
+                const createdAt = await moveFeedSurfaceToArtifact(ctx, event.artifact.id);
+                if (createdAt !== undefined)
+                    await artifacts.backdateImported(ctx, event.artifact.id, createdAt);
                 return;
             }
             if (event.type === "artifact_deleted" || event.type === "artifact_image_updated")

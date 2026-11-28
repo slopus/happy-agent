@@ -39,6 +39,7 @@ import {
     artifactFileInputSchema,
     artifactListQuerySchema,
     artifactSourceInputSchema,
+    artifactTimestampSchema,
     artifactUploadExpirySchema,
     artifactVersionQuerySchema,
     ArtifactConflictError,
@@ -92,6 +93,7 @@ import {
     deleteArtifactUpload,
     insertArtifact,
     insertArtifactImage,
+    updateArtifactCreatedAt,
     insertArtifactUpload,
     insertArtifactVersion,
     queryArtifact,
@@ -838,6 +840,25 @@ export class ArtifactsModule implements AgentModule {
                 artifact,
             });
             return true;
+        });
+    }
+
+    /**
+     * Date a todo list, document, or calendar just imported from a Surface by when that Surface
+     * was really made, for a module that kept a record of it. Only an earlier time, for an
+     * artifact nobody has changed since the import, moves it.
+     */
+    async backdateImported(ctx: Context, artifactId: string, createdAt: number): Promise<void> {
+        await ctx.inTx(async (txCtx) => {
+            const artifact = await queryArtifact(txCtx, artifactId);
+            if (
+                artifact === undefined ||
+                !isCollaborativeArtifactType(artifact.type) ||
+                !Value.Check(artifactTimestampSchema, createdAt) ||
+                createdAt >= artifact.createdAt
+            )
+                return;
+            await updateArtifactCreatedAt(txCtx, artifactId, createdAt);
         });
     }
 

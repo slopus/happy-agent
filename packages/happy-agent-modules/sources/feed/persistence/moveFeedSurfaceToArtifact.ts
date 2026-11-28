@@ -9,9 +9,13 @@ import { feedChangeSchema, feedItemRecordSchema, type FeedChangeLatest } from ".
  * Make every retained change and entry about a todo, document, or calendar Surface one about the
  * artifact of the same ID: its creation becomes the artifact's first version, and its own
  * cluster becomes `team`, the cluster of an artifact with no source. Entries keep their identity,
- * cursor, counts, actors, times, and whether they were seen.
+ * cursor, counts, actors, times, and whether they were seen. Returns when the log says the
+ * Surface was created, if it still holds that change.
  */
-export async function moveFeedSurfaceToArtifact(ctx: Context, id: string): Promise<void> {
+export async function moveFeedSurfaceToArtifact(
+    ctx: Context,
+    id: string,
+): Promise<number | undefined> {
     const own = `surface:${id}`;
     const clusters = (names: readonly string[]) => [
         ...new Set(names.map((name) => (name === own ? "team" : name))),
@@ -21,8 +25,10 @@ export async function moveFeedSurfaceToArtifact(ctx: Context, id: string): Promi
         sql`SELECT record FROM happy_agent_feed_changes
             WHERE subject_type = 'surface' AND subject_id = ${id}`,
     );
+    let createdAt: number | undefined;
     for (const row of changes) {
         const change = Value.Parse(feedChangeSchema, JSON.parse(row.record));
+        if (change.latest.type === "surface.created") createdAt = change.occurredAt;
         const moved = {
             ...change,
             subject: { type: "artifact", id },
@@ -64,6 +70,7 @@ export async function moveFeedSurfaceToArtifact(ctx: Context, id: string): Promi
                 record = ${JSON.stringify(moved)} WHERE id = ${item.id}`,
         );
     }
+    return createdAt;
 }
 
 /** A Surface's creation is its artifact's first version; its content's changes stay as they are. */

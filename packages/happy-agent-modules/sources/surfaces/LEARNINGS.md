@@ -48,7 +48,9 @@ The old API is kept inert: creating a Surface of those types is refused with a 4
 at `POST /v0/artifacts`, the catalog hides Surfaces of those types, and their typed routes
 answer 404. Rows an earlier daemon stored are never rewritten or deleted: after start, a durable
 job selects their heads by type in SQL, in bounded batches, and makes each an artifact with the
-same ID, title, picture, creator, and the earliest time it knows, without announcing it. Their
+same ID, title, picture, and creator, without announcing it. Surfaces never stored when they
+were made, so the artifact is dated by the earliest member join or else the last update, and the
+Feed, which kept the creation in its log, moves it earlier in the same transaction when it can. Their
 todos, events, and documents stay where they are and answer for the artifact; members and chats
 stay with the hidden Surface. The job records where it reached and that it finished, so it runs
 once, and an imported artifact someone later deletes is not brought back. Admin bots
