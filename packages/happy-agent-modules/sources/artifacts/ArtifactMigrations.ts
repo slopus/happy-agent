@@ -12,6 +12,7 @@ export const ARTIFACTS_TABLE = "happy_agent_module_artifacts";
 export const ARTIFACT_VERSIONS_TABLE = "happy_agent_module_artifact_versions";
 export const ARTIFACT_FILES_TABLE = "happy_agent_module_artifact_files";
 export const ARTIFACT_UPLOADS_TABLE = "happy_agent_module_artifact_uploads";
+export const ARTIFACT_IMAGES_TABLE = "happy_agent_module_artifact_images";
 
 /**
  * The `artifacts` module's migrations.
@@ -28,7 +29,8 @@ export const ARTIFACT_UPLOADS_TABLE = "happy_agent_module_artifact_uploads";
  * path, media type, and decoded size, mirrored on the catalog row like the background, and
  * `cover_default` marks a cover that is the type's own default rather than one somebody named.
  * Versions of images and image series made before covers existed are marked as defaults, so their
- * next version takes its picture as its cover.
+ * next version takes its picture as its cover. An artifact's own picture belongs to no version:
+ * the catalog row keeps its ThumbHash, and its normalized bytes are a row of their own.
  */
 export const artifactMigrations = [
     [
@@ -262,6 +264,23 @@ export const artifactMigrations = [
         },
     ],
     ["010-artifact-search", migrateArtifactSearch],
+    [
+        "011-artifact-image",
+        async (_ctx: Context, database: AgentDatabaseFacade<AgentDatabase>): Promise<void> => {
+            await agentDatabaseRun(
+                database,
+                sql`ALTER TABLE ${sql.raw(ARTIFACTS_TABLE)} ADD COLUMN image_thumbhash TEXT`,
+            );
+            await agentDatabaseRun(
+                database,
+                sql`CREATE TABLE ${sql.raw(ARTIFACT_IMAGES_TABLE)} (
+                    artifact_id TEXT PRIMARY KEY,
+                    data TEXT NOT NULL,
+                    etag TEXT NOT NULL
+                )`,
+            );
+        },
+    ],
 ] as const;
 
 /**

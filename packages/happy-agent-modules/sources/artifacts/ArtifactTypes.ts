@@ -120,7 +120,27 @@ export const ARTIFACT_TYPE_RULES: Readonly<Record<ArtifactType, ArtifactTypeRule
         maxFileBytes: 32 * MIB,
         maxTotalBytes: 256 * MIB,
     },
+    todo: collaborativeRule("todo list"),
+    rich_document: collaborativeRule("rich document"),
+    calendar: collaborativeRule("calendar"),
 };
+
+/**
+ * A collaborative type keeps its content beside the catalog, so its versions hold only the one
+ * inert entry the daemon writes.
+ */
+function collaborativeRule(label: string): ArtifactTypeRule {
+    return {
+        label,
+        article: "a",
+        entry: { path: "index.html", maxBytes: 64 * 1024 },
+        mimeTypes: ["text/html"],
+        minFiles: 1,
+        maxFiles: 1,
+        maxFileBytes: 64 * 1024,
+        maxTotalBytes: 64 * 1024,
+    };
+}
 
 /** The largest single file any type accepts, and so the largest upload. */
 export const MAX_ARTIFACT_UPLOAD_BYTES = Math.max(

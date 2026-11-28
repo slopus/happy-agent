@@ -348,6 +348,7 @@ export function artifactResource(artifact: ArtifactRecord): Record<string, unkno
         cover: artifactCoverResource(artifact.cover),
         summary: artifact.summary ?? null,
         live: artifact.live ?? null,
+        image: artifact.image ?? null,
         source: artifactSourceResource(artifact.source),
         createdBy: artifactAuthorResource(artifact.createdBy),
         createdAt: artifact.createdAt,

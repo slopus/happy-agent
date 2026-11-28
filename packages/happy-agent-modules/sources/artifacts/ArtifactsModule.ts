@@ -44,7 +44,11 @@ import {
     ArtifactConflictError,
     ArtifactInputError,
     ArtifactNotFoundError,
+    changeArtifactImageInputSchema,
     createArtifactInputSchema,
+    createCollaborativeArtifactInputSchema,
+    importCollaborativeArtifactInputSchema,
+    isCollaborativeArtifactType,
     DEFAULT_ARTIFACT_PAGE_SIZE,
     deleteArtifactInputSchema,
     MAX_ARTIFACT_FILES,
@@ -55,6 +59,7 @@ import {
     type ArtifactFile,
     type ArtifactFileInput,
     type ArtifactFileMedia,
+    type ArtifactImageAsset,
     type ArtifactListQuery,
     type ArtifactPage,
     type ArtifactPlacement,
@@ -69,8 +74,11 @@ import {
     type ArtifactVersionPage,
     type ArtifactVersionQuery,
     type ArtifactVersionSelector,
+    type ChangeArtifactImageInput,
     type CreateArtifactInput,
+    type CreateCollaborativeArtifactInput,
     type DeleteArtifactInput,
+    type ImportCollaborativeArtifactInput,
     type UpdateArtifactInput,
 } from "./Artifact.js";
 import {
@@ -83,11 +91,13 @@ import { artifactMigrations } from "./ArtifactMigrations.js";
 import {
     deleteArtifactUpload,
     insertArtifact,
+    insertArtifactImage,
     insertArtifactUpload,
     insertArtifactVersion,
     queryArtifact,
     queryArtifactContentInUse,
     queryArtifactFile,
+    queryArtifactImage,
     queryArtifactMediaForContent,
     queryArtifactPage,
     queryArtifactUpload,
@@ -96,6 +106,7 @@ import {
     queryArtifactVersionPage,
     queryRecentAgentVersionCount,
     updateArtifactDeleted,
+    updateArtifactImage,
     updateArtifactUploadReceived,
 } from "./ArtifactStore.js";
 import {
@@ -135,10 +146,12 @@ import type { GenUiDocument } from "../impl/genUi/validateGenUiDocument.js";
 import { ARTIFACT_COVER_INSTRUCTIONS, ARTIFACT_REFERENCE_INSTRUCTIONS } from "./tools/common.js";
 import { connectArtifactNetwork, describeArtifactNetworkExposure } from "./impl/artifactNetwork.js";
 import {
+    COLLABORATIVE_ARTIFACT_FALLBACK,
     LIVE_ARTIFACT_FALLBACK,
     normalizeArtifactUrl,
     requireFileArtifact,
 } from "./impl/liveArtifact.js";
+import { normalizeManagedImage } from "../impl/images/normalizeManagedImage.js";
 import { createArtifactTool } from "./tools/create_artifact.js";
 import { deleteArtifactTool } from "./tools/delete_artifact.js";
 import { editArtifactFileTool } from "./tools/edit_artifact_file.js";
@@ -205,6 +218,7 @@ export class ArtifactsModule implements AgentModule {
     readonly #transactionalListeners = new Set<ArtifactEventListener>();
     #agents: AgentSystemRef | undefined;
     #home: Promise<void> | undefined;
+    #collaborativeEntry: Promise<ArtifactFile> | undefined;
 
     constructor(
         config: ConfigModule,
@@ -288,6 +302,14 @@ export class ArtifactsModule implements AgentModule {
     onEventTransactional(listener: ArtifactEventListener): ArtifactUnsubscribe {
         this.#transactionalListeners.add(listener);
         return () => this.#transactionalListeners.delete(listener);
+    }
+
+    /**
+     * Whether an artifact is a todo list, rich document, or calendar, whose content lives beside
+     * the catalog and whose versions only rename it or change its summary.
+     */
+    isCollaborative(artifact: Pick<ArtifactRecord, "type">): boolean {
+        return isCollaborativeArtifactType(artifact.type);
     }
 
     /** One artifact, a tombstone included. */
@@ -598,6 +620,11 @@ export class ArtifactsModule implements AgentModule {
                 "The artifact creation request is invalid. Check its title, type, and file paths.",
             );
         }
+        if (isCollaborativeArtifactType(input.type)) {
+            throw new ArtifactInputError(
+                `A ${ARTIFACT_TYPE_RULES[input.type].label} holds no files; create it without any.`,
+            );
+        }
         refuseGenUiDerivedPaths(input.type, input.files);
         const placed = input.live === undefined ? await this.#placedFiles(ctx, input.files) : [];
         const media =
@@ -611,6 +638,7 @@ export class ArtifactsModule implements AgentModule {
                 : new Map<string, ArtifactFileMedia>();
         const render = await this.#stageGenUiRender(ctx, input.type, placed, media);
         const placements = render === undefined ? input.files : [...input.files, render];
+        const image = input.image === undefined ? undefined : await artifactImage(input.image.data);
         return await ctx.inTx(async (txCtx) => {
             if (input.id !== undefined) {
                 const existing = await queryArtifact(txCtx, input.id);
@@ -677,6 +705,7 @@ export class ArtifactsModule implements AgentModule {
                 ...(cover.cover === undefined ? {} : { cover: cover.cover }),
                 ...(summary === undefined ? {} : { summary }),
                 ...(input.live === undefined ? {} : { live: input.live }),
+                ...(image === undefined ? {} : { image: { thumbhash: image.thumbhash } }),
                 ...(input.source === undefined ? {} : { source: input.source }),
                 createdBy: input.author,
                 createdAt: now,
@@ -703,6 +732,7 @@ export class ArtifactsModule implements AgentModule {
                 createdAt: now,
             };
             await insertArtifact(txCtx, artifact, version);
+            if (image !== undefined) await insertArtifactImage(txCtx, artifact.id, image);
             await this.#publish(txCtx, {
                 eventId: globalThis.crypto.randomUUID(),
                 at: now,
@@ -711,6 +741,141 @@ export class ArtifactsModule implements AgentModule {
                 version,
             });
             return { artifact: structuredClone(artifact), created: true };
+        });
+    }
+
+    /**
+     * Create a todo list, rich document, or calendar. Its one version holds the daemon's inert
+     * entry; its content starts empty, or for a rich document from `text`, and is stored beside
+     * the catalog by whoever listens to the creation, in the same transaction. An existing
+     * artifact with the requested ID is returned unchanged.
+     */
+    async createCollaborative(
+        ctx: Context,
+        input: CreateCollaborativeArtifactInput,
+    ): Promise<ArtifactCreation> {
+        if (!Value.Check(createCollaborativeArtifactInputSchema, input)) {
+            throw new ArtifactInputError(
+                "The artifact creation request is invalid. Check its title, type, and text.",
+            );
+        }
+        if (input.text !== undefined && input.type !== "rich_document") {
+            throw new ArtifactInputError("Only a rich document starts from text.");
+        }
+        const image = input.image === undefined ? undefined : await artifactImage(input.image.data);
+        const entry = await this.#collaborativeFile();
+        return await ctx.inTx(async (txCtx) => {
+            if (input.id !== undefined) {
+                const existing = await queryArtifact(txCtx, input.id);
+                if (existing !== undefined) {
+                    return { artifact: structuredClone(existing), created: false };
+                }
+            }
+            const summary =
+                input.summary == null ? undefined : normalizeArtifactSummary(input.summary);
+            const now = Date.now();
+            const { artifact, version } = collaborativeRecords({
+                id: input.id ?? createId(),
+                type: input.type,
+                title: input.title,
+                entry,
+                ...(summary === undefined ? {} : { summary }),
+                ...(image === undefined ? {} : { image }),
+                author: input.author,
+                ...(input.source === undefined ? {} : { source: input.source }),
+                at: now,
+            });
+            await insertArtifact(txCtx, artifact, version);
+            if (image !== undefined) await insertArtifactImage(txCtx, artifact.id, image);
+            await this.#publish(txCtx, {
+                eventId: globalThis.crypto.randomUUID(),
+                at: now,
+                type: "artifact_created",
+                artifact,
+                version,
+                ...(input.text === undefined || input.text === ""
+                    ? {}
+                    : { initialText: input.text }),
+            });
+            return { artifact: structuredClone(artifact), created: true };
+        });
+    }
+
+    /**
+     * Make a todo list, document, or calendar an earlier daemon kept as a Surface an artifact
+     * with the same ID, inside the caller's transaction. Its content stays where it is. Nothing is
+     * announced, and an ID that already names an artifact is left alone, so a move that stopped
+     * halfway finishes when it runs again. Returns whether it made the artifact.
+     */
+    async importCollaborative(
+        ctx: Context,
+        input: ImportCollaborativeArtifactInput,
+    ): Promise<boolean> {
+        if (!Value.Check(importCollaborativeArtifactInputSchema, input)) {
+            throw new ArtifactInputError("The Surface to move into the catalog is invalid.");
+        }
+        const entry = await this.#collaborativeFile();
+        return await ctx.inTx(async (txCtx) => {
+            if ((await queryArtifact(txCtx, input.id)) !== undefined) return false;
+            const { artifact, version } = collaborativeRecords({
+                id: input.id,
+                type: input.type,
+                title: input.title,
+                entry,
+                ...(input.image === undefined ? {} : { image: input.image }),
+                author: input.author,
+                at: input.createdAt,
+            });
+            await insertArtifact(txCtx, artifact, version);
+            if (input.image !== undefined)
+                await insertArtifactImage(txCtx, artifact.id, input.image);
+            await this.#indexSearch(txCtx, artifact);
+            return true;
+        });
+    }
+
+    /** An artifact's picture, normalized as stored; undefined when it has none or is deleted. */
+    async image(ctx: Context, artifactId: string): Promise<ArtifactImageAsset | undefined> {
+        return await ctx.inTx(async (txCtx) => {
+            const artifact = await queryArtifact(txCtx, artifactId);
+            if (artifact === undefined || artifact.status === "deleted") return undefined;
+            return await queryArtifactImage(txCtx, artifactId);
+        });
+    }
+
+    /**
+     * Set or remove an artifact's picture. It belongs to no version, so only the revision moves:
+     * the latest version, who changed the artifact last, and when stay as they are. A picture
+     * whose normalized bytes equal the stored one, or removing none, changes nothing.
+     */
+    async changeImage(ctx: Context, input: ChangeArtifactImageInput): Promise<ArtifactRecord> {
+        if (!Value.Check(changeArtifactImageInputSchema, input)) {
+            throw new ArtifactInputError("The artifact picture change is invalid.");
+        }
+        const image = input.image === null ? null : await artifactImage(input.image.data);
+        return await ctx.inTx(async (txCtx) => {
+            const current = await this.#required(txCtx, input.artifactId);
+            if (current.status === "deleted") {
+                throw new ArtifactConflictError(
+                    "The artifact was deleted, so it cannot change.",
+                    current,
+                );
+            }
+            this.#assertRevision(current, input.expectedRevision);
+            const stored = await queryArtifactImage(txCtx, current.id);
+            if (image === null ? stored === undefined : stored?.etag === image.etag) return current;
+            const next: ArtifactRecord = { ...current, revision: current.revision + 1 };
+            delete next.image;
+            if (image !== null) next.image = { thumbhash: image.thumbhash };
+            await updateArtifactImage(txCtx, next, current.revision, image);
+            await this.#publish(txCtx, {
+                eventId: globalThis.crypto.randomUUID(),
+                at: Date.now(),
+                type: "artifact_image_updated",
+                artifact: next,
+                previousArtifact: current,
+            });
+            return structuredClone(next);
         });
     }
 
@@ -763,13 +928,19 @@ export class ArtifactsModule implements AgentModule {
                 );
             }
             this.#assertRevision(current, input.expectedRevision);
+            const collaborative = isCollaborativeArtifactType(current.type);
             if (
-                current.live !== undefined &&
+                (current.live !== undefined || collaborative) &&
                 (input.files !== undefined ||
                     input.remove !== undefined ||
                     input.replaceAll !== undefined)
             ) {
                 requireFileArtifact(current);
+            }
+            if (collaborative && typeof input.cover === "string") {
+                throw new ArtifactInputError(
+                    `A ${ARTIFACT_TYPE_RULES[current.type].label} holds no file a cover could be.`,
+                );
             }
             if (url !== undefined && current.live === undefined) {
                 throw new ArtifactInputError(
@@ -777,9 +948,9 @@ export class ArtifactsModule implements AgentModule {
                 );
             }
             if (
-                current.live !== undefined &&
+                (current.live !== undefined || collaborative) &&
                 input.major === undefined &&
-                (url === undefined || url === current.live.url) &&
+                (url === undefined || url === current.live?.url) &&
                 (input.title === undefined || input.title === current.title) &&
                 (input.background === undefined ||
                     (input.background?.toLowerCase() ?? undefined) === current.background) &&
@@ -1517,6 +1688,34 @@ export class ArtifactsModule implements AgentModule {
         });
     }
 
+    /**
+     * The inert entry every collaborative artifact's versions hold, stored once under its digest.
+     * Content stored under a digest never changes, so writing it again is harmless.
+     */
+    #collaborativeFile(): Promise<ArtifactFile> {
+        this.#collaborativeEntry ??= (async () => {
+            const bytes = new TextEncoder().encode(COLLABORATIVE_ARTIFACT_FALLBACK);
+            const sha256 = createHash("sha256").update(bytes).digest("hex");
+            const contentPath = this.#config.artifactContentPath(sha256);
+            if (!(await artifactFileExists(contentPath))) {
+                await this.#ensureHome();
+                const received = this.#config.artifactUploadPath(createId());
+                await receiveArtifactContent(received, bytes, bytes.byteLength);
+                await storeArtifactContent(received, contentPath);
+            }
+            return {
+                path: "index.html",
+                mimeType: artifactMimeTypeForPath("index.html"),
+                size: bytes.byteLength,
+                sha256,
+            };
+        })().catch((error: unknown) => {
+            this.#collaborativeEntry = undefined;
+            throw error;
+        });
+        return this.#collaborativeEntry;
+    }
+
     #ensureHome(): Promise<void> {
         this.#home ??= ensurePrivateDirectory(this.#config.artifactsHome).catch(
             (error: unknown) => {
@@ -1677,6 +1876,72 @@ type CoverChoice =
     | { readonly kind: "none" }
     | { readonly kind: "default" }
     | { readonly kind: "named"; readonly path: string; readonly carried: boolean };
+
+/** A new collaborative artifact's catalog row and its one version, made at `at`. */
+function collaborativeRecords(input: {
+    readonly id: string;
+    readonly type: ArtifactType;
+    readonly title: string;
+    readonly entry: ArtifactFile;
+    readonly summary?: string;
+    readonly image?: ArtifactImageAsset;
+    readonly author: ArtifactAuthor;
+    readonly source?: ArtifactSource;
+    readonly at: number;
+}): { artifact: ArtifactRecord; version: ArtifactVersion } {
+    const { source, summary } = input;
+    const artifact: ArtifactRecord = {
+        id: input.id,
+        type: input.type,
+        title: input.title,
+        status: "active",
+        latestVersion: 1,
+        latestMajor: 1,
+        latestMinor: 0,
+        entry: input.entry,
+        fileCount: 1,
+        size: input.entry.size,
+        ...(summary === undefined ? {} : { summary }),
+        ...(input.image === undefined ? {} : { image: { thumbhash: input.image.thumbhash } }),
+        ...(source === undefined ? {} : { source }),
+        createdBy: input.author,
+        createdAt: input.at,
+        updatedBy: input.author,
+        ...(source === undefined ? {} : { updatedSource: source }),
+        updatedAt: input.at,
+        revision: 1,
+    };
+    const version: ArtifactVersion = {
+        artifactId: input.id,
+        number: 1,
+        major: 1,
+        minor: 0,
+        title: input.title,
+        entry: input.entry,
+        files: [input.entry],
+        ...(summary === undefined ? {} : { summary }),
+        createdBy: input.author,
+        ...(source === undefined ? {} : { source }),
+        createdAt: input.at,
+    };
+    return { artifact, version };
+}
+
+/** One managed normalization for every artifact picture, mapped to the artifact's own error. */
+async function artifactImage(data: string): Promise<ArtifactImageAsset> {
+    try {
+        const normalized = await normalizeManagedImage(Buffer.from(data, "base64"));
+        return {
+            data: Buffer.from(normalized.bytes).toString("base64"),
+            etag: normalized.etag,
+            thumbhash: normalized.thumbhash,
+        };
+    } catch (error: unknown) {
+        throw new ArtifactInputError(
+            error instanceof Error ? error.message : "The artifact picture is invalid.",
+        );
+    }
+}
 
 function withoutPreview(cover: ArtifactCover): ArtifactCover {
     const { preview: _preview, ...rest } = cover;

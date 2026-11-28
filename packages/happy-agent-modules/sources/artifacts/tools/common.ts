@@ -14,7 +14,7 @@ import {
 
 /** The one capability every artifact tool contributes to the model's instructions. */
 export const ARTIFACT_TOOL_CAPABILITY =
-    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, and list, read, update, and delete them.";
+    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, make shared todo lists, editable documents, and calendars, and list, read, update, and delete them.";
 
 /**
  * How a model mentions an artifact in a reply. Clients show the link with the artifact's live

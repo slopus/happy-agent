@@ -99,6 +99,8 @@ import {
     archiveTaskRequestSchema,
     createArtifactRequestSchema,
     createCollaborativeArtifactRequestSchema,
+    removeArtifactImageRequestSchema,
+    setArtifactImageRequestSchema,
     createBotRequestSchema,
     createTaskRequestSchema,
     renameTaskRequestSchema,
@@ -537,6 +539,7 @@ const ARTIFACT_UPDATED_FIELDS = [
     "cover",
     "summary",
     "live",
+    "image",
     "updatedBy",
     "updatedSource",
     "updatedAt",
@@ -3895,10 +3898,11 @@ export class ApiModule implements AgentModule {
             this.#journal.append("artifact.created", { artifact }, event.at);
             return;
         }
-        const fields =
-            event.type === "artifact_updated" ? ARTIFACT_UPDATED_FIELDS : ARTIFACT_DELETED_FIELDS;
+        // A new picture makes no version, so it repeats the latest version's fields as they are.
+        const updated = event.type !== "artifact_deleted";
+        const fields = updated ? ARTIFACT_UPDATED_FIELDS : ARTIFACT_DELETED_FIELDS;
         this.#journal.append(
-            event.type === "artifact_updated" ? "artifact.updated" : "artifact.deleted",
+            updated ? "artifact.updated" : "artifact.deleted",
             {
                 artifactId: event.artifact.id,
                 previousVersion: artifactResource(event.previousArtifact)["version"],
@@ -8631,7 +8635,7 @@ export class ApiModule implements AgentModule {
                 return true;
             }
             const route =
-                /^\/v0\/artifacts\/([a-z][a-z0-9]*)(?:\/(delete|versions)(?:\/([^/]+))?)?$/.exec(
+                /^\/v0\/artifacts\/([a-z][a-z0-9]*)(?:\/(delete|versions|image)(?:\/([^/]+))?)?$/.exec(
                     url.pathname,
                 );
             if (route === null) return false;
@@ -8668,6 +8672,10 @@ export class ApiModule implements AgentModule {
                 return true;
             }
             if (selector !== undefined) return false;
+            if (action === "image") {
+                await this.#handleArtifactImage(ctx, artifacts, request, response, artifactId);
+                return true;
+            }
             if (action === undefined && request.method === "GET") {
                 const artifact = await artifacts.get(ctx, artifactId);
                 if (artifact === undefined) throw notFound("The artifact was not found.");
@@ -8697,6 +8705,16 @@ export class ApiModule implements AgentModule {
                 ) {
                     throw invalidRequest(
                         "This artifact's content is a live URL; its generated fallback files cannot be edited.",
+                    );
+                }
+                if (
+                    artifacts.isCollaborative(current) &&
+                    (body.files !== undefined ||
+                        body.remove !== undefined ||
+                        body.replaceAll !== undefined)
+                ) {
+                    throw invalidRequest(
+                        "This artifact's content changes through its own routes; it has no files to edit.",
                     );
                 }
                 const source = await this.#artifactSource(ctx, body.source);
@@ -8793,7 +8811,70 @@ export class ApiModule implements AgentModule {
         }
     }
 
-    /** The person making an artifact change: a team member, or the standalone installation's one. */
+    /** `/v0/artifacts/:artifactId/image`: the artifact's own picture, read, set, or removed. */
+    async #handleArtifactImage(
+        ctx: Context,
+        artifacts: ArtifactsModule,
+        request: IncomingMessage,
+        response: ServerResponse,
+        artifactId: string,
+    ): Promise<void> {
+        if (request.method === "GET") {
+            const image = await artifacts.image(ctx, artifactId);
+            if (image === undefined) throw notFound("The artifact has no picture.");
+            setImageCacheHeaders(response);
+            response.setHeader("etag", image.etag);
+            if (request.headers["if-none-match"] === image.etag) {
+                response.writeHead(304);
+                response.end();
+                return;
+            }
+            response.writeHead(200, { "content-type": "image/webp" });
+            response.end(Buffer.from(image.data, "base64"));
+            return;
+        }
+        if (request.method !== "PUT" && request.method !== "DELETE") {
+            throw new ApiError(405, "method_not_allowed", "Read, set, or remove the picture.");
+        }
+        const body: { readonly data?: string; readonly mutationId?: string } =
+            request.method === "PUT"
+                ? await bodyAs(
+                      request,
+                      setArtifactImageRequestSchema,
+                      "artifact picture",
+                      14 * 1024 * 1024,
+                  )
+                : await optionalBodyAs(
+                      request,
+                      removeArtifactImageRequestSchema,
+                      "artifact picture removal",
+                      2048,
+                  );
+        const current = await artifacts.get(ctx, artifactId);
+        if (current === undefined) throw notFound("The artifact was not found.");
+        const resource = artifactResource(current);
+        const conflict = { currentVersion: resource["version"], artifact: resource };
+        requireIfMatch(request, resource["version"], conflict);
+        if (current.status === "deleted") {
+            throw new ApiError(
+                409,
+                "conflict",
+                "The artifact was deleted, so it cannot change.",
+                conflict,
+            );
+        }
+        const artifact = await this.#withMutationId(
+            body.mutationId,
+            async () =>
+                await artifacts.changeImage(ctx, {
+                    artifactId,
+                    expectedRevision: current.revision,
+                    image: body.data === undefined ? null : { data: body.data },
+                }),
+        );
+        sendJson(response, 200, { artifact: artifactResource(artifact) });
+    }
+
     /** `POST /v0/artifacts`: one new artifact, or the one already made under the same ID. */
     async #createArtifact(
         ctx: Context,
@@ -8809,7 +8890,23 @@ export class ApiModule implements AgentModule {
             return;
         }
         if (Value.Check(createCollaborativeArtifactRequestSchema, body)) {
-            throw invalidRequest("This daemon cannot create that type of artifact yet.");
+            const source = await this.#artifactSource(ctx, body.source);
+            const { artifact } = await this.#withMutationId(
+                body.mutationId,
+                async () =>
+                    await artifacts.createCollaborative(ctx, {
+                        ...(body.id === undefined ? {} : { id: body.id }),
+                        type: body.type,
+                        title: body.title,
+                        ...(body.summary === undefined ? {} : { summary: body.summary }),
+                        ...(body.text === undefined ? {} : { text: body.text }),
+                        ...(body.image === undefined ? {} : { image: body.image }),
+                        author: this.#artifactUser(ctx),
+                        ...(source === undefined ? {} : { source }),
+                    }),
+            );
+            sendJson(response, 201, { artifact: artifactResource(artifact) });
+            return;
         }
         const source = await this.#artifactSource(ctx, body.source);
         const files = await artifacts.stageFiles(ctx, body.files.map(artifactFileInput));
@@ -8824,6 +8921,7 @@ export class ApiModule implements AgentModule {
                     ...(body.background == null ? {} : { background: body.background }),
                     ...(body.cover === undefined ? {} : { cover: body.cover }),
                     ...(body.summary === undefined ? {} : { summary: body.summary }),
+                    ...(body.image === undefined ? {} : { image: body.image }),
                     author: this.#artifactUser(ctx),
                     ...(source === undefined ? {} : { source }),
                 }),
@@ -8831,6 +8929,7 @@ export class ApiModule implements AgentModule {
         sendJson(response, 201, { artifact: artifactResource(artifact) });
     }
 
+    /** The person making an artifact change: a team member, or the standalone installation's one. */
     #artifactUser(ctx: Context): ArtifactAuthor {
         const userId = this.#team.enabled ? teamUser(ctx)?.id : undefined;
         return userId === undefined ? { kind: "user" } : { kind: "user", userId };

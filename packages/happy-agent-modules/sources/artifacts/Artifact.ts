@@ -1,8 +1,9 @@
 import { cuid2Schema } from "@slopus/happy-agent-base";
 import { Type, type Static } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 import { artifactLiveSchema } from "@slopus/happy-agent-client";
 
-const artifactTypes = [
+const fileArtifactTypes = [
     Type.Literal("markdown"),
     Type.Literal("html"),
     Type.Literal("image"),
@@ -11,7 +12,19 @@ const artifactTypes = [
     Type.Literal("document"),
     Type.Literal("gen_ui"),
 ];
-export const artifactTypeSchema = Type.Union(artifactTypes);
+/**
+ * Types whose content people and agents keep editing in place beside the catalog: a todo list, a
+ * rich document, a calendar. Their versions hold only the catalog's metadata and one inert entry.
+ */
+export const collaborativeArtifactTypeSchema = Type.Union([
+    Type.Literal("todo"),
+    Type.Literal("rich_document"),
+    Type.Literal("calendar"),
+]);
+export const artifactTypeSchema = Type.Union([
+    ...fileArtifactTypes,
+    ...collaborativeArtifactTypeSchema.anyOf,
+]);
 export const artifactStatusSchema = Type.Union([Type.Literal("active"), Type.Literal("deleted")]);
 export const artifactTimestampSchema = Type.Integer({
     minimum: 0,
@@ -214,6 +227,29 @@ export const artifactAuthorSchema = Type.Union([
     ),
 ]);
 
+/**
+ * An artifact's own picture, the small image clients show beside its title. It belongs to the
+ * artifact rather than a version, and its bytes are stored apart from the catalog row.
+ */
+export const artifactImageSchema = Type.Object(
+    { thumbhash: artifactThumbHashSchema },
+    { additionalProperties: false },
+);
+/** A picture as stored: the normalized WebP in base64, its content tag, and its ThumbHash. */
+export const artifactImageAssetSchema = Type.Object(
+    {
+        data: Type.String({ minLength: 1 }),
+        etag: Type.String({ minLength: 1 }),
+        thumbhash: artifactThumbHashSchema,
+    },
+    { additionalProperties: false },
+);
+/** A picture as someone offers it: a PNG, JPEG, or WebP in base64, normalized before storing. */
+export const artifactImageInputSchema = Type.Object(
+    { data: Type.String({ minLength: 1, maxLength: 11_184_812 }) },
+    { additionalProperties: false },
+);
+
 /** The most files one version holds. */
 export const MAX_ARTIFACT_FILES = 256;
 
@@ -244,6 +280,8 @@ export const artifactRecordSchema = Type.Object(
         /** The latest version's summary; absent when it has none. */
         summary: Type.Optional(artifactSummarySchema),
         live: Type.Optional(artifactLiveSchema),
+        /** The artifact's own picture; absent when it has none. */
+        image: Type.Optional(artifactImageSchema),
         source: Type.Optional(artifactSourceSchema),
         createdBy: artifactAuthorSchema,
         createdAt: artifactTimestampSchema,
@@ -349,8 +387,65 @@ export const createArtifactInputSchema = Type.Object(
         /** The first version's summary; absent or `null` for none. */
         summary: Type.Optional(Type.Union([artifactSummaryInputSchema, Type.Null()])),
         live: Type.Optional(artifactLiveSchema),
+        /** The artifact's own picture, normalized before it is stored. */
+        image: Type.Optional(artifactImageInputSchema),
         author: artifactAuthorSchema,
         source: Type.Optional(artifactSourceSchema),
+    },
+    { additionalProperties: false },
+);
+
+/** The most Markdown a new rich document may start from, in UTF-16 code units. */
+export const MAX_COLLABORATIVE_ARTIFACT_TEXT = 262_144;
+
+/**
+ * A new todo list, rich document, or calendar: no files, since its content lives beside the
+ * catalog. `text` is a rich document's initial Markdown.
+ */
+export const createCollaborativeArtifactInputSchema = Type.Object(
+    {
+        /**
+         * The retry key: an artifact that already has this ID is returned unchanged. Its todos,
+         * document, and events name it, so it is the daemon generator's exact 24-character form.
+         */
+        id: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9]{23}$" })),
+        type: collaborativeArtifactTypeSchema,
+        title: artifactTitleSchema,
+        summary: Type.Optional(Type.Union([artifactSummaryInputSchema, Type.Null()])),
+        text: Type.Optional(
+            Type.String({ maxLength: MAX_COLLABORATIVE_ARTIFACT_TEXT, pattern: "^[^\\x00]*$" }),
+        ),
+        image: Type.Optional(artifactImageInputSchema),
+        author: artifactAuthorSchema,
+        source: Type.Optional(artifactSourceSchema),
+    },
+    { additionalProperties: false },
+);
+
+/**
+ * A todo list, document, or calendar an earlier daemon kept as a Surface, made an artifact with
+ * the same ID. Its picture is the Surface's, already normalized.
+ */
+export const importCollaborativeArtifactInputSchema = Type.Object(
+    {
+        id: cuid2Schema,
+        type: collaborativeArtifactTypeSchema,
+        title: artifactTitleSchema,
+        createdAt: artifactTimestampSchema,
+        author: artifactAuthorSchema,
+        image: Type.Optional(artifactImageAssetSchema),
+    },
+    { additionalProperties: false },
+);
+
+/** Set or remove an artifact's picture, which makes no version. */
+export const changeArtifactImageInputSchema = Type.Object(
+    {
+        artifactId: cuid2Schema,
+        /** Refuse the change unless the artifact is still at this revision. */
+        expectedRevision: Type.Optional(artifactCounterSchema),
+        /** The new picture, or `null` to remove it. */
+        image: Type.Union([artifactImageInputSchema, Type.Null()]),
     },
     { additionalProperties: false },
 );
@@ -434,6 +529,16 @@ export const artifactVersionQuerySchema = Type.Object(
 );
 
 export type ArtifactType = Static<typeof artifactTypeSchema>;
+export type CollaborativeArtifactType = Static<typeof collaborativeArtifactTypeSchema>;
+export type ArtifactImage = Static<typeof artifactImageSchema>;
+export type ArtifactImageAsset = Static<typeof artifactImageAssetSchema>;
+export type CreateCollaborativeArtifactInput = Static<
+    typeof createCollaborativeArtifactInputSchema
+>;
+export type ImportCollaborativeArtifactInput = Static<
+    typeof importCollaborativeArtifactInputSchema
+>;
+export type ChangeArtifactImageInput = Static<typeof changeArtifactImageInputSchema>;
 export type ArtifactStatus = Static<typeof artifactStatusSchema>;
 export type ArtifactDisplay = Static<typeof artifactDisplaySchema>;
 export type ArtifactCover = Static<typeof artifactCoverSchema>;
@@ -468,6 +573,11 @@ export interface ArtifactVersionPage {
 export interface ArtifactCreation {
     readonly artifact: ArtifactRecord;
     readonly created: boolean;
+}
+
+/** Whether an artifact's content lives beside the catalog instead of in its versions' files. */
+export function isCollaborativeArtifactType(type: string): type is CollaborativeArtifactType {
+    return Value.Check(collaborativeArtifactTypeSchema, type);
 }
 
 /** A version number, or whichever version is latest when the request is answered. */

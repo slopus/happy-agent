@@ -19,6 +19,11 @@ export const artifactEventSchema = Type.Union([
             type: Type.Literal("artifact_created"),
             artifact: artifactRecordSchema,
             version: artifactVersionSchema,
+            /**
+             * A new rich document's initial Markdown, for the content it starts with. Only
+             * transactional listeners see it in time to store it with the artifact.
+             */
+            initialText: Type.Optional(Type.String()),
         },
         { additionalProperties: false },
     ),
@@ -29,6 +34,16 @@ export const artifactEventSchema = Type.Union([
             artifact: artifactRecordSchema,
             previousArtifact: artifactRecordSchema,
             version: artifactVersionSchema,
+        },
+        { additionalProperties: false },
+    ),
+    /** The artifact's own picture was set or removed; it makes no version. */
+    Type.Object(
+        {
+            ...envelope,
+            type: Type.Literal("artifact_image_updated"),
+            artifact: artifactRecordSchema,
+            previousArtifact: artifactRecordSchema,
         },
         { additionalProperties: false },
     ),

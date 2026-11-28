@@ -7,6 +7,7 @@ import {
     artifactAuthorSchema,
     artifactFileMediaSchema,
     artifactFileSchema,
+    artifactImageAssetSchema,
     artifactRecordSchema,
     artifactSourceSchema,
     artifactUploadSchema,
@@ -15,6 +16,7 @@ import {
     type ArtifactAuthor,
     type ArtifactFile,
     type ArtifactFileMedia,
+    type ArtifactImageAsset,
     type ArtifactListQuery,
     type ArtifactRecord,
     type ArtifactSource,
@@ -23,6 +25,7 @@ import {
 } from "./Artifact.js";
 import {
     ARTIFACT_FILES_TABLE,
+    ARTIFACT_IMAGES_TABLE,
     ARTIFACT_UPLOADS_TABLE,
     ARTIFACT_VERSIONS_TABLE,
     ARTIFACTS_TABLE,
@@ -46,6 +49,7 @@ interface ArtifactRow {
     readonly display: string | null;
     readonly cover_json: string | null;
     readonly summary: string | null;
+    readonly image_thumbhash: string | null;
     readonly source_json: string | null;
     readonly created_by_json: string;
     readonly created_at: number | string;
@@ -292,8 +296,8 @@ export async function insertArtifact(
             txCtx.db,
             sql`INSERT INTO ${sql.raw(ARTIFACTS_TABLE)} (
                 id, type, title, status, latest_version, latest_major, latest_minor, entry_json,
-                file_count, size, background, display, cover_json, summary, live_json, source_json,
-                source_kind, source_id, source_agent_id,
+                file_count, size, background, display, cover_json, summary, live_json,
+                image_thumbhash, source_json, source_kind, source_id, source_agent_id,
                 created_by_json, created_by_kind, created_by_id, created_at,
                 updated_by_json, updated_source_json, updated_at,
                 deleted_by_json, deleted_source_json, deleted_at, revision
@@ -303,7 +307,8 @@ export async function insertArtifact(
                 ${JSON.stringify(artifact.entry)},
                 ${artifact.fileCount}, ${artifact.size}, ${artifact.background ?? null},
                 ${artifact.display ?? null}, ${json(artifact.cover)}, ${artifact.summary ?? null},
-                ${json(artifact.live)}, ${json(source)}, ${source?.kind ?? null},
+                ${json(artifact.live)}, ${artifact.image?.thumbhash ?? null},
+                ${json(source)}, ${source?.kind ?? null},
                 ${source === undefined ? null : artifactSourceId(source)},
                 ${source?.agentId ?? null},
                 ${JSON.stringify(artifact.createdBy)}, ${artifact.createdBy.kind},
@@ -353,6 +358,84 @@ export async function insertArtifactVersion(
         );
         await insertVersion(txCtx, version, operationId);
     });
+}
+
+/**
+ * Store an artifact's picture, or remove it with `null`, and the catalog row that names it. The
+ * picture belongs to no version, so only the row's revision moves.
+ */
+export async function updateArtifactImage(
+    ctx: Context,
+    artifact: ArtifactRecord,
+    expectedRevision: number,
+    asset: ArtifactImageAsset | null,
+): Promise<void> {
+    assertArtifact(artifact);
+    if ((asset === null) !== (artifact.image === undefined)) {
+        throw new Error("The artifact's picture and its stored bytes must agree.");
+    }
+    await ctx.inTx(async (txCtx) => {
+        await updateHead(
+            txCtx,
+            artifact,
+            expectedRevision,
+            sql`image_thumbhash = ${artifact.image?.thumbhash ?? null}`,
+        );
+        await saveImageAsset(txCtx, artifact.id, asset);
+    });
+}
+
+/** An artifact's stored picture, or undefined when it has none. */
+export async function queryArtifactImage(
+    ctx: Context,
+    artifactId: string,
+): Promise<ArtifactImageAsset | undefined> {
+    const rows = await agentDatabaseRows<{ data: string; etag: string; thumbhash: string | null }>(
+        ctx.db,
+        sql`SELECT i.data AS data, i.etag AS etag, a.image_thumbhash AS thumbhash
+            FROM ${sql.raw(ARTIFACT_IMAGES_TABLE)} i
+            JOIN ${sql.raw(ARTIFACTS_TABLE)} a ON a.id = i.artifact_id
+            WHERE i.artifact_id = ${artifactId} LIMIT 1`,
+    );
+    const row = rows[0];
+    if (row === undefined || row.thumbhash === null) return undefined;
+    const asset = { data: row.data, etag: row.etag, thumbhash: row.thumbhash };
+    if (!Value.Check(artifactImageAssetSchema, asset)) {
+        throw new Error("Artifact storage contains an invalid picture.");
+    }
+    return asset;
+}
+
+/** Write a new artifact's picture beside the catalog row `insertArtifact` stored. */
+export async function insertArtifactImage(
+    ctx: Context,
+    artifactId: string,
+    asset: ArtifactImageAsset,
+): Promise<void> {
+    await saveImageAsset(ctx, artifactId, asset);
+}
+
+async function saveImageAsset(
+    ctx: Context,
+    artifactId: string,
+    asset: ArtifactImageAsset | null,
+): Promise<void> {
+    if (asset === null) {
+        await agentDatabaseRun(
+            ctx.db,
+            sql`DELETE FROM ${sql.raw(ARTIFACT_IMAGES_TABLE)} WHERE artifact_id = ${artifactId}`,
+        );
+        return;
+    }
+    if (!Value.Check(artifactImageAssetSchema, asset)) {
+        throw new Error("The artifact picture is invalid.");
+    }
+    await agentDatabaseRun(
+        ctx.db,
+        sql`INSERT INTO ${sql.raw(ARTIFACT_IMAGES_TABLE)} (artifact_id, data, etag)
+            VALUES (${artifactId}, ${asset.data}, ${asset.etag})
+            ON CONFLICT (artifact_id) DO UPDATE SET data = excluded.data, etag = excluded.etag`,
+    );
 }
 
 /** Store a deletion: the row becomes a tombstone, guarded by the same revision compare. */
@@ -571,6 +654,7 @@ function artifactFromRow(row: ArtifactRow): ArtifactRecord {
         ...(row.display === null ? {} : { display: row.display }),
         ...(row.cover_json === null ? {} : { cover: JSON.parse(row.cover_json) as unknown }),
         ...(row.summary === null ? {} : { summary: row.summary }),
+        ...(row.image_thumbhash === null ? {} : { image: { thumbhash: row.image_thumbhash } }),
         ...(source === undefined ? {} : { source }),
         createdBy: JSON.parse(row.created_by_json) as unknown,
         createdAt: Number(row.created_at),

@@ -249,7 +249,11 @@ export class FeedModule implements AgentModule {
             });
         });
         artifacts.onEventTransactional(async (ctx, event) => {
-            if (event.type === "artifact_deleted") return;
+            if (event.type === "artifact_deleted" || event.type === "artifact_image_updated")
+                return;
+            // Renaming a todo list, document, or calendar is not news; its content is.
+            if (event.type === "artifact_updated" && artifacts.isCollaborative(event.artifact))
+                return;
             const { artifact, version } = event;
             const author = version.createdBy;
             await this.#record(ctx, {
