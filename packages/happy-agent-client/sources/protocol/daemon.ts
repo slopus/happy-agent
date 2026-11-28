@@ -191,6 +191,21 @@ export const healthResponseSchema = Type.Object({
             feed: Type.Optional(Type.Boolean()),
             /** True when `GET /v0/feed` and `POST /v0/feed/read-all` take `subjects`, under Feed. */
             feedSubjectFilter: Type.Optional(Type.Boolean()),
+            /**
+             * True when the Feed has Main and Team views: `view` on `GET /v0/feed` and read-all,
+             * `view` on items, and `unreadByView`, under Feed.
+             */
+            feedViews: Type.Optional(Type.Boolean()),
+            /**
+             * True when todo lists, rich documents, and calendars are `todo`, `rich_document`,
+             * and `calendar` artifacts, under Collaborative artifacts.
+             */
+            collaborativeArtifacts: Type.Optional(Type.Boolean()),
+            /**
+             * True when artifacts carry `image` and the daemon serves
+             * `/v0/artifacts/:artifactId/image`, under Artifacts.
+             */
+            artifactImages: Type.Optional(Type.Boolean()),
             /** True when artifacts and their versions carry `cover` and `summary`, under Artifacts. */
             artifactCovers: Type.Optional(Type.Boolean()),
             /** True when the daemon serves `POST /v0/search`, under Search. */

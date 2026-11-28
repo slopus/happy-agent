@@ -291,6 +291,8 @@ export const todoTextSchema = Type.String({
 });
 
 const todoFields = {
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
     /** Immutable author, distinct from revision actors. Older daemons omit it. */
     authorUserId: Type.Optional(Nullable(userIdSchema)),
     createdAt: timestampSchema,
@@ -426,6 +428,8 @@ export type SurfaceDocumentSeq = Static<typeof surfaceDocumentSeqSchema>;
  * frozen before a document became collaborative.
  */
 export const surfaceDocumentSchema = Type.Object({
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
     authorUserId: Nullable(userIdSchema),
     createdAt: timestampSchema,
     lastEditorUserId: Nullable(userIdSchema),
@@ -559,6 +563,9 @@ export type SendSurfaceDocumentPresenceRequest = Static<
 /** The data of a live `document.update` frame on a subscribed event stream. */
 export const surfaceDocumentUpdateFrameSchema = Type.Object({
     actor: surfaceRevisionActorSchema,
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
+
     mutationId: Nullable(mutationIdSchema),
     seq: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
     source: surfaceDocumentChangeSourceSchema,
@@ -570,6 +577,9 @@ export type SurfaceDocumentUpdateFrame = Static<typeof surfaceDocumentUpdateFram
 /** The data of a live `document.presence` frame; inactive frames carry no awareness update. */
 export const surfaceDocumentPresenceFrameSchema = Type.Object({
     active: Type.Boolean(),
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
+
     awarenessClientId: Type.Optional(
         Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
     ),
@@ -722,6 +732,8 @@ export const calendarEventStatusSchema = Type.Union([
 export type CalendarEventStatus = Static<typeof calendarEventStatusSchema>;
 
 const calendarEventFields = {
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
     /** Immutable author, distinct from revision actors. */
     authorUserId: Nullable(userIdSchema),
     createdAt: timestampSchema,

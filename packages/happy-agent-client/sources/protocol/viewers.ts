@@ -1,5 +1,5 @@
 /**
- * Viewers: who is looking at an agent session or a Surface right now, and when each other person
+ * Viewers: who is looking at an agent session, a Surface, or an artifact right now, and when each other person
  * was last there. Team mode only; standalone and older daemons answer `404`.
  */
 
@@ -10,7 +10,8 @@ import { surfaceIdSchema } from "./surfaces.js";
 import { userIdSchema } from "./userId.js";
 
 /**
- * An agent session by its agent ID, or a Surface of any type by its Surface ID. Agent IDs have
+ * An agent session by its agent ID, a Surface of any type by its Surface ID, or an artifact of any
+ * type by its artifact ID; older daemons answer `artifact` like an unknown type. Agent IDs have
  * Agent Base's bounds: 2 to 32 lowercase letters and digits, opening with a letter. Other fields a
  * newer client sends are ignored.
  */
@@ -20,6 +21,10 @@ export const viewerTargetSchema = Type.Union([
         id: Type.String({ minLength: 2, maxLength: 32, pattern: "^[a-z][a-z0-9]*$" }),
     }),
     Type.Object({ type: Type.Literal("surface"), id: surfaceIdSchema }),
+    Type.Object({
+        type: Type.Literal("artifact"),
+        id: Type.String({ minLength: 2, maxLength: 96, pattern: "^[a-z][a-z0-9]+$" }),
+    }),
 ]);
 export type ViewerTarget = Static<typeof viewerTargetSchema>;
 
@@ -30,7 +35,9 @@ export type ViewerTarget = Static<typeof viewerTargetSchema>;
 export const otherViewerTargetSchema = Type.Object({
     type: Type.Intersect([
         Type.String(),
-        Type.Not(Type.Union([Type.Literal("agent"), Type.Literal("surface")])),
+        Type.Not(
+            Type.Union([Type.Literal("agent"), Type.Literal("surface"), Type.Literal("artifact")]),
+        ),
     ]),
     id: Type.String(),
 });

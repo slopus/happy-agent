@@ -24,6 +24,7 @@ import type { DaemonDrain } from "./daemon.js";
 import {
     artifactAuthorSchema,
     artifactBackgroundSchema,
+    artifactImageSchema,
     artifactCoverSchema,
     artifactDisplaySchema,
     artifactFileSchema,
@@ -352,6 +353,8 @@ export type TodoCreatedPayload = Static<typeof todoCreatedPayloadSchema>;
 
 /** Mutable fields only; every revision updates its timestamp. */
 export const todoUpdatedPayloadSchema = Type.Object({
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
     surfaceId: surfaceIdSchema,
     changes: Type.Object({
         completedAt: Type.Optional(Nullable(timestampSchema)),
@@ -385,6 +388,8 @@ export type CalendarEventCreatedPayload = Static<typeof calendarEventCreatedPayl
  * Payloads describe the series record, never occurrences: reread the visible range instead.
  */
 export const calendarEventUpdatedPayloadSchema = Type.Object({
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(cuid2Schema),
     changes: Type.Object({
         deletedAt: Type.Optional(Nullable(timestampSchema)),
         location: Type.Optional(Nullable(calendarEventLocationSchema)),
@@ -550,6 +555,8 @@ export const artifactUpdatedChangesSchema = Type.Object({
     display: Type.Optional(Nullable(artifactDisplaySchema)),
     entry: artifactFileSchema,
     fileCount: Type.Integer({ minimum: 1 }),
+    /** The artifact's picture, `null` when it has none; absent on older daemons. */
+    image: Type.Optional(Nullable(artifactImageSchema)),
     /** Absent on older daemons. */
     latestMajor: Type.Optional(Type.Integer({ minimum: 1 })),
     /** Absent on older daemons. */

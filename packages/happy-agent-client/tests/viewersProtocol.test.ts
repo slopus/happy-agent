@@ -61,11 +61,20 @@ describe("viewers protocol", () => {
         expect(Value.Check(putViewersRequestSchema, {})).toBe(false);
     });
 
+    it("names an artifact by its artifact ID", () => {
+        const valid = (id: string): boolean =>
+            Value.Check(putViewersRequestSchema, { targets: [{ type: "artifact", id }] });
+        expect(valid("s4k8m2q9w1e5r7y3u6i0o2p4")).toBe(true);
+        expect(valid("")).toBe(false);
+        expect(valid("Upper")).toBe(false);
+        expect(valid("a".repeat(97))).toBe(false);
+    });
+
     it("accepts targets of other types and fields for an older daemon to ignore", () => {
         const file = { type: "file", id: "x", path: "README.md" };
         const valid = (targets: unknown[]): boolean =>
             Value.Check(putViewersRequestSchema, { targets });
-        expect(valid([file, agent, { type: "artifact", id: "" }])).toBe(true);
+        expect(valid([file, agent, { type: "terminal", id: "" }])).toBe(true);
         expect(valid([file, { ...file }])).toBe(false);
         expect(valid(["file"])).toBe(false);
         expect(valid([{ type: "file" }])).toBe(false);

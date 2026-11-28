@@ -102,6 +102,8 @@ export const searchVaultFolderSchema = variant("vault_folder", {
     match: Type.Union([Type.Literal("name"), Type.Literal("path")]),
 });
 export const searchDocumentSchema = variant("document", {
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(searchIdSchema),
     surfaceId: searchIdSchema,
     name: searchTextSchema,
     match: nameOrContent,
@@ -121,12 +123,16 @@ export const searchMessageSchema = variant("message", {
     projectId: Nullable(searchIdSchema),
 });
 export const searchTodoSchema = variant("todo", {
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(searchIdSchema),
     surfaceId: searchIdSchema,
     todoId: searchIdSchema,
     text: searchTextSchema,
     status: Type.Union([Type.Literal("active"), Type.Literal("completed")]),
 });
 export const searchCalendarEventSchema = variant("calendar_event", {
+    /** The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it. */
+    artifactId: Type.Optional(searchIdSchema),
     surfaceId: searchIdSchema,
     eventId: searchIdSchema,
     title: searchTextSchema,

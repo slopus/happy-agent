@@ -257,6 +257,53 @@ describe("feed protocol", () => {
         ).toBe(true);
     });
 
+    it("reads and closes one view, with unread counts per view", async () => {
+        const { client, requests } = recordingClient({
+            items: [{ ...item, view: "team" }],
+            unread: 3,
+            unreadByView: { main: 2, team: 1 },
+            hasMore: false,
+            cursor,
+        });
+        const page = await client.getFeed({ view: "team", subjects: ["task"] });
+        expect(page.unreadByView).toEqual({ main: 2, team: 1 });
+        expect(page.items[0]?.view).toBe("team");
+        await client.markFeedReadAll({ view: "main" });
+        expect(requests).toEqual([
+            {
+                method: "GET",
+                url: "http://agent.local/v0/feed?subjects=task&view=team",
+                body: null,
+            },
+            {
+                method: "POST",
+                url: "http://agent.local/v0/feed/read-all",
+                body: JSON.stringify({ view: "main" }),
+            },
+        ]);
+        expect(Value.Check(feedItemSchema, { ...item, view: "main" })).toBe(true);
+        // A view a newer daemon adds still reads; clients treat it as main.
+        expect(Value.Check(feedItemSchema, { ...item, view: "later" })).toBe(true);
+        expect(Value.Check(feedReadAllRequestSchema, { view: "team" })).toBe(true);
+        expect(Value.Check(feedReadAllRequestSchema, { view: "later" })).toBe(false);
+        expect(
+            Value.Check(feedUnreadUpdatedPayloadSchema, {
+                unread: 3,
+                unreadByView: { main: 2, team: 1 },
+            }),
+        ).toBe(true);
+        expect(Value.Check(feedUnreadUpdatedPayloadSchema, { unread: 3 })).toBe(true);
+        expect(
+            Value.Check(healthResponseSchema, {
+                healthy: true,
+                ready: true,
+                status: "ready",
+                version: { protocol: 35, daemon: "1.0.0" },
+                capabilities: { feed: true, feedViews: true },
+            }),
+        ).toBe(true);
+    });
+
     it("encodes cluster names as one path segment", async () => {
         const { client, requests } = recordingClient({ cluster: {}, entries: [], clusters: [] });
         await client.listFeedClusters();

@@ -68,7 +68,7 @@ export const FEED_CHANGE_TYPES = [
  */
 export const feedLatestSchema = Type.Object({
     type: feedChangeTypeSchema,
-    /** For `todo.created`: the new todo, in the entry's Surface. */
+    /** For `todo.created`: the new todo, in the entry's todo list. */
     todoId: Type.Optional(cuid2Schema),
     /** For `document.edited`: the document change that began the edit session. */
     seq: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -99,6 +99,24 @@ export const feedEntrySchema = Type.Object({
 });
 export type FeedEntry = Static<typeof feedEntrySchema>;
 
+/**
+ * Which view of the reader's feed an entry belongs to: `team` holds other people's tasks, `main`
+ * everything else. The set may grow; treat an unknown view as `main`.
+ */
+export const feedViewSchema = Type.String({ minLength: 1, maxLength: 64 });
+export type FeedView = Static<typeof feedViewSchema>;
+
+/** The views this client build knows, as `GET /v0/feed` and read-all accept them. */
+export const feedViewFilterSchema = Type.Union([Type.Literal("main"), Type.Literal("team")]);
+export type FeedViewFilter = Static<typeof feedViewFilterSchema>;
+
+/** How many of the reader's entries are open in each view; together they make `unread`. */
+export const feedUnreadByViewSchema = Type.Object({
+    main: Type.Integer({ minimum: 0 }),
+    team: Type.Integer({ minimum: 0 }),
+});
+export type FeedUnreadByView = Static<typeof feedUnreadByViewSchema>;
+
 /** One entry in the caller's feed. */
 export const feedItemSchema = Type.Object({
     /** A UUIDv7 minted when the entry opened; stable as the entry moves up. Key rows by it. */
@@ -108,6 +126,8 @@ export const feedItemSchema = Type.Object({
     ...feedEntrySchema.properties,
     /** When the caller saw it; `null` while open. */
     seenAt: Nullable(timestampSchema),
+    /** The view the entry belongs to; absent on daemons without Feed views. */
+    view: Type.Optional(feedViewSchema),
 });
 export type FeedItem = Static<typeof feedItemSchema>;
 
@@ -153,6 +173,8 @@ export const feedQuerySchema = Type.Object(
          * `capabilities.feedSubjectFilter`.
          */
         subjects: Type.Optional(Type.Array(feedSubjectTypeSchema, { maxItems: 32 })),
+        /** List only entries of this view. Daemons with `capabilities.feedViews`. */
+        view: Type.Optional(feedViewFilterSchema),
     },
     { additionalProperties: false },
 );
@@ -164,7 +186,12 @@ export const feedResponseSchema = Type.Object({
     items: Type.Array(feedItemSchema),
     /** How many of the caller's entries are open. */
     unread: Type.Integer({ minimum: 0 }),
-    /** With `subjects`, how many open entries are about those types; absent without a filter. */
+    /** Open entries per view, whatever the query filters; absent on daemons without views. */
+    unreadByView: Type.Optional(feedUnreadByViewSchema),
+    /**
+     * With `subjects`, how many open entries are about those types, within `view` when one is
+     * given; absent without a filter.
+     */
     filteredUnread: Type.Optional(Type.Integer({ minimum: 0 })),
     /** Whether older entries exist beyond this page. */
     hasMore: Type.Boolean(),
@@ -198,6 +225,7 @@ export type FeedSeenRequest = Static<typeof feedSeenRequestSchema>;
 export const feedSeenResponseSchema = Type.Object({
     items: Type.Array(feedItemSchema),
     unread: Type.Integer({ minimum: 0 }),
+    unreadByView: Type.Optional(feedUnreadByViewSchema),
 });
 export type FeedSeenResponse = Static<typeof feedSeenResponseSchema>;
 
@@ -211,6 +239,8 @@ export const feedReadAllRequestSchema = Type.Object(
          * `capabilities.feedSubjectFilter`.
          */
         subjects: Type.Optional(Type.Array(feedSubjectTypeSchema, { maxItems: 32 })),
+        /** Only entries of this view close. Daemons with `capabilities.feedViews`. */
+        view: Type.Optional(feedViewFilterSchema),
         mutationId: Type.Optional(mutationIdSchema),
     },
     { additionalProperties: false },
@@ -218,7 +248,11 @@ export const feedReadAllRequestSchema = Type.Object(
 export type FeedReadAllRequest = Static<typeof feedReadAllRequestSchema>;
 
 /** `POST /v0/feed/read-all` response, and `feed.unread.updated`. */
-export const feedUnreadSchema = Type.Object({ unread: Type.Integer({ minimum: 0 }) });
+export const feedUnreadSchema = Type.Object({
+    unread: Type.Integer({ minimum: 0 }),
+    /** Open entries per view; absent on daemons without Feed views. */
+    unreadByView: Type.Optional(feedUnreadByViewSchema),
+});
 export type FeedUnread = Static<typeof feedUnreadSchema>;
 
 /** `GET /v0/feed/clusters`: `*`, `team`, then newest `lastAt` first. */

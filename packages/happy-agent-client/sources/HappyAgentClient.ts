@@ -78,6 +78,8 @@ import type {
     ArtifactVersionSelector,
     CreateArtifactRequest,
     DeleteArtifactRequest,
+    RemoveArtifactImageRequest,
+    SetArtifactImageRequest,
     UpdateArtifactRequest,
 } from "./protocol/artifacts.js";
 import type { AgentBootstrapResponse, DesktopBootstrapResponse } from "./protocol/bootstrap.js";
@@ -1570,6 +1572,7 @@ export class HappyAgentClient {
                 before: query.before,
                 limit: query.limit,
                 subjects: query.subjects?.join(","),
+                view: query.view,
             },
             signal: options.signal,
         });
@@ -3517,6 +3520,48 @@ export class HappyAgentClient {
     }
 
     /** `POST /v0/artifacts/:artifactId/delete` — leaves a tombstone; repeating it is harmless. */
+    /** `GET /v0/artifacts/:artifactId/image` — the picture's WebP bytes, or `null` on `304`. */
+    async getArtifactImage(
+        artifactId: Cuid2,
+        options: ConditionalRequestOptions = {},
+    ): Promise<BinaryContent | null> {
+        return await this.#binary({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/image`,
+            ifNoneMatch: options.ifNoneMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Replaces the artifact's picture without making a version. */
+    async setArtifactImage(
+        artifactId: Cuid2,
+        request: SetArtifactImageRequest,
+        options: VersionedRequestOptions,
+    ): Promise<ArtifactResponse> {
+        return await this.#json({
+            method: "PUT",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/image`,
+            json: request,
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Removes the artifact's picture without making a version. */
+    async removeArtifactImage(
+        artifactId: Cuid2,
+        options: VersionedRequestOptions & RemoveArtifactImageRequest,
+    ): Promise<ArtifactResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/image`,
+            json: options.mutationId === undefined ? {} : { mutationId: options.mutationId },
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
     async deleteArtifact(
         artifactId: Cuid2,
         options: VersionedRequestOptions & DeleteArtifactRequest,
@@ -3548,6 +3593,351 @@ export class HappyAgentClient {
             method: "POST",
             path: `v0/artifacts/${encodeURIComponent(artifactId)}/versions/${String(version)}/actions`,
             json: request,
+            signal: options.signal,
+        });
+    }
+
+    // Collaborative artifacts: the content of `todo`, `calendar`, and `rich_document` artifacts.
+    // Each mirrors the Surface method it replaced, addressed by the artifact's ID. Daemons with
+    // `capabilities.collaborativeArtifacts`.
+
+    /** Loads every active todo by default, with a snapshot cursor for following changes. */
+    async listArtifactTodos(
+        artifactId: Cuid2,
+        options: RequestOptions & { readonly scope?: TodoListScope } = {},
+    ): Promise<TodoListResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos`,
+            query: { scope: options.scope },
+            signal: options.signal,
+        });
+    }
+
+    /** Adds at the top; a supplied ID safely resolves an uncertain creation outcome. */
+    async createArtifactTodo(
+        artifactId: Cuid2,
+        request: CreateTodoRequest,
+        options: RequestOptions = {},
+    ): Promise<TodoResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** Deleted tombstones remain readable by ID. */
+    async getArtifactTodo(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        options: RequestOptions = {},
+    ): Promise<TodoResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}`,
+            signal: options.signal,
+        });
+    }
+
+    async updateArtifactTodo(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        request: UpdateTodoRequest,
+        options: VersionedRequestOptions,
+    ): Promise<TodoResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}`,
+            json: request,
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Only active todos can move; completed and deleted targets reject reordering. */
+    async reorderArtifactTodo(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        request: ReorderTodoRequest,
+        options: VersionedRequestOptions,
+    ): Promise<TodoResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}/reorder`,
+            json: request,
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Deletion retains the text and every immutable revision. */
+    async deleteArtifactTodo(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        options: VersionedRequestOptions & TodoMutationRequest,
+    ): Promise<TodoResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}`,
+            json: bodyOf(options),
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Permanent revisions, oldest first; the cursor belongs to this todo's version history. */
+    async listArtifactTodoVersions(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        options: RequestOptions & { readonly afterVersion?: string; readonly limit?: number } = {},
+    ): Promise<TodoVersionListResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}/versions`,
+            query: { afterVersion: options.afterVersion, limit: options.limit },
+            signal: options.signal,
+        });
+    }
+
+    async getArtifactTodoVersion(
+        artifactId: Cuid2,
+        todoId: Cuid2,
+        version: string,
+        options: RequestOptions = {},
+    ): Promise<TodoVersionResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/todos/${encodeURIComponent(todoId)}/versions/${encodeURIComponent(version)}`,
+            signal: options.signal,
+        });
+    }
+
+    /** Occurrences overlapping `[from, to)`, expanded by the daemon in `timeZone`. */
+    async listArtifactCalendarEvents(
+        artifactId: Cuid2,
+        range: { readonly from: number; readonly to: number; readonly timeZone: string },
+        options: RequestOptions = {},
+    ): Promise<CalendarRangeResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar`,
+            query: { from: range.from, to: range.to, timeZone: range.timeZone },
+            signal: options.signal,
+        });
+    }
+
+    /** A supplied ID safely resolves an uncertain creation outcome. */
+    async createArtifactCalendarEvent(
+        artifactId: Cuid2,
+        request: CreateCalendarEventRequest,
+        options: RequestOptions = {},
+    ): Promise<CalendarEventResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** Deleted tombstones remain readable by ID. */
+    async getArtifactCalendarEvent(
+        artifactId: Cuid2,
+        eventId: Cuid2,
+        options: RequestOptions = {},
+    ): Promise<CalendarEventResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar/${encodeURIComponent(eventId)}`,
+            signal: options.signal,
+        });
+    }
+
+    /** Changes the whole series; applying a revision's fields restores that state. */
+    async updateArtifactCalendarEvent(
+        artifactId: Cuid2,
+        eventId: Cuid2,
+        request: UpdateCalendarEventRequest,
+        options: VersionedRequestOptions,
+    ): Promise<CalendarEventResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar/${encodeURIComponent(eventId)}`,
+            json: request,
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Deletion tombstones the whole series and keeps every immutable revision. */
+    async deleteArtifactCalendarEvent(
+        artifactId: Cuid2,
+        eventId: Cuid2,
+        options: VersionedRequestOptions & CalendarEventMutationRequest,
+    ): Promise<CalendarEventResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar/${encodeURIComponent(eventId)}`,
+            json: bodyOf(options),
+            ifMatch: options.ifMatch,
+            signal: options.signal,
+        });
+    }
+
+    /** Permanent revisions, oldest first; the cursor belongs to this event's version history. */
+    async listArtifactCalendarEventVersions(
+        artifactId: Cuid2,
+        eventId: Cuid2,
+        options: RequestOptions & { readonly afterVersion?: string; readonly limit?: number } = {},
+    ): Promise<CalendarEventVersionListResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar/${encodeURIComponent(eventId)}/versions`,
+            query: { afterVersion: options.afterVersion, limit: options.limit },
+            signal: options.signal,
+        });
+    }
+
+    async getArtifactCalendarEventVersion(
+        artifactId: Cuid2,
+        eventId: Cuid2,
+        version: string,
+        options: RequestOptions = {},
+    ): Promise<CalendarEventVersionResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/calendar/${encodeURIComponent(eventId)}/versions/${encodeURIComponent(version)}`,
+            signal: options.signal,
+        });
+    }
+
+    /**
+     * The read-only Markdown projection and the shared cursor captured before it was read;
+     * `seq` reads the document as of that change.
+     */
+    async getArtifactDocument(
+        artifactId: Cuid2,
+        options: RequestOptions & { readonly seq?: number } = {},
+    ): Promise<SurfaceDocumentSnapshotResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document`,
+            query: { seq: options.seq },
+            signal: options.signal,
+        });
+    }
+
+    /**
+     * The collaborative document as one Yjs update: only what `stateVector` lacks, the whole
+     * document, or the whole document as of `seq`.
+     */
+    async getArtifactDocumentState(
+        artifactId: Cuid2,
+        options: RequestOptions & {
+            readonly stateVector?: string;
+            readonly seq?: number;
+        } = {},
+    ): Promise<SurfaceDocumentStateResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/state`,
+            query: { stateVector: options.stateVector, seq: options.seq },
+            signal: options.signal,
+        });
+    }
+
+    /** Stores one change before answering; repeating its mutation ID returns the original seq. */
+    async sendArtifactDocumentUpdate(
+        artifactId: Cuid2,
+        request: SendSurfaceDocumentUpdateRequest,
+        options: RequestOptions = {},
+    ): Promise<SurfaceDocumentSeqResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/updates`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** The permanent change log, oldest first, without change bytes. */
+    async listArtifactDocumentUpdates(
+        artifactId: Cuid2,
+        options: RequestOptions & { readonly afterSeq?: number; readonly limit?: number } = {},
+    ): Promise<SurfaceDocumentChangeListResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/updates`,
+            query: { afterSeq: options.afterSeq, limit: options.limit },
+            signal: options.signal,
+        });
+    }
+
+    /** Sends this document's live frames to the event stream named by its hello `streamId`. */
+    async subscribeArtifactDocument(
+        artifactId: Cuid2,
+        request: SurfaceDocumentSubscriptionRequest,
+        options: RequestOptions = {},
+    ): Promise<SurfaceDocumentSeqResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/subscribe`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** Stops this document's live frames on that stream and ends its presence there. */
+    async unsubscribeArtifactDocument(
+        artifactId: Cuid2,
+        request: SurfaceDocumentSubscriptionRequest,
+        options: RequestOptions = {},
+    ): Promise<Record<string, never>> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/unsubscribe`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** Relays an awareness update to the document's other subscribed streams; never stored. */
+    async sendArtifactDocumentPresence(
+        artifactId: Cuid2,
+        request: SendSurfaceDocumentPresenceRequest,
+        options: RequestOptions = {},
+    ): Promise<Record<string, never>> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/presence`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** Markdown revisions frozen before a document became collaborative, oldest first. */
+    async listArtifactDocumentVersions(
+        artifactId: Cuid2,
+        options: RequestOptions & { readonly afterVersion?: string; readonly limit?: number } = {},
+    ): Promise<SurfaceDocumentVersionListResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/versions`,
+            query: { afterVersion: options.afterVersion, limit: options.limit },
+            signal: options.signal,
+        });
+    }
+
+    async getArtifactDocumentVersion(
+        artifactId: Cuid2,
+        version: string,
+        options: RequestOptions = {},
+    ): Promise<SurfaceDocumentVersionResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/artifacts/${encodeURIComponent(artifactId)}/document/versions/${encodeURIComponent(version)}`,
             signal: options.signal,
         });
     }

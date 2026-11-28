@@ -1,6 +1,8 @@
 /**
  * Artifacts: finished work published to one global catalog, with every version kept. Each version
  * holds files under one URL prefix, or a live URL with an inert HTML entry for older clients.
+ * Collaborative artifacts — todo lists, rich documents, and calendars — keep their content beside
+ * the catalog and hold only an inert HTML entry.
  */
 
 import { type Static, Type } from "@sinclair/typebox";
@@ -17,15 +19,34 @@ import {
 import { userIdSchema } from "./userId.js";
 import { networkIdSchema } from "./workspaces.js";
 
-/** What an artifact is. The set grows; a client offers an unknown type's entry for download. */
-export const artifactTypeSchema = Type.Union([
+/** The types whose versions hold the content's files, or a live URL for `html`. */
+export const fileArtifactTypeSchema = Type.Union([
     Type.Literal("markdown"),
     Type.Literal("html"),
     Type.Literal("image"),
     Type.Literal("image_series"),
     Type.Literal("video"),
+    /** An uploaded file such as a PDF; not the co-edited `rich_document`. */
     Type.Literal("document"),
     Type.Literal("gen_ui"),
+]);
+export type FileArtifactType = Static<typeof fileArtifactTypeSchema>;
+
+/**
+ * The collaborative types, whose content people and agents keep editing through typed routes
+ * under the artifact. Daemons with `capabilities.collaborativeArtifacts`.
+ */
+export const collaborativeArtifactTypeSchema = Type.Union([
+    Type.Literal("todo"),
+    Type.Literal("rich_document"),
+    Type.Literal("calendar"),
+]);
+export type CollaborativeArtifactType = Static<typeof collaborativeArtifactTypeSchema>;
+
+/** What an artifact is. The set grows; a client offers an unknown type's entry for download. */
+export const artifactTypeSchema = Type.Union([
+    ...fileArtifactTypeSchema.anyOf,
+    ...collaborativeArtifactTypeSchema.anyOf,
 ]);
 export type ArtifactType = Static<typeof artifactTypeSchema>;
 
@@ -270,6 +291,30 @@ export const artifactAuthorSchema = Type.Union([
 export type ArtifactAuthor = Static<typeof artifactAuthorSchema>;
 export type ArtifactAuthorKind = ArtifactAuthor["kind"];
 
+/**
+ * A `rich_document` artifact's place among the installation's important documents: the admin's
+ * description, and the display name agents see when the admin gave one.
+ */
+export const artifactPromptDocumentSchema = Type.Object(
+    {
+        description: Type.String({ minLength: 1, maxLength: 1_024, pattern: "\\S" }),
+        name: Type.Optional(artifactTitleSchema),
+    },
+    { additionalProperties: false },
+);
+export type ArtifactPromptDocument = Static<typeof artifactPromptDocumentSchema>;
+
+/** An artifact's picture, shown beside its title: the ThumbHash of the stored WebP. */
+export const artifactImageSchema = Type.Object({ thumbhash: Type.String() });
+export type ArtifactImage = Static<typeof artifactImageSchema>;
+
+/** A PNG, JPEG, or WebP picture as base64, at most 8 MiB decoded; the daemon stores a WebP. */
+export const artifactImageInputSchema = Type.Object(
+    { data: Type.String({ minLength: 1, maxLength: 11_184_812 }) },
+    { additionalProperties: false },
+);
+export type ArtifactImageInput = Static<typeof artifactImageInputSchema>;
+
 /** The artifact as its latest version and lifecycle leave it. */
 export const artifactSchema = Type.Object({
     /** The latest version's background; `null` for a transparent slot, absent on older daemons. */
@@ -288,6 +333,11 @@ export const artifactSchema = Type.Object({
     /** How many files the latest version holds. */
     fileCount: Type.Integer({ minimum: 1 }),
     id: cuid2Schema,
+    /**
+     * The artifact's own picture, not a version's: `null` for none, absent on older daemons.
+     * Its bytes are served by `GET /v0/artifacts/:artifactId/image`.
+     */
+    image: Type.Optional(Nullable(artifactImageSchema)),
     /** The latest version's major label, from 1; absent on older daemons. */
     latestMajor: Type.Optional(Type.Integer({ minimum: 1 })),
     /** The latest version's minor label, from 0; absent on older daemons. */
@@ -296,6 +346,11 @@ export const artifactSchema = Type.Object({
     latestVersion: Type.Integer({ minimum: 1 }),
     /** Live URL content, or `null` for files; absent on older daemons. */
     live: Type.Optional(Nullable(artifactLiveSchema)),
+    /**
+     * `rich_document` only: `null` when not an important document. Resolved on read, so it is
+     * not covered by `version` and events omit it; other types and older daemons omit it.
+     */
+    promptDocument: Type.Optional(Nullable(artifactPromptDocumentSchema)),
     /** The latest version's files' bytes together. */
     size: Type.Integer({ minimum: 1 }),
     /** Where the artifact was created. */
@@ -449,8 +504,8 @@ export const artifactFileInputSchema = Type.Union([
 ]);
 export type ArtifactFileInput = Static<typeof artifactFileInputSchema>;
 
-/** `POST /v0/artifacts` */
-export const createArtifactRequestSchema = Type.Object({
+/** `POST /v0/artifacts` for a type whose first version holds the content's files. */
+export const createFileArtifactRequestSchema = Type.Object({
     /** The first version's background. Leave it out unless the content needs one fixed canvas. */
     background: Type.Optional(artifactBackgroundInputSchema),
     /**
@@ -462,13 +517,47 @@ export const createArtifactRequestSchema = Type.Object({
     files: Type.Array(artifactFileInputSchema, { maxItems: 256, minItems: 1 }),
     /** The retry key: repeating it returns the existing artifact unchanged. */
     id: Type.Optional(cuid2Schema),
+    /** The artifact's picture. Daemons with `capabilities.artifactImages`. */
+    image: Type.Optional(artifactImageInputSchema),
     mutationId: Type.Optional(mutationIdSchema),
     source: Type.Optional(artifactSourceInputSchema),
     /** The first version's summary; absent or `null` for none. */
     summary: Type.Optional(Nullable(artifactSummaryInputSchema)),
     title: artifactTitleSchema,
-    type: artifactTypeSchema,
+    type: fileArtifactTypeSchema,
 });
+export type CreateFileArtifactRequest = Static<typeof createFileArtifactRequestSchema>;
+
+/**
+ * `POST /v0/artifacts` for a todo list, rich document, or calendar: no files, and optional initial
+ * Markdown for a rich document. Daemons with `capabilities.collaborativeArtifacts`.
+ */
+export const createCollaborativeArtifactRequestSchema = Type.Object(
+    {
+        /** The retry key: repeating it returns the existing artifact unchanged. */
+        id: Type.Optional(cuid2Schema),
+        /** The artifact's picture. Daemons with `capabilities.artifactImages`. */
+        image: Type.Optional(artifactImageInputSchema),
+        mutationId: Type.Optional(mutationIdSchema),
+        source: Type.Optional(artifactSourceInputSchema),
+        /** The first version's summary; absent or `null` for none. */
+        summary: Type.Optional(Nullable(artifactSummaryInputSchema)),
+        /** `rich_document` only: initial Markdown, at most 262,144 UTF-16 code units, no NUL. */
+        text: Type.Optional(Type.String({ maxLength: 262_144, pattern: "^[^\\u0000]*$" })),
+        title: artifactTitleSchema,
+        type: collaborativeArtifactTypeSchema,
+    },
+    { additionalProperties: false },
+);
+export type CreateCollaborativeArtifactRequest = Static<
+    typeof createCollaborativeArtifactRequestSchema
+>;
+
+/** `POST /v0/artifacts` */
+export const createArtifactRequestSchema = Type.Union([
+    createFileArtifactRequestSchema,
+    createCollaborativeArtifactRequestSchema,
+]);
 export type CreateArtifactRequest = Static<typeof createArtifactRequestSchema>;
 
 /**
@@ -501,6 +590,20 @@ export const updateArtifactRequestSchema = Type.Object({
     title: Type.Optional(artifactTitleSchema),
 });
 export type UpdateArtifactRequest = Static<typeof updateArtifactRequestSchema>;
+
+/** `PUT /v0/artifacts/:artifactId/image` — requires `If-Match`; makes no version. */
+export const setArtifactImageRequestSchema = Type.Object(
+    { ...artifactImageInputSchema.properties, mutationId: Type.Optional(mutationIdSchema) },
+    { additionalProperties: false },
+);
+export type SetArtifactImageRequest = Static<typeof setArtifactImageRequestSchema>;
+
+/** `DELETE /v0/artifacts/:artifactId/image` — requires `If-Match`; makes no version. */
+export const removeArtifactImageRequestSchema = Type.Object(
+    { mutationId: Type.Optional(mutationIdSchema) },
+    { additionalProperties: false },
+);
+export type RemoveArtifactImageRequest = Static<typeof removeArtifactImageRequestSchema>;
 
 /** `POST /v0/artifacts/:artifactId/delete` — requires `If-Match`. */
 export const deleteArtifactRequestSchema = Type.Object({
