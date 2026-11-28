@@ -1,5 +1,5 @@
 import { agentDatabaseRows, agentDatabaseRun } from "@slopus/happy-agent-base";
-import type { FeedSubject } from "@slopus/happy-agent-client";
+import type { FeedSubject, FeedUnreadByView, FeedViewFilter } from "@slopus/happy-agent-client";
 import { Value } from "@sinclair/typebox/value";
 import type { Context } from "@steve.kite/stdlib";
 import { sql, type SQL } from "drizzle-orm";
@@ -10,13 +10,14 @@ export async function insertFeedItem(ctx: Context, item: FeedItemRecord): Promis
     await agentDatabaseRun(
         ctx.db,
         sql`INSERT INTO happy_agent_feed_items
-            (id, reader, subject_type, subject_id, cursor, last_at, seen_at, record)
+            (id, reader, subject_type, subject_id, cursor, last_at, seen_at, view, record)
             VALUES (${item.id}, ${item.reader}, ${item.subject.type}, ${item.subject.id},
-                ${item.cursor}, ${item.lastAt}, ${item.seenAt}, ${JSON.stringify(item)})`,
+                ${item.cursor}, ${item.lastAt}, ${item.seenAt}, ${item.view ?? null},
+                ${JSON.stringify(item)})`,
     );
 }
 
-/** Replace an entry's state; its identity, reader, and subject never change. */
+/** Replace an entry's state; its identity, reader, subject, and view never change. */
 export async function updateFeedItem(ctx: Context, item: FeedItemRecord): Promise<void> {
     await agentDatabaseRun(
         ctx.db,
@@ -27,7 +28,7 @@ export async function updateFeedItem(ctx: Context, item: FeedItemRecord): Promis
 
 /**
  * A reader's entries with a cursor older than `before`, newest first, at most `limit`, about only
- * the subject types named in `subjects` when it is given.
+ * the subject types named in `subjects` and of only `view` when they are given.
  */
 export async function queryFeedItems(
     ctx: Context,
@@ -35,12 +36,13 @@ export async function queryFeedItems(
     before: string | undefined,
     limit: number,
     subjects?: readonly string[],
+    view?: FeedViewFilter,
 ): Promise<FeedItemRecord[]> {
     const older = before === undefined ? sql`` : sql`AND cursor < ${before}`;
     const rows = await agentDatabaseRows<{ record: string }>(
         ctx.db,
         sql`SELECT record FROM happy_agent_feed_items WHERE reader = ${reader} ${older}
-            ${subjectTypes(subjects)} ORDER BY cursor DESC LIMIT ${limit}`,
+            ${subjectTypes(subjects)} ${ofView(view)} ORDER BY cursor DESC LIMIT ${limit}`,
     );
     return rows.map((row) => parse(row.record));
 }
@@ -77,35 +79,64 @@ export async function queryNewestFeedItem(
 
 /**
  * Every open entry of a reader whose cursor is not newer than `through`, oldest first, about only
- * the subject types named in `subjects` when it is given.
+ * the subject types named in `subjects` and of only `view` when they are given.
  */
 export async function queryOpenFeedItems(
     ctx: Context,
     reader: string,
     through: string | undefined,
     subjects?: readonly string[],
+    view?: FeedViewFilter,
 ): Promise<FeedItemRecord[]> {
     const bound = through === undefined ? sql`` : sql`AND cursor <= ${through}`;
     const rows = await agentDatabaseRows<{ record: string }>(
         ctx.db,
         sql`SELECT record FROM happy_agent_feed_items WHERE reader = ${reader}
-            AND seen_at IS NULL ${bound} ${subjectTypes(subjects)} ORDER BY cursor`,
+            AND seen_at IS NULL ${bound} ${subjectTypes(subjects)} ${ofView(view)}
+            ORDER BY cursor`,
     );
     return rows.map((row) => parse(row.record));
 }
 
-/** How many of a reader's entries are open, of only the subject types in `subjects` if given. */
+/**
+ * How many of a reader's entries are open, of only the subject types in `subjects` and of only
+ * `view` when they are given.
+ */
 export async function queryFeedUnread(
     ctx: Context,
     reader: string,
     subjects?: readonly string[],
+    view?: FeedViewFilter,
 ): Promise<number> {
     const rows = await agentDatabaseRows<{ unread: number }>(
         ctx.db,
         sql`SELECT COUNT(*) AS unread FROM happy_agent_feed_items
-            WHERE reader = ${reader} AND seen_at IS NULL ${subjectTypes(subjects)}`,
+            WHERE reader = ${reader} AND seen_at IS NULL ${subjectTypes(subjects)} ${ofView(view)}`,
     );
     return Number(rows[0]?.unread ?? 0);
+}
+
+/** How many of a reader's entries are open in each view. */
+export async function queryFeedUnreadByView(
+    ctx: Context,
+    reader: string,
+): Promise<FeedUnreadByView> {
+    const rows = await agentDatabaseRows<{ team: number; unread: number }>(
+        ctx.db,
+        sql`SELECT COUNT(*) AS unread, COALESCE(SUM(view = 'team'), 0) AS team
+            FROM happy_agent_feed_items WHERE reader = ${reader} AND seen_at IS NULL`,
+    );
+    const team = Number(rows[0]?.team ?? 0);
+    return { main: Number(rows[0]?.unread ?? 0) - team, team };
+}
+
+/**
+ * A condition keeping only one view's entries. An entry whose view is not decided yet, which
+ * only a task entry from before views can be until the backfill reaches it, counts as main.
+ */
+function ofView(view: FeedViewFilter | undefined): SQL {
+    if (view === undefined) return sql``;
+    return view === "team" ? sql`AND view = 'team'` : sql`AND COALESCE(view, 'main') <> 'team'`;
 }
 
 /** A condition keeping only the named subject types; an empty list keeps none. */

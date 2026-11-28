@@ -342,7 +342,10 @@ describe("the feed", () => {
 
         await bob.subscribeFeedCluster("*");
         expect((await bob.getFeed()).unread).toBeGreaterThan(0);
-        expect(await bob.markFeedReadAll()).toEqual({ unread: 0 });
+        expect(await bob.markFeedReadAll()).toEqual({
+            unread: 0,
+            unreadByView: { main: 0, team: 0 },
+        });
         expect((await bob.getFeed()).items.every((item) => item.seenAt !== null)).toBe(true);
         expect(gym.errors).toEqual([]);
     });

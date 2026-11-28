@@ -145,7 +145,7 @@ describe("collaborative artifacts", () => {
         ).rejects.toThrow(/create_todo/);
     });
 
-    it("moves a Surface into the catalog once, silently, keeping when it was made", async () => {
+    it("moves a Surface into the catalog once, telling only its import, keeping when it was made", async () => {
         const w = await world("collaborative-import");
         const events = w.events.length;
         const id = "s4k8m2q9w1e5r7y3u6i0o2p4";
@@ -167,7 +167,10 @@ describe("collaborative artifacts", () => {
                 author: { kind: "user" },
             }),
         ).toBe(false);
-        expect(w.events.length).toBe(events);
+        // Only the one import is told, for the modules that kept something about the Surface.
+        expect(w.events.slice(events)).toMatchObject([
+            { type: "artifact_imported", artifact: { id, type: "calendar" } },
+        ]);
         const artifact = await w.artifacts.get(w.ctx, id);
         expect(artifact).toMatchObject({
             title: "Team calendar",

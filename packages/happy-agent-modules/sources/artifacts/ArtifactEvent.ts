@@ -49,6 +49,19 @@ export const artifactEventSchema = Type.Union([
         },
         { additionalProperties: false },
     ),
+    /**
+     * A todo list, document, or calendar an earlier daemon kept as a Surface became the artifact
+     * of the same ID. Only modules that kept something about the Surface act on it; it is not
+     * news to anyone, so the API announces nothing.
+     */
+    Type.Object(
+        {
+            ...envelope,
+            type: Type.Literal("artifact_imported"),
+            artifact: artifactRecordSchema,
+        },
+        { additionalProperties: false },
+    ),
     Type.Object(
         {
             ...envelope,

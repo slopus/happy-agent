@@ -2,6 +2,7 @@ import {
     feedActorSchema,
     feedLatestSchema,
     feedSubjectSchema,
+    feedViewSchema,
     type FeedEntry,
     type FeedItem,
 } from "@slopus/happy-agent-client";
@@ -84,6 +85,8 @@ export const feedItemRecordSchema = Type.Object({
     reader: Type.String(),
     version: Type.String(),
     seenAt: Type.Union([Type.Integer(), Type.Null()]),
+    /** The view the entry belongs to, decided when it opened; absent from entries before views. */
+    view: Type.Optional(feedViewSchema),
 });
 export type FeedItemRecord = Static<typeof feedItemRecordSchema>;
 
@@ -124,5 +127,6 @@ export function servedFeedItem(record: FeedItemRecord): FeedItem {
         version: record.version,
         ...servedFeedEntry(record),
         seenAt: record.seenAt,
+        view: record.view ?? "main",
     };
 }

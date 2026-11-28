@@ -291,7 +291,7 @@ describe("artifact covers and the Highlights filter over the API", () => {
 
         expect(
             await gym.http.ok("POST", "/v0/feed/read-all", { subjects: ["artifact", "task"] }),
-        ).toEqual({ unread: 1 });
+        ).toEqual({ unread: 1, unreadByView: { main: 1, team: 0 } });
         const after = await client.getFeed();
         expect(
             after.items.filter((item) => item.seenAt === null).map((item) => item.subject),

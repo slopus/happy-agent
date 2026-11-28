@@ -114,6 +114,8 @@ import {
     feedQuerySchema,
     feedReadAllRequestSchema,
     feedSeenRequestSchema,
+    feedViewFilterSchema,
+    type FeedViewFilter,
     feedSubscriptionRequestSchema,
     reorderBotRequestSchema,
     reorderConnectionRequestSchema,
@@ -3895,6 +3897,8 @@ export class ApiModule implements AgentModule {
      * changed fields, even when a value is the same as before.
      */
     #convertArtifactEvent(event: ArtifactEvent): void {
+        // A Surface that became an artifact was already there; clients read the catalog again.
+        if (event.type === "artifact_imported") return;
         const artifact = artifactResource(event.artifact);
         if (event.type === "artifact_created") {
             this.#journal.append("artifact.created", { artifact }, event.at);
@@ -8291,11 +8295,13 @@ export class ApiModule implements AgentModule {
                     throw invalidRequest("The feed cursor is invalid.");
                 const limit = feedLimit(url);
                 const subjects = feedSubjectTypes(url);
+                const view = feedView(url);
                 const cursor = this.#journal.cursor();
                 const page = await feed.list(ctx, {
                     ...(before === undefined ? {} : { before }),
                     ...(limit === undefined ? {} : { limit }),
                     ...(subjects === undefined ? {} : { subjects }),
+                    ...(view === undefined ? {} : { view }),
                 });
                 sendJson(response, 200, { ...page, cursor });
                 return true;
@@ -8313,7 +8319,7 @@ export class ApiModule implements AgentModule {
                 const body = await bodyAs(request, feedReadAllRequestSchema, "feed read marker");
                 const read = await this.#withMutationId(
                     body.mutationId,
-                    async () => await feed.markAllSeen(ctx, body.through, body.subjects),
+                    async () => await feed.markAllSeen(ctx, body.through, body.subjects, body.view),
                 );
                 sendJson(response, 200, read);
                 return true;
@@ -11333,7 +11339,9 @@ export class ApiModule implements AgentModule {
                     : { providerRoutes: true }),
                 ...(this.#providerClis === undefined ? {} : { providerSignIn: true }),
                 ...(this.#bridges === undefined ? {} : { workspaceBridges: true }),
-                ...(this.#feed === undefined ? {} : { feed: true, feedSubjectFilter: true }),
+                ...(this.#feed === undefined
+                    ? {}
+                    : { feed: true, feedSubjectFilter: true, feedViews: true }),
                 ...(this.#artifacts === undefined
                     ? {}
                     : { artifactCovers: true, artifactImages: true }),
@@ -12010,6 +12018,16 @@ function feedSubjectTypes(url: URL): string[] | undefined {
             "The feed subjects filter is invalid: name at most 32 subject types of 1 to 64 characters each.",
         );
     return types;
+}
+
+/** The one view a Feed page is read from, or undefined for both. */
+function feedView(url: URL): FeedViewFilter | undefined {
+    const values = url.searchParams.getAll("view");
+    if (values.length === 0) return undefined;
+    const [view] = values;
+    if (values.length > 1 || !Value.Check(feedViewFilterSchema, view))
+        throw invalidRequest("The feed view is invalid: use main or team.");
+    return view;
 }
 
 function documentQuery<const Key extends "seq" | "afterSeq" | "limit" | "stateVector">(

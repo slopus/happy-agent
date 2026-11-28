@@ -56,3 +56,23 @@ gaps and needs extra pages to fill a screen, so `GET /v0/feed` takes `subjects` 
 the filtered list, with `filteredUnread` beside the reader's whole `unread`, and read-all takes the
 same list so "Mark all read" in Highlights closes only what it shows. Live events stay unfiltered;
 clients drop what their view leaves out.
+
+## Other people's tasks have a view of their own
+
+Steve asked that the Feed stop filling with other people's tasks without losing them. Each entry
+now belongs to a view, decided when it opens and stored on it: an entry about a task whose owner
+is not the reader, or that has no owner, is Team; everything else, and everything standalone, is
+Main. A task's owner never changes, so neither does the view. `GET /v0/feed` and read-all take
+`view`; every count answers `unreadByView` beside `unread`, whatever the query filters, so both
+tabs show their badge from one read. Entries from before views were Main, apart from team
+readers' task entries, which a durable backfill decides by asking each task for its owner; until
+it reaches one, that entry counts as Main.
+
+## A Surface's history moves with it into the catalog
+
+When a todo, document, or calendar Surface becomes the artifact of the same ID, its Feed history
+would otherwise point at a Surface nobody can open. The import tells transactional listeners
+with `artifact_imported`, and the Feed rewrites that subject's changes and entries in the same
+transaction: the subject becomes the artifact, `surface.created` becomes the artifact's first
+version, and the Surface's own cluster becomes `team`. Entries keep their identity, cursor,
+counts, and seen state, and nothing is announced, because nothing new happened.

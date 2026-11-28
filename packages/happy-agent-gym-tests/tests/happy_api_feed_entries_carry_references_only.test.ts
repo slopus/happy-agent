@@ -53,6 +53,11 @@ const REFERENCE_KEYS = new Set([
     "seenAt",
     "kind",
     "state",
+    // Which view an entry belongs to, and the open count of each, are references too.
+    "view",
+    "unreadByView",
+    "main",
+    "team",
 ]);
 
 function keysOf(value: unknown, into = new Set<string>()): Set<string> {

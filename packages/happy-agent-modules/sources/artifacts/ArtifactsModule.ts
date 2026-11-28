@@ -804,9 +804,10 @@ export class ArtifactsModule implements AgentModule {
 
     /**
      * Make a todo list, document, or calendar an earlier daemon kept as a Surface an artifact
-     * with the same ID, inside the caller's transaction. Its content stays where it is. Nothing is
-     * announced, and an ID that already names an artifact is left alone, so a move that stopped
-     * halfway finishes when it runs again. Returns whether it made the artifact.
+     * with the same ID, inside the caller's transaction. Its content stays where it is. Only
+     * `artifact_imported` reaches listeners, which the API never announces, and an ID that
+     * already names an artifact is left alone, so a move that stopped halfway finishes when it
+     * runs again. Returns whether it made the artifact.
      */
     async importCollaborative(
         ctx: Context,
@@ -830,7 +831,12 @@ export class ArtifactsModule implements AgentModule {
             await insertArtifact(txCtx, artifact, version);
             if (input.image !== undefined)
                 await insertArtifactImage(txCtx, artifact.id, input.image);
-            await this.#indexSearch(txCtx, artifact);
+            await this.#publish(txCtx, {
+                eventId: globalThis.crypto.randomUUID(),
+                at: Date.now(),
+                type: "artifact_imported",
+                artifact,
+            });
             return true;
         });
     }

@@ -118,4 +118,27 @@ export const feedMigrations: readonly AgentModuleMigration[] = [
             );
         },
     ],
+    [
+        "003-feed-views",
+        async (_ctx, db) => {
+            await agentDatabaseRun(
+                db,
+                sql`ALTER TABLE happy_agent_feed_items ADD COLUMN view TEXT`,
+            );
+            // Only another person's task belongs to the Team view, and the standalone person has
+            // no one else. Task entries a team reader holds wait for the backfill, which asks
+            // the task for its owner.
+            await agentDatabaseRun(
+                db,
+                sql`UPDATE happy_agent_feed_items SET view = 'main',
+                    record = json_set(record, '$.view', 'main')
+                    WHERE subject_type <> 'task' OR reader = 'standalone'`,
+            );
+            await agentDatabaseRun(
+                db,
+                sql`CREATE INDEX happy_agent_feed_items_view
+                    ON happy_agent_feed_items(reader, view, cursor)`,
+            );
+        },
+    ],
 ];

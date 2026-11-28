@@ -5,6 +5,9 @@ import type {
     FeedItem,
     FeedSeenSubject,
     FeedSubject,
+    FeedUnreadByView,
+    FeedView,
+    FeedViewFilter,
 } from "@slopus/happy-agent-client";
 import { Type } from "@sinclair/typebox";
 import { afterCommit, type Context } from "@steve.kite/stdlib";
@@ -53,6 +56,7 @@ import {
     pruneFeedItems,
     queryFeedItems,
     queryFeedUnread,
+    queryFeedUnreadByView,
     queryHasFeedItem,
     queryNewestFeedItem,
     queryOpenFeedItem,
@@ -60,6 +64,8 @@ import {
     updateFeedItem,
 } from "./persistence/feedItems.js";
 import { feedMigrations } from "./persistence/feedMigrations.js";
+import { decideFeedTaskViews, queryFeedTasksWithoutView } from "./persistence/feedTaskViews.js";
+import { moveFeedSurfaceToArtifact } from "./persistence/moveFeedSurfaceToArtifact.js";
 import { insertFeedReader, queryFeedReaders } from "./persistence/feedReaders.js";
 import { queryFeedSubscriptions, saveFeedSubscription } from "./persistence/feedSubscriptions.js";
 
@@ -81,7 +87,11 @@ const EDIT_SESSION_IDLE = 10 * 60 * 1000;
 /** The standalone installation's one person. */
 const STANDALONE_READER = "standalone";
 const FANOUT = "feed.fanout";
+const NO_UNREAD: FeedUnreadByView = { main: 0, team: 0 };
 const ENROLL = "feed.enroll";
+const TASK_VIEWS = "feed.views.tasks";
+/** How many tasks one view backfill transaction decides. */
+const TASK_VIEWS_BATCH = 100;
 
 /** One reader's private Feed event; `readerId` is `undefined` standalone. */
 export type FeedEvent = {
@@ -172,6 +182,17 @@ export class FeedModule implements AgentModule {
             },
         });
 
+        // Task entries from before views learn their view from the task's owner, once.
+        durableFunctions.register({
+            name: TASK_VIEWS,
+            argumentsSchema: Type.Null(),
+            resultSchema: Type.Null(),
+            executor: async (ctx) => {
+                await this.#decideTaskViews(ctx);
+                return null;
+            },
+        });
+
         team.onProfileUpdatedTransactional(async (ctx, event) => {
             if (!team.enabled || event.previousVersion !== null) return;
             if (event.user.authentication === "guest") return;
@@ -253,6 +274,11 @@ export class FeedModule implements AgentModule {
             });
         });
         artifacts.onEventTransactional(async (ctx, event) => {
+            // A Surface that became an artifact takes its Feed history with it.
+            if (event.type === "artifact_imported") {
+                await moveFeedSurfaceToArtifact(ctx, event.artifact.id);
+                return;
+            }
             if (event.type === "artifact_deleted" || event.type === "artifact_image_updated")
                 return;
             // Renaming a todo list, document, or calendar is not news; its content is.
@@ -285,6 +311,15 @@ export class FeedModule implements AgentModule {
                 operationId: ENROLL,
                 lockKeys: [FANOUT],
             });
+            await ctx.inTx(async (tx) => {
+                if ((await queryFeedTasksWithoutView(tx, 1)).length === 0) return;
+                await this.#durableFunctions.invoke(tx, {
+                    function: TASK_VIEWS,
+                    arguments: null,
+                    operationId: TASK_VIEWS,
+                    lockKeys: [TASK_VIEWS],
+                });
+            });
         },
     });
 
@@ -295,9 +330,10 @@ export class FeedModule implements AgentModule {
     }
 
     /**
-     * The caller's entries, newest cursor first, with their open count. Given `subjects`, only
+     * The caller's entries, newest cursor first, with their open counts. Given `subjects`, only
      * entries about those subject types are listed, and `filteredUnread` counts their open ones;
-     * an unknown type matches nothing.
+     * an unknown type matches nothing. Given `view`, only that view's entries are listed and
+     * counted in `filteredUnread`.
      */
     async list(
         ctx: Context,
@@ -305,11 +341,25 @@ export class FeedModule implements AgentModule {
             readonly before?: string;
             readonly limit?: number;
             readonly subjects?: readonly string[];
+            readonly view?: FeedViewFilter;
         },
-    ): Promise<{ items: FeedItem[]; unread: number; filteredUnread?: number; hasMore: boolean }> {
+    ): Promise<{
+        items: FeedItem[];
+        unread: number;
+        unreadByView: FeedUnreadByView;
+        filteredUnread?: number;
+        hasMore: boolean;
+    }> {
         const reader = await this.#reader(ctx);
         const filtered = query.subjects === undefined ? {} : { filteredUnread: 0 };
-        if (reader === undefined) return { items: [], unread: 0, ...filtered, hasMore: false };
+        if (reader === undefined)
+            return {
+                items: [],
+                unread: 0,
+                unreadByView: NO_UNREAD,
+                ...filtered,
+                hasMore: false,
+            };
         const limit = query.limit ?? 50;
         return await ctx.inTx(async (tx) => {
             const records = await queryFeedItems(
@@ -318,13 +368,21 @@ export class FeedModule implements AgentModule {
                 query.before,
                 limit + 1,
                 query.subjects,
+                query.view,
             );
             return {
                 items: records.slice(0, limit).map(servedFeedItem),
-                unread: await queryFeedUnread(tx, reader),
+                ...(await this.#counts(tx, reader)),
                 ...(query.subjects === undefined
                     ? {}
-                    : { filteredUnread: await queryFeedUnread(tx, reader, query.subjects) }),
+                    : {
+                          filteredUnread: await queryFeedUnread(
+                              tx,
+                              reader,
+                              query.subjects,
+                              query.view,
+                          ),
+                      }),
                 hasMore: records.length > limit,
             };
         });
@@ -344,9 +402,9 @@ export class FeedModule implements AgentModule {
         ctx: Context,
         subjects: readonly FeedSeenSubject[],
         options: { readonly background?: boolean } = {},
-    ): Promise<{ items: FeedItem[]; unread: number }> {
+    ): Promise<{ items: FeedItem[]; unread: number; unreadByView: FeedUnreadByView }> {
         const reader = await this.#reader(ctx);
-        if (reader === undefined) return { items: [], unread: 0 };
+        if (reader === undefined) return { items: [], unread: 0, unreadByView: NO_UNREAD };
         return await ctx.inTx(async (tx) => {
             const open: FeedItemRecord[] = [];
             for (const { through, ...subject } of subjects) {
@@ -361,18 +419,21 @@ export class FeedModule implements AgentModule {
 
     /**
      * Close every open entry of the caller not newer than `through`, about only the subject types
-     * in `subjects` when it is given. The count returned is every type's.
+     * in `subjects` and of only `view` when they are given. The counts returned are every type's
+     * and view's.
      */
     async markAllSeen(
         ctx: Context,
         through?: string,
         subjects?: readonly string[],
-    ): Promise<{ unread: number }> {
+        view?: FeedViewFilter,
+    ): Promise<{ unread: number; unreadByView: FeedUnreadByView }> {
         const reader = await this.#reader(ctx);
-        if (reader === undefined) return { unread: 0 };
+        if (reader === undefined) return { unread: 0, unreadByView: NO_UNREAD };
         return await ctx.inTx(async (tx) => {
-            const open = await queryOpenFeedItems(tx, reader, through, subjects);
-            return { unread: (await this.#close(tx, reader, open, false)).unread };
+            const open = await queryOpenFeedItems(tx, reader, through, subjects, view);
+            const { unread, unreadByView } = await this.#close(tx, reader, open, false);
+            return { unread, unreadByView };
         });
     }
 
@@ -499,7 +560,12 @@ export class FeedModule implements AgentModule {
             : await queryOpenFeedItem(ctx, reader, change.subject);
         let unreadChanged: boolean;
         if (target === undefined) {
-            const item = this.#newItem(reader, foldFeedChange(undefined, change), own ? now : null);
+            const item = this.#newItem(
+                reader,
+                foldFeedChange(undefined, change),
+                own ? now : null,
+                await this.#viewOf(ctx, reader, change.subject),
+            );
             await insertFeedItem(ctx, item);
             events.push(this.#itemEvent(readerId, "feed.item.created", item, true));
             unreadChanged = !own;
@@ -552,7 +618,12 @@ export class FeedModule implements AgentModule {
         // Oldest first, so the events arrive in the order the subjects changed.
         for (const fold of foldFeedHistory(reaching, SEED_SUBJECTS).reverse()) {
             if (await queryHasFeedItem(ctx, reader, fold.subject)) continue;
-            const item = this.#newItem(reader, fold, now);
+            const item = this.#newItem(
+                reader,
+                fold,
+                now,
+                await this.#viewOf(ctx, reader, fold.subject),
+            );
             await insertFeedItem(ctx, item);
             events.push(
                 this.#itemEvent(this.#readerId(reader), "feed.item.created", item, background),
@@ -566,7 +637,7 @@ export class FeedModule implements AgentModule {
         reader: string,
         open: readonly FeedItemRecord[],
         background: boolean,
-    ): Promise<{ items: FeedItem[]; unread: number }> {
+    ): Promise<{ items: FeedItem[]; unread: number; unreadByView: FeedUnreadByView }> {
         const now = Date.now();
         const events: FeedEvent[] = [];
         const items: FeedItem[] = [];
@@ -578,17 +649,17 @@ export class FeedModule implements AgentModule {
                 this.#itemEvent(this.#readerId(reader), "feed.item.updated", closed, background),
             );
         }
-        const unread = await queryFeedUnread(ctx, reader);
+        const counts = await this.#counts(ctx, reader);
         if (open.length > 0) {
             events.push({
                 readerId: this.#readerId(reader),
                 type: "feed.unread.updated",
-                payload: { unread },
+                payload: counts,
                 background,
             });
         }
         this.#emitAfter(ctx, events);
-        return { items, unread };
+        return { items, ...counts };
     }
 
     /** A permanently deleted subject leaves the log and every feed. */
@@ -606,9 +677,49 @@ export class FeedModule implements AgentModule {
         this.#emitAfter(ctx, events);
     }
 
-    #newItem(reader: string, fold: FeedFold, seenAt: number | null): FeedItemRecord {
+    #newItem(
+        reader: string,
+        fold: FeedFold,
+        seenAt: number | null,
+        view: FeedView,
+    ): FeedItemRecord {
         const id = this.#uuid();
-        return { ...fold, id, reader, version: id, seenAt };
+        return { ...fold, id, reader, version: id, seenAt, view };
+    }
+
+    /**
+     * The view a reader's new entry belongs to: another person's task, or one with no owner, is
+     * Team; everything else is Main, and the standalone person has only Main.
+     */
+    async #viewOf(ctx: Context, reader: string, subject: FeedSubject): Promise<FeedView> {
+        if (subject.type !== "task" || reader === STANDALONE_READER) return "main";
+        const task = await this.#tasks.get(ctx, subject.id);
+        return task?.ownerUserId === reader ? "main" : "team";
+    }
+
+    /** Decide the view of every task entry from before views, a bounded batch per transaction. */
+    async #decideTaskViews(ctx: Context): Promise<void> {
+        for (;;) {
+            ctx.lifetime?.throwIfAborted();
+            const more = await ctx.inTx(async (tx) => {
+                const taskIds = await queryFeedTasksWithoutView(tx, TASK_VIEWS_BATCH);
+                for (const taskId of taskIds) {
+                    const task = await this.#tasks.get(tx, taskId);
+                    await decideFeedTaskViews(tx, taskId, task?.ownerUserId ?? null);
+                }
+                return taskIds.length === TASK_VIEWS_BATCH;
+            });
+            if (!more) return;
+        }
+    }
+
+    /** The reader's open entries, in all and per view. */
+    async #counts(
+        ctx: Context,
+        reader: string,
+    ): Promise<{ unread: number; unreadByView: FeedUnreadByView }> {
+        const unreadByView = await queryFeedUnreadByView(ctx, reader);
+        return { unread: unreadByView.main + unreadByView.team, unreadByView };
     }
 
     #itemEvent(
@@ -621,11 +732,10 @@ export class FeedModule implements AgentModule {
     }
 
     async #unreadEvent(ctx: Context, reader: string, background: boolean): Promise<FeedEvent> {
-        const unread = await queryFeedUnread(ctx, reader);
         return {
             readerId: this.#readerId(reader),
             type: "feed.unread.updated",
-            payload: { unread },
+            payload: await this.#counts(ctx, reader),
             background,
         };
     }
