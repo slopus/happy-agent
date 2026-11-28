@@ -124,8 +124,9 @@ async function team() {
 describe("viewers show who is here to other people", () => {
     it("announces arrivals and departures to others only, once per person, and remembers them", async () => {
         const { gym, alice, bob, aliceId, bobId, agent } = await team();
-        const { surface } = await alice.createSurface({ type: "todo", name: "Shopping" });
-        const list: ViewerTarget = { type: "surface", id: surface.id };
+        // A todo list is an artifact, viewed through its artifact target.
+        const { artifact } = await alice.createArtifact({ type: "todo", title: "Shopping" });
+        const list: ViewerTarget = { type: "artifact", id: artifact.id };
         const aliceWindow = await openStream(alice);
         const bobPhone = await openStream(bob);
         const bobLaptop = await openStream(bob);
@@ -206,7 +207,7 @@ describe("viewers show who is here to other people", () => {
             await team();
         const dave = clientFor("dave");
         const daveId = await onboard(dave, "Dave");
-        const { surface } = await alice.createSurface({ type: "document", name: "Notes" });
+        const { surface } = await alice.createSurface({ type: "system_monitor", name: "Notes" });
         const notes: ViewerTarget = { type: "surface", id: surface.id };
         const missing: ViewerTarget = { type: "agent", id: "zzzzzzzzzzzzzzzzzzzzzzzz" };
         const aliceWindow = await openStream(alice);
@@ -417,7 +418,7 @@ describe("viewers show who is here to other people", () => {
         });
 
         // A later journal event marks where replay ends.
-        const { surface } = await alice.createSurface({ type: "todo", name: "After" });
+        const { surface } = await alice.createSurface({ type: "system_monitor", name: "After" });
         const pulled = (await alice.getEvents({ after: before, limit: 1000 })).events;
         expect(pulled.some((event) => (event.type as string) === "viewers.updated")).toBe(false);
         const replay = new HappyAgentEventStream(alice, { after: before });

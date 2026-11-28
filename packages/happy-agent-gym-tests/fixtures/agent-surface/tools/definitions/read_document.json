@@ -1,28 +1,28 @@
 {
   "autoReview": "never",
   "capabilities": [
-    "Read a shared document Surface as Markdown, now or at an earlier version."
+    "Read a shared rich document as Markdown, now or at an earlier version."
   ],
   "defer": true,
-  "description": "Read a document Surface as Markdown with the seq it was read at, or as of an optional earlier seq. People may be editing it at the same time. Keep the seq: update_document needs the seq your edit is based on. The result says when the document holds content Markdown cannot show, such as comments or colors. When admins marked it as one of the installation's important documents, the result includes promptDocument with their description.",
+  "description": "Read a rich document, by its artifact ID, as Markdown with the seq it was read at, or as of an optional earlier seq. People may be editing it at the same time. Keep the seq: update_document needs the seq your edit is based on. The result says when the document holds content Markdown cannot show, such as comments or colors. When admins marked it as one of the installation's important documents, the result includes promptDocument with their description.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "seq": {
-        "maximum": 9007199254740991,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
         "type": "string"
+      },
+      "seq": {
+        "maximum": 9007199254740991,
+        "minimum": 1,
+        "type": "integer"
       }
     },
     "required": [
-      "surfaceId"
+      "artifactId"
     ],
     "type": "object"
   },
@@ -31,6 +31,9 @@
     "properties": {
       "document": {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {
@@ -127,7 +130,7 @@
   },
   "searchKeywords": [
     "read document",
-    "surface markdown",
+    "document markdown",
     "previous document text"
   ]
 }

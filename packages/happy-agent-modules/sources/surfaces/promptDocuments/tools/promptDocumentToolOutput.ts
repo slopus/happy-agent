@@ -7,14 +7,14 @@ export function formatPromptDocuments(documents: readonly PromptDocument[]): str
         "Important documents, in the order every agent sees them:",
         ...documents.map((document) =>
             [
-                `- ${JSON.stringify(document.displayName)} (surfaceId ${document.surfaceId}, ${document.link})`,
+                `- ${JSON.stringify(document.displayName)} (artifactId ${document.artifactId}, ${document.link})`,
                 `  Description: ${document.description}`,
-                `  Name: ${document.name === null ? "the Surface's own" : "given when marked"}`,
+                `  Name: ${document.name === null ? "the document's own title" : "given when marked"}`,
                 `  Marked ${new Date(document.markedAt).toISOString()} by agent ${document.markedByAgentId}`,
                 ...(document.readable
                     ? []
                     : [
-                          "  Unavailable: the Surface is missing or no longer a document, so agents do not see it. Unmark it.",
+                          "  Unavailable: the rich document is missing or deleted, so agents do not see it. Unmark it.",
                       ]),
             ].join("\n"),
         ),

@@ -63,13 +63,17 @@ describe("default Surface participation", () => {
         expect((await bob.getUserSetting("surfaces.autoJoin")).setting.value).toBeNull();
         const before = (await alice.getEvents()).latestCursor;
         const first = (
-            await alice.createSurface({ type: "todo", name: "Shared work", mutationId: "create" })
+            await alice.createSurface({
+                type: "system_monitor",
+                name: "Shared work",
+                mutationId: "create",
+            })
         ).surface;
         expect(first.members.map((member) => member.userId).sort()).toEqual(
             [aliceId, bobId].sort(),
         );
         expect((await bob.listSurfaces()).surfaces).toEqual([first]);
-        const second = (await bob.createSurface({ type: "calendar", name: "Team calendar" }))
+        const second = (await bob.createSurface({ type: "system_monitor", name: "Team calendar" }))
             .surface;
         expect(await joined(alice, aliceId)).toEqual([first.id, second.id]);
         expect(await joined(bob, bobId)).toEqual([first.id, second.id]);
@@ -116,11 +120,13 @@ describe("default Surface participation", () => {
     it("keeps opt-out separate from tasks, ignores stale writes, and catches up without moving existing memberships", async () => {
         const { gym, alice, bob, bobId } = await surfaceTeamClients();
         running.add(gym);
-        const first = (await alice.createSurface({ type: "todo", name: "Joined" })).surface;
+        const first = (await alice.createSurface({ type: "system_monitor", name: "Joined" }))
+            .surface;
         const original = first.members.find((member) => member.userId === bobId);
         const disabled = (await bob.saveUserSetting("surfaces.autoJoin", { value: false })).setting;
-        const second = (await alice.createSurface({ type: "document", name: "While disabled" }))
-            .surface;
+        const second = (
+            await alice.createSurface({ type: "system_monitor", name: "While disabled" })
+        ).surface;
         expect(await joined(bob, bobId)).toEqual([first.id]);
         expect(
             (
@@ -164,7 +170,8 @@ describe("default Surface participation", () => {
             ),
         ).toBe(false);
         await bob.saveUserSetting("surfaces.autoJoin", { value: false });
-        const own = (await bob.createSurface({ type: "todo", name: "Own creation" })).surface;
+        const own = (await bob.createSurface({ type: "system_monitor", name: "Own creation" }))
+            .surface;
         expect(await joined(bob, bobId)).toContain(own.id);
         expect(gym.errors).toEqual([]);
     });
@@ -172,10 +179,12 @@ describe("default Surface participation", () => {
     it("remembers absent and joined leaves through toggles and restart until explicit rejoin", async () => {
         const { gym, alice, bob, bobId } = await surfaceTeamClients();
         running.add(gym);
-        const first = (await alice.createSurface({ type: "todo", name: "Leave" })).surface;
+        const first = (await alice.createSurface({ type: "system_monitor", name: "Leave" }))
+            .surface;
         await bob.leaveSurface(first.id);
         await bob.saveUserSetting("surfaces.autoJoin", { value: false });
-        const second = (await alice.createSurface({ type: "todo", name: "Never joined" })).surface;
+        const second = (await alice.createSurface({ type: "system_monitor", name: "Never joined" }))
+            .surface;
         expect((await bob.leaveSurface(second.id)).surface).toEqual(second);
         await bob.saveUserSetting("surfaces.autoJoin", { value: true });
         expect(await joined(bob, bobId)).toEqual([]);
@@ -192,7 +201,8 @@ describe("default Surface participation", () => {
             (await bob.listSurfaces()).surfaces.find((surface) => surface.id === first.id),
         ).toEqual(rejoined);
         expect(
-            (await bob.createSurface({ id: second.id, type: "todo", name: "Retry" })).surface,
+            (await bob.createSurface({ id: second.id, type: "system_monitor", name: "Retry" }))
+                .surface,
         ).toEqual(second);
         expect(gym.errors).toEqual([]);
     });
@@ -202,12 +212,13 @@ describe("default Surface participation", () => {
         running.add(gym);
         const [, created] = await Promise.all([
             bob.saveUserSetting("surfaces.autoJoin", { value: false }),
-            alice.createSurface({ type: "todo", name: "Concurrent" }),
+            alice.createSurface({ type: "system_monitor", name: "Concurrent" }),
         ]);
         const ids = await joined(bob, bobId);
         expect(ids.length).toBeLessThanOrEqual(1);
         expect(ids.every((id) => id === created.surface.id)).toBe(true);
-        const later = (await alice.createSurface({ type: "todo", name: "After opt-out" })).surface;
+        const later = (await alice.createSurface({ type: "system_monitor", name: "After opt-out" }))
+            .surface;
         expect(await joined(bob, bobId)).not.toContain(later.id);
         await Promise.all([
             bob.saveUserSetting("surfaces.autoJoin", { value: true }),

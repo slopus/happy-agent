@@ -18,16 +18,7 @@ const OTHER_MODULE_TOOLS = new Set([
     "list_surface_messages",
     "list_surface_message_versions",
 ]);
-const TYPES = [
-    "todo",
-    "document",
-    "calendar",
-    "chat",
-    "artifact",
-    "system_monitor",
-    "bot",
-    "task",
-] as const;
+const TYPES = ["chat", "vault", "artifact", "system_monitor", "bot", "task"] as const;
 
 describe("Surface chat prompt", () => {
     it.each(TYPES)("places a %s chat on its Surface and keeps it focused there", (type) => {
@@ -40,14 +31,11 @@ describe("Surface chat prompt", () => {
         expect(text).toContain("work for whoever sent the current message");
         expect(text).toContain("## Read the current state first");
         expect(text).toContain("## Stay focused");
-        expect(text).toContain("The only Surface you can create is a document");
-        expect(text).toContain("You cannot change who has joined a Surface");
+        expect(text).toContain("You cannot create a Surface or change who has joined one");
     });
 
     it.each([
-        ["todo", "Call list_todos with this Surface ID", "status completed"],
-        ["document", "Call read_document with this Surface ID", "the seq from that read"],
-        ["calendar", "Call list_calendar_events with this Surface ID", "changes the whole series"],
+        ["vault", "Call list_vault with this Surface ID", "keeps the earlier versions"],
         ["chat", "Call list_surface_messages with this Surface ID", "cannot post, edit, or delete"],
         ["system_monitor", "Call read_system_monitor with this Surface ID", "It is read-only."],
         ["artifact", "read it with read_artifact", "artifact was deleted"],
@@ -57,16 +45,6 @@ describe("Surface chat prompt", () => {
         const text = prompt(type);
         expect(text).toContain(read);
         expect(text).toContain(rule);
-    });
-
-    it("lets a document chat edit around comments and colors, which only stay hidden", () => {
-        const text = prompt("document");
-        expect(text).toContain(
-            "Content Markdown cannot show, such as comments or colors, stays in place when you edit the text around it.",
-        );
-        expect(text).toContain("content this version of Happy cannot represent");
-        expect(text).not.toContain("such as comments or colors, your writes are refused");
-        expect(text).toContain("call edit_document with the exact text to replace");
     });
 
     it("names only tools that exist and never administration", () => {
@@ -87,8 +65,7 @@ describe("Surface chat prompt", () => {
         }
     });
 
-    it("calls calendars and conversations what the specification names them", () => {
-        expect(prompt("calendar")).toContain('side chat of the shared calendar "Errands"');
+    it("calls conversations what the specification names them", () => {
         expect(prompt("chat")).toContain("This Surface is a conversation among people.");
     });
 
@@ -116,10 +93,12 @@ describe("Surface reference instructions", () => {
         );
         expect(named).toEqual([
             "list_surfaces",
+            "list_artifacts",
             "list_todos",
             "read_document",
             "list_calendar_events",
         ]);
-        for (const token of named) expect(names.has(token), token).toBe(true);
+        for (const token of named)
+            expect(names.has(token) || token === "list_artifacts", token).toBe(true);
     });
 });

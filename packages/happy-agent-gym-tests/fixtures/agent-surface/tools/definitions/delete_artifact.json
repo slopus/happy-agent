@@ -1,6 +1,6 @@
 {
   "capabilities": [
-    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, and list, read, update, and delete them."
+    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, make shared todo lists, editable documents, and calendars, and list, read, update, and delete them."
   ],
   "defer": true,
   "description": "Delete an artifact for everyone using this installation. Its title and history of who made and changed it stay listed as deleted, but none of its versions or files can be opened again, and it cannot be restored. Deleting an artifact that is already deleted changes nothing.",
@@ -451,6 +451,20 @@
         "pattern": "^[a-z][a-z0-9]*$",
         "type": "string"
       },
+      "image": {
+        "additionalProperties": false,
+        "properties": {
+          "thumbhash": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "thumbhash"
+        ],
+        "type": "object"
+      },
       "latestMajor": {
         "maximum": 9007199254740991,
         "minimum": 1,
@@ -682,6 +696,18 @@
           },
           {
             "const": "gen_ui",
+            "type": "string"
+          },
+          {
+            "const": "todo",
+            "type": "string"
+          },
+          {
+            "const": "rich_document",
+            "type": "string"
+          },
+          {
+            "const": "calendar",
             "type": "string"
           }
         ]

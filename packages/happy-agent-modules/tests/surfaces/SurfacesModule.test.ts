@@ -8,7 +8,6 @@ import { Value } from "@sinclair/typebox/value";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -20,6 +19,7 @@ import { SurfacesModule, type SurfaceEvent } from "../../sources/surfaces/index.
 import { SurfacesPersistence } from "../../sources/surfaces/persistence/SurfacesPersistence.js";
 import { SURFACE_REFERENCE_INSTRUCTIONS } from "../../sources/surfaces/impl/surfaceReferenceInstructions.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "./support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -58,12 +58,13 @@ async function fixture(teamEnabled = true) {
         shouldReviewPath: vi.fn(async () => false),
         permissionsForContext: vi.fn(() => ({})),
     };
+    const artifacts = new FakeArtifacts();
     const surfaces = new SurfacesModule(
         durable,
         team,
         bots,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined } as unknown as ArtifactsModule,
+        artifacts.asModule(),
         compute as unknown as ComputeModule,
         {} as ConfigModule,
         { localExecution: true } as RunnersModule,
@@ -78,8 +79,12 @@ async function fixture(teamEnabled = true) {
     const hooks = surfaces.beforeStart(db.context, {} as AgentSystemRef);
     return {
         surfaces,
+        artifacts,
         db,
         hooks,
+        /** A todo list artifact, whose todos this module keeps under its ID. */
+        todoList: (name: string, userId: string | null = "alice") =>
+            artifacts.create(db.context, "todo", name, { userId }),
         compute,
         fs,
         kv: new SurfacesPersistence(db.database).kv(),
@@ -93,7 +98,11 @@ describe("installation-owned Surface state", () => {
     it("withdraws separators an earlier daemon stored without rewriting them", async () => {
         const f = await fixture();
         const ctx = f.db.context;
-        const list = await f.surfaces.create(ctx, { type: "todo", name: "Inbox" }, "alice");
+        const list = await f.surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Host" },
+            "alice",
+        );
         const separatorId = "separatorsurface00000001";
         const separator = {
             id: separatorId,
@@ -118,7 +127,11 @@ describe("installation-owned Surface state", () => {
             f.surfaces.create(ctx, { type: "separator", name: "Again" } as never, "alice"),
         ).rejects.toMatchObject({ code: "invalid_request" });
         await expect(
-            f.surfaces.create(ctx, { type: "todo", id: separatorId, name: "Taken" }, "alice"),
+            f.surfaces.create(
+                ctx,
+                { type: "system_monitor", id: separatorId, name: "Taken" },
+                "alice",
+            ),
         ).rejects.toMatchObject({ code: "not_found" });
         for (const action of ["join", "leave", "reorder"] as const)
             await expect(
@@ -137,17 +150,115 @@ describe("installation-owned Surface state", () => {
             code: "not_found",
         });
         expect(await f.surfaces.get(ctx, separatorId)).toBeUndefined();
-        const next = await f.surfaces.create(ctx, { type: "todo", name: "Next" }, "alice");
+        const next = await f.surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Next" },
+            "alice",
+        );
         expect(next.members[0]!.orderKey > list.members[0]!.orderKey).toBe(true);
         expect(await f.kv.read(ctx, `surface.${separatorId}`)).toEqual(separator);
         const tools = await f.hooks.tools!(ctx, { agent: { id: "admin" } } as AgentModuleScope);
         expect(tools.some((tool) => tool.name.includes("separator"))).toBe(false);
     });
 
+    it("withdraws the todo, document, and calendar Surfaces an earlier daemon stored and keeps their content for the artifact of the same ID", async () => {
+        const f = await fixture();
+        const ctx = f.db.context;
+        const host = await f.surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Host" },
+            "alice",
+        );
+        const ids = {
+            todo: "oldtodosurface0000000001",
+            document: "olddocsurface00000000001",
+            calendar: "oldcalsurface00000000001",
+        };
+        const stored = Object.fromEntries(
+            Object.entries(ids).map(([type, id]) => [
+                type,
+                {
+                    id,
+                    type,
+                    name: `Old ${type}`,
+                    creatorUserId: "alice",
+                    chatAgentId: null,
+                    image: null,
+                    members: [{ userId: "alice", joinedAt: 1, orderKey: "1" }],
+                    updatedAt: 1,
+                    version: "01890a5d-ac96-774b-bcce-b302099a8057",
+                },
+            ]),
+        );
+        for (const [type, id] of Object.entries(ids))
+            await f.kv.write(ctx, `surface.${id}`, stored[type]);
+        const oldTodo = {
+            id: "oldtodo1",
+            surfaceId: ids.todo,
+            text: "Kept",
+            status: "active",
+            orderKey: "5",
+            authorUserId: "alice",
+            completedAt: null,
+            deletedAt: null,
+            createdAt: 1,
+            updatedAt: 1,
+            version: "01890a5d-ac96-774b-bcce-b302099a8058",
+        };
+        await f.kv.write(ctx, `todo.${ids.todo}.${oldTodo.id}`, oldTodo);
+
+        expect(await f.surfaces.list(ctx)).toEqual([host]);
+        for (const id of Object.values(ids)) {
+            expect(await f.surfaces.get(ctx, id)).toBeUndefined();
+            await expect(f.surfaces.changeMember(ctx, id, "bob", "join")).rejects.toMatchObject({
+                code: "not_found",
+            });
+            await expect(f.surfaces.update(ctx, id, { name: "Renamed" })).rejects.toMatchObject({
+                code: "not_found",
+            });
+        }
+        for (const [type, message] of [
+            ["todo", "Todo lists are artifacts now. Create one with POST /v0/artifacts."],
+            ["document", "Documents are artifacts now. Create one with POST /v0/artifacts."],
+            ["calendar", "Calendars are artifacts now. Create one with POST /v0/artifacts."],
+        ] as const)
+            await expect(
+                f.surfaces.create(ctx, { type, name: "New" }, "alice"),
+            ).rejects.toMatchObject({ code: "invalid_request", message });
+        const tools = await f.hooks.tools!(ctx, { agent: { id: "admin" } } as AgentModuleScope);
+        expect(
+            tools.filter((tool) => /^create_(todo|document|calendar)_surface$/.test(tool.name)),
+        ).toEqual([]);
+
+        // Until an artifact of the same ID exists, nothing reaches the content.
+        await expect(f.surfaces.listTodos(ctx, ids.todo)).rejects.toMatchObject({
+            code: "not_found",
+        });
+        await f.artifacts.create(ctx, "todo", "Old todo", { id: ids.todo });
+        expect(await f.surfaces.listTodos(ctx, ids.todo)).toMatchObject([
+            { id: oldTodo.id, text: "Kept", artifactId: ids.todo, surfaceId: ids.todo },
+        ]);
+        // Content answers only for its own type, and not once the artifact is deleted.
+        await expect(f.surfaces.document(ctx, ids.todo)).rejects.toMatchObject({
+            code: "not_found",
+        });
+        f.artifacts.remove(ids.todo);
+        await expect(f.surfaces.listTodos(ctx, ids.todo)).rejects.toMatchObject({
+            code: "not_found",
+        });
+        for (const [type, id] of Object.entries(ids))
+            expect(await f.kv.read(ctx, `surface.${id}`)).toEqual(stored[type]);
+        expect(await f.kv.read(ctx, `todo.${ids.todo}.${oldTodo.id}`)).toEqual(oldTodo);
+    });
+
     it("reads one Surface by ID as the catalog shows it, and nothing for an unknown ID", async () => {
         const f = await fixture();
         const ctx = f.db.context;
-        const list = await f.surfaces.create(ctx, { type: "todo", name: "Groceries" }, "alice");
+        const list = await f.surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Groceries" },
+            "alice",
+        );
         expect(await f.surfaces.get(ctx, list.id)).toEqual(list);
         expect(await f.surfaces.get(ctx, "missingsurface0000000001")).toBeUndefined();
         expect(await f.surfaces.get(ctx, "not a surface id")).toBeUndefined();
@@ -164,8 +275,8 @@ describe("installation-owned Surface state", () => {
     it("keeps each person's ordering independent and validates administrative targets", async () => {
         const { surfaces: s, db } = await fixture();
         const ctx = db.context;
-        const a = await s.create(ctx, { type: "todo", name: "A" }, "alice");
-        const b = await s.create(ctx, { type: "todo", name: "B" }, "alice");
+        const a = await s.create(ctx, { type: "system_monitor", name: "A" }, "alice");
+        const b = await s.create(ctx, { type: "system_monitor", name: "B" }, "alice");
         await s.changeMember(ctx, a.id, "bob", "join");
         await s.changeMember(ctx, b.id, "bob", "join");
         const original = await s.list(ctx);
@@ -197,9 +308,10 @@ describe("installation-owned Surface state", () => {
     });
 
     it("rolls heads, immutable revisions, and durable notifications back with the caller", async () => {
-        const { surfaces: s, db } = await fixture();
+        const { surfaces: s, db, todoList } = await fixture();
         const ctx = db.context;
-        const surface = await s.create(ctx, { type: "todo", name: "Atomic" }, "alice");
+        const host = await s.create(ctx, { type: "system_monitor", name: "Atomic" }, "alice");
+        const surface = await todoList("Atomic");
         const actor = { userId: "alice", agentId: null };
         const first = await s.createTodo(ctx, surface.id, { text: "Original" }, actor, "alice");
         const pending = () =>
@@ -221,7 +333,7 @@ describe("installation-owned Surface state", () => {
                 );
                 expect(await s.getTodo(tx, surface.id, first.id)).toEqual(updated);
                 expect((await s.versions(tx, surface.id, first.id)).versions).toHaveLength(2);
-                await s.changeMember(tx, surface.id, "bob", "join");
+                await s.changeMember(tx, host.id, "bob", "join");
                 throw new Error("rollback");
             }),
         ).rejects.toThrow("rollback");
@@ -229,7 +341,7 @@ describe("installation-owned Surface state", () => {
         expect(
             (await s.versions(ctx, surface.id, first.id)).versions.map((revision) => revision.todo),
         ).toEqual([first]);
-        expect(await s.list(ctx)).toEqual([surface]);
+        expect(await s.list(ctx)).toEqual([host]);
         expect(await pending()).toEqual(before);
     });
 
@@ -274,7 +386,6 @@ describe("installation-owned Surface state", () => {
             "update_document",
             "edit_document",
             "list_document_versions",
-            "create_document_surface",
             "list_calendar_events",
             "create_calendar_event",
             "update_calendar_event",
@@ -292,7 +403,7 @@ describe("installation-owned Surface state", () => {
             expect(tool.requiresAutoOrFullAccess, tool.name).toBeUndefined();
         }
         // Creation reads an optional image first, so it settles outside one transaction too.
-        const OWN_SETTLING = ["update_surface", "create_document_surface"];
+        const OWN_SETTLING = ["update_surface"];
         for (const tool of ordinary.filter(
             (tool) => !OWN_SETTLING.includes(tool.name) && !VAULT_TOOLS.includes(tool.name),
         )) {
@@ -333,7 +444,7 @@ describe("installation-owned Surface state", () => {
                 ).toBeGreaterThan(0);
             }
         }
-        const create = tools.find((tool) => tool.name === "create_todo_surface")!;
+        const create = tools.find((tool) => tool.name === "create_vault_surface")!;
         const createMonitor = tools.find((tool) => tool.name === "create_system_monitor_surface")!;
         expect(createMonitor.shouldReviewInAutoMode!({}, ctx)).toBe(true);
         expect(await createMonitor.shouldRunInFullAccessInAutoMode!({}, ctx)).toBe(false);
@@ -376,9 +487,9 @@ describe("installation-owned Surface state", () => {
                 {} as never,
             ),
         ).rejects.toMatchObject({ code: "forbidden" });
-        await expect(create.execute(ctx, { name: "Denied" }, {} as never)).rejects.toMatchObject({
-            code: "forbidden",
-        });
+        await expect(
+            create.execute(ctx, { name: "Denied", creatorUserId: null }, {} as never),
+        ).rejects.toMatchObject({ code: "forbidden" });
         await expect(
             createMonitor.execute(ctx, { name: "Denied", creatorUserId: null }, {} as never),
         ).rejects.toMatchObject({ code: "forbidden" });
@@ -393,12 +504,12 @@ describe("installation-owned Surface state", () => {
             agent: { id: "admin" },
             kv: agentKv,
         } as AgentModuleScope);
-        const createSurface = tools.find((tool) => tool.name === "create_todo_surface")!;
+        const createSurface = tools.find((tool) => tool.name === "create_system_monitor_surface")!;
         const createTodo = tools.find((tool) => tool.name === "create_todo")!;
         expect(Value.Check(createSurface.parameters, { name: "Missing" })).toBe(false);
         expect(
             Value.Check(createTodo.parameters, {
-                surfaceId: "s12345678901234567890123",
+                artifactId: "s12345678901234567890123",
                 text: "Missing",
             }),
         ).toBe(false);
@@ -407,216 +518,106 @@ describe("installation-owned Surface state", () => {
         );
         expect(
             Value.Check(createTodo.parameters, {
-                surfaceId: "s12345678901234567890123",
+                artifactId: "s12345678901234567890123",
                 text: "Valid",
                 authorUserId: null,
             }),
         ).toBe(true);
 
-        await createSurface.execute(ctx, { name: "Bob's list", creatorUserId: "bob" }, {
+        await createSurface.execute(ctx, { name: "Bob's host", creatorUserId: "bob" }, {
             kv: f.kv.scoped("surface-call"),
         } as never);
         const [surface] = await f.surfaces.list(ctx);
         expect(surface).toMatchObject({ creatorUserId: "bob", members: [{ userId: "bob" }] });
+        const list = await f.todoList("Bob's list", "bob");
         await createTodo.execute(
             ctx,
-            { surfaceId: surface!.id, text: "Bob's todo", authorUserId: "bob" },
+            { artifactId: list.id, text: "Bob's todo", authorUserId: "bob" },
             {
                 kv: f.kv.scoped("todo-call"),
             } as never,
         );
         await createTodo.execute(
             ctx,
-            { surfaceId: surface!.id, text: "Unattributed", authorUserId: null },
+            { artifactId: list.id, text: "Unattributed", authorUserId: null },
             {
                 kv: f.kv.scoped("null-todo-call"),
             } as never,
         );
-        const [unattributed, todo] = await f.surfaces.listTodos(ctx, surface!.id);
+        const [unattributed, todo] = await f.surfaces.listTodos(ctx, list.id);
         expect(todo!.authorUserId).toBe("bob");
         expect(unattributed!.authorUserId).toBeNull();
         for (const item of [todo!, unattributed!]) {
-            expect(
-                (await f.surfaces.versions(ctx, surface!.id, item.id)).versions[0],
-            ).toMatchObject({
+            expect((await f.surfaces.versions(ctx, list.id, item.id)).versions[0]).toMatchObject({
                 todo: item,
                 actor: { userId: "alice", agentId: "admin" },
                 source: "tool",
             });
         }
-        await createSurface.execute(ctx, { name: "Unattributed list", creatorUserId: null }, {
+        await createSurface.execute(ctx, { name: "Unattributed host", creatorUserId: null }, {
             kv: f.kv.scoped("null-surface-call"),
         } as never);
         expect(
-            (await f.surfaces.list(ctx)).find((item) => item.name === "Unattributed list"),
+            (await f.surfaces.list(ctx)).find((item) => item.name === "Unattributed host"),
         ).toMatchObject({ creatorUserId: null, members: [] });
-    });
-
-    it("lets any agent create a document for the person it works for, and only an admin bot for someone else", async () => {
-        const f = await fixture();
-        const ctx = f.db.context;
-        const scope = async (agentId: string, owner: string | null) => {
-            const kv = f.kv.scoped(`${agentId}-${owner ?? "nobody"}`);
-            if (owner !== null) await kv.write(ctx, "owner", owner);
-            const tools = await f.hooks.tools!(ctx, {
-                agent: { id: agentId },
-                kv,
-            } as AgentModuleScope);
-            return tools.find((tool) => tool.name === "create_document_surface")!;
-        };
-        let calls = 0;
-        const call = () => ({ kv: f.kv.scoped(`call-${String((calls += 1))}`) }) as never;
-        const forAlice = await scope("ordinary", "alice");
-        expect(forAlice.shouldReviewInAutoMode!({}, ctx)).toBe(true);
-        expect(forAlice.requiresAutoOrFullAccess).toBe(true);
-        expect(await forAlice.shouldRunInFullAccessInAutoMode!({}, ctx)).toBe(false);
-        expect(forAlice.describeAutoPermissionAction!({}, ctx)).toBe(
-            "creating a shared Markdown document Surface. Access: shared data write and, when supplied, filesystem image read; outside-workspace and symlink targets require Full access",
-        );
-        expect(forAlice.description).not.toContain("Admin bots only");
-
-        const first = call();
-        const made = (await forAlice.execute(
-            ctx,
-            { name: "Notes", creatorUserId: "alice", text: "# Notes\n" },
-            first,
-        )) as { id: string };
-        expect(made).toMatchObject({
-            type: "document",
-            name: "Notes",
-            creatorUserId: "alice",
-            members: [{ userId: "alice" }],
-        });
-        expect((await f.surfaces.document(ctx, made.id)).document).toMatchObject({
-            text: "# Notes\n",
-            seq: 1,
-            authorUserId: "alice",
-        });
-        expect((await f.surfaces.documentChanges(ctx, made.id)).updates).toMatchObject([
-            { seq: 1, source: "tool", actor: { userId: "alice", agentId: "ordinary" } },
-        ]);
-        // The same call again is the same document, not a second one.
-        expect(
-            await forAlice.execute(
-                ctx,
-                { name: "Notes", creatorUserId: "alice", text: "# Notes\n" },
-                first,
-            ),
-        ).toMatchObject({ id: made.id });
-
-        for (const creatorUserId of ["bob", null])
-            await expect(
-                forAlice.execute(ctx, { name: "Not mine", creatorUserId }, call()),
-            ).rejects.toMatchObject({
-                code: "forbidden",
-                message:
-                    'Only an admin bot can create a document for someone else. Pass creatorUserId "alice", the person you are working for.',
-            });
-        const forNobody = await scope("ordinary", null);
-        await expect(
-            forNobody.execute(ctx, { name: "Not mine", creatorUserId: "alice" }, call()),
-        ).rejects.toMatchObject({
-            code: "forbidden",
-            message:
-                "Only an admin bot can create a document for someone else. Pass creatorUserId null, because you are working for nobody.",
-        });
-        expect(
-            await forNobody.execute(ctx, { name: "Unowned", creatorUserId: null }, call()),
-        ).toMatchObject({ creatorUserId: null, members: [] });
-        expect(
-            await (
-                await scope("admin", "alice")
-            ).execute(ctx, { name: "For Bob", creatorUserId: "bob" }, call()),
-        ).toMatchObject({ creatorUserId: "bob", members: [{ userId: "bob" }] });
-        expect((await f.surfaces.list(ctx)).map((surface) => surface.name).sort()).toEqual([
-            "For Bob",
-            "Notes",
-            "Unowned",
-        ]);
-
-        const ordinary = await f.hooks.tools!(ctx, {
-            agent: { id: "ordinary" },
-        } as AgentModuleScope);
-        expect(
-            ordinary
-                .map((tool) => tool.name)
-                .filter((name) => /^create_.*_surface$|_surface_user$/.test(name)),
-        ).toEqual(["create_document_surface"]);
-    });
-
-    it("creates a standalone agent's document for the local person", async () => {
-        const f = await fixture(false);
-        const ctx = f.db.context;
-        const tools = await f.hooks.tools!(ctx, {
-            agent: { id: "ordinary" },
-            kv: f.kv.scoped("ordinary"),
-        } as AgentModuleScope);
-        const create = tools.find((tool) => tool.name === "create_document_surface")!;
-        expect(
-            await create.execute(ctx, { name: "Local", creatorUserId: null }, {
-                kv: f.kv.scoped("local-call"),
-            } as never),
-        ).toMatchObject({ type: "document", creatorUserId: null, members: [{ userId: null }] });
-        await expect(
-            create.execute(ctx, { name: "Named", creatorUserId: "alice" }, {
-                kv: f.kv.scoped("named-call"),
-            } as never),
-        ).rejects.toMatchObject({ code: "invalid_request" });
     });
 
     it("requires explicit null attribution in standalone operations", async () => {
-        const { surfaces: s, db } = await fixture(false);
+        const { surfaces: s, db, todoList } = await fixture(false);
         const ctx = db.context;
-        const surface = await s.create(ctx, { type: "todo", name: "Local" }, null);
+        const surface = await s.create(ctx, { type: "system_monitor", name: "Local" }, null);
         expect(surface).toMatchObject({ creatorUserId: null, members: [{ userId: null }] });
+        const list = await todoList("Local", null);
         const actor = { userId: null, agentId: null };
         for (const invalid of [undefined, "", "workos_user_123", "alice"]) {
             await expect(
-                s.create(ctx, { type: "todo", name: "Invalid" }, invalid as never),
+                s.create(ctx, { type: "system_monitor", name: "Invalid" }, invalid as never),
             ).rejects.toMatchObject({ code: "invalid_request" });
             await expect(
-                s.createTodo(ctx, surface.id, { text: "Invalid" }, actor, invalid as never),
+                s.createTodo(ctx, list.id, { text: "Invalid" }, actor, invalid as never),
             ).rejects.toMatchObject({ code: "invalid_request" });
         }
         expect(await s.list(ctx)).toEqual([surface]);
-        expect(await s.listTodos(ctx, surface.id)).toEqual([]);
+        expect(await s.listTodos(ctx, list.id)).toEqual([]);
         expect(
-            (await s.createTodo(ctx, surface.id, { text: "Local" }, actor, null)).authorUserId,
+            (await s.createTodo(ctx, list.id, { text: "Local" }, actor, null)).authorUserId,
         ).toBeNull();
     });
 
     it.each(["missing", "guest"])(
         "rejects %s attribution without creating records",
         async (userId) => {
-            const { surfaces: s, db } = await fixture();
+            const { surfaces: s, db, todoList } = await fixture();
             const ctx = db.context;
-            const surface = await s.create(ctx, { type: "todo", name: "Valid" }, "alice");
+            const surface = await s.create(ctx, { type: "system_monitor", name: "Valid" }, "alice");
+            const list = await todoList("Valid");
             await expect(
-                s.create(ctx, { type: "todo", name: "Rejected" }, userId),
+                s.create(ctx, { type: "system_monitor", name: "Rejected" }, userId),
             ).rejects.toMatchObject({ code: "not_found" });
             await expect(
                 s.createTodo(
                     ctx,
-                    surface.id,
+                    list.id,
                     { text: "Rejected" },
                     { userId: "alice", agentId: "admin" },
                     userId,
                 ),
             ).rejects.toMatchObject({ code: "not_found" });
             expect(await s.list(ctx)).toEqual([surface]);
-            expect(await s.listTodos(ctx, surface.id)).toEqual([]);
+            expect(await s.listTodos(ctx, list.id)).toEqual([]);
         },
     );
 
     it("keeps author and creator immutable across edits, history, joins, and creation retries", async () => {
-        const { surfaces: s, db } = await fixture();
+        const { surfaces: s, db, todoList } = await fixture();
         const ctx = db.context;
-        const surface = await s.create(ctx, { type: "todo", name: "Alice" }, "alice");
+        const surface = await s.create(ctx, { type: "system_monitor", name: "Alice" }, "alice");
+        const list = await todoList("Alice");
         const actor = { userId: "bob", agentId: "admin" };
-        const todo = await s.createTodo(ctx, surface.id, { text: "Original" }, actor, "alice");
+        const todo = await s.createTodo(ctx, list.id, { text: "Original" }, actor, "alice");
         const changed = await s.mutateTodo(
             ctx,
-            surface.id,
+            list.id,
             todo.id,
             todo.version,
             "update",
@@ -627,7 +628,7 @@ describe("installation-owned Surface state", () => {
         await expect(
             s.mutateTodo(
                 ctx,
-                surface.id,
+                list.id,
                 todo.id,
                 changed.version,
                 "update",
@@ -639,67 +640,68 @@ describe("installation-owned Surface state", () => {
             ),
         ).rejects.toMatchObject({ code: "invalid_request" });
         expect(
-            await s.createTodo(ctx, surface.id, { id: todo.id, text: "Retry" }, actor, "bob"),
+            await s.createTodo(ctx, list.id, { id: todo.id, text: "Retry" }, actor, "bob"),
         ).toEqual(changed);
         const left = await s.changeMember(ctx, surface.id, "alice", "leave");
         expect(left.creatorUserId).toBe("alice");
         expect(left.members).toEqual([]);
-        expect(await s.create(ctx, { id: surface.id, type: "todo", name: "Retry" }, "bob")).toEqual(
-            left,
-        );
         expect(
-            (await s.versions(ctx, surface.id, todo.id)).versions.map(
+            await s.create(ctx, { id: surface.id, type: "system_monitor", name: "Retry" }, "bob"),
+        ).toEqual(left);
+        expect(
+            (await s.versions(ctx, list.id, todo.id)).versions.map(
                 (revision) => revision.todo.authorUserId,
             ),
         ).toEqual(["alice", "alice"]);
     });
 
     it("reads older snapshots as unattributed without inferring from actors or rewriting history", async () => {
-        const { surfaces: s, db, kv } = await fixture();
+        const { surfaces: s, db, kv, todoList } = await fixture();
         const ctx = db.context;
         const surface = await s.create(
             ctx,
-            { id: "s12345678901234567890123", type: "todo", name: "Old" },
+            { id: "s12345678901234567890123", type: "system_monitor", name: "Old" },
             "alice",
         );
+        const list = await todoList("Old");
         const actor = { userId: "alice", agentId: "admin" };
         const todo = await s.createTodo(
             ctx,
-            surface.id,
+            list.id,
             { id: "oldtodo", text: "Old todo" },
             actor,
             "alice",
         );
         const { creatorUserId: _creator, ...oldSurface } = surface;
-        const { authorUserId: _author, ...oldTodo } = todo;
+        const { authorUserId: _author, artifactId: _artifact, ...oldTodo } = todo;
         const oldRevision = { todo: oldTodo, actor, source: "tool" };
-        const revisionKey = `revision.${surface.id}.${todo.id}.${todo.version}`;
+        const revisionKey = `revision.${list.id}.${todo.id}.${todo.version}`;
         await kv.write(ctx, `surface.${surface.id}`, oldSurface);
-        await kv.write(ctx, `todo.${surface.id}.${todo.id}`, oldTodo);
+        await kv.write(ctx, `todo.${list.id}.${todo.id}`, oldTodo);
         await kv.write(ctx, revisionKey, oldRevision);
-        const expectedTodo = { ...oldTodo, authorUserId: null };
+        const expectedTodo = { ...oldTodo, artifactId: list.id, authorUserId: null };
         const expectedSurface = { ...oldSurface, creatorUserId: null };
         expect(await s.list(ctx)).toEqual([expectedSurface]);
-        expect(await s.listTodos(ctx, surface.id)).toEqual([expectedTodo]);
-        expect(await s.getTodo(ctx, surface.id, todo.id)).toEqual(expectedTodo);
-        expect(await s.create(ctx, { id: surface.id, type: "todo", name: "Retry" }, "bob")).toEqual(
-            expectedSurface,
-        );
+        expect(await s.listTodos(ctx, list.id)).toEqual([expectedTodo]);
+        expect(await s.getTodo(ctx, list.id, todo.id)).toEqual(expectedTodo);
         expect(
-            await s.createTodo(ctx, surface.id, { id: todo.id, text: "Retry" }, actor, "bob"),
+            await s.create(ctx, { id: surface.id, type: "system_monitor", name: "Retry" }, "bob"),
+        ).toEqual(expectedSurface);
+        expect(
+            await s.createTodo(ctx, list.id, { id: todo.id, text: "Retry" }, actor, "bob"),
         ).toEqual(expectedTodo);
-        expect(await s.getVersion(ctx, surface.id, todo.id, todo.version)).toEqual({
+        expect(await s.getVersion(ctx, list.id, todo.id, todo.version)).toEqual({
             ...oldRevision,
             todo: expectedTodo,
         });
-        expect((await s.versions(ctx, surface.id, todo.id)).versions).toEqual([
+        expect((await s.versions(ctx, list.id, todo.id)).versions).toEqual([
             { ...oldRevision, todo: expectedTodo },
         ]);
         expect(await kv.read(ctx, revisionKey)).toEqual(oldRevision);
-        expect(await kv.read(ctx, `todo.${surface.id}.${todo.id}`)).toEqual(oldTodo);
+        expect(await kv.read(ctx, `todo.${list.id}.${todo.id}`)).toEqual(oldTodo);
         const edited = await s.mutateTodo(
             ctx,
-            surface.id,
+            list.id,
             todo.id,
             todo.version,
             "update",
@@ -709,7 +711,7 @@ describe("installation-owned Surface state", () => {
         expect(edited.authorUserId).toBeNull();
         expect(await kv.read(ctx, revisionKey)).toEqual(oldRevision);
         expect(
-            (await s.versions(ctx, surface.id, todo.id)).versions.map(
+            (await s.versions(ctx, list.id, todo.id)).versions.map(
                 (revision) => revision.todo.authorUserId,
             ),
         ).toEqual([null, null]);
@@ -722,9 +724,7 @@ describe("installation-owned Surface state", () => {
         s.onEventTransactional((_ctx, event) => {
             events.push(event);
         });
-        const surface = await s.create(ctx, { type: "todo", name: "Libraries" }, "alice");
-        const actor = { userId: "alice", agentId: null };
-        const todo = await s.createTodo(ctx, surface.id, { text: "Read docs" }, actor, "alice");
+        const surface = await s.create(ctx, { type: "system_monitor", name: "Libraries" }, "alice");
         await s.changeMember(ctx, surface.id, "bob", "join");
         const [joined] = await s.list(ctx);
         events.length = 0;
@@ -794,7 +794,6 @@ describe("installation-owned Surface state", () => {
         expect(events.at(-1)!.payload).toMatchObject({ changes: { image: null } });
         expect(await s.update(ctx, surface.id, { image: null })).toEqual(cleared);
         expect(events).toHaveLength(4);
-        expect(await s.listTodos(ctx, surface.id)).toEqual([todo]);
 
         for (const invalid of [
             {},
@@ -830,7 +829,11 @@ describe("installation-owned Surface state", () => {
     it("lets any agent edit a Surface and settles the result with the edit", async () => {
         const f = await fixture();
         const ctx = f.db.context;
-        const surface = await f.surfaces.create(ctx, { type: "todo", name: "Errands" }, "alice");
+        const surface = await f.surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Errands" },
+            "alice",
+        );
         const tools = await f.hooks.tools!(ctx, {
             agent: { id: "ordinary" },
             kv: f.kv.scoped("ordinary-agent"),

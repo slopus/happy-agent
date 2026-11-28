@@ -24,6 +24,8 @@ export const artifactEventSchema = Type.Union([
              * transactional listeners see it in time to store it with the artifact.
              */
             initialText: Type.Optional(Type.String()),
+            /** The creation request's mutation ID, which that first content change records. */
+            mutationId: Type.Optional(Type.String()),
         },
         { additionalProperties: false },
     ),

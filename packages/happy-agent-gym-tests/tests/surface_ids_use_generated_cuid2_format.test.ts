@@ -27,18 +27,19 @@ describe("Surface IDs use generated CUID2 identities", () => {
         running.push(gym);
         for (const id of malformedIds) {
             await expect(
-                gym.client.createSurface({ id, type: "todo", name: "Invalid" }),
+                gym.client.createSurface({ id, type: "system_monitor", name: "Invalid" }),
             ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
         }
         expect((await gym.client.listSurfaces()).surfaces).toEqual([]);
-        const generated = (await gym.client.createSurface({ type: "todo", name: "Generated" }))
-            .surface;
+        const generated = (
+            await gym.client.createSurface({ type: "system_monitor", name: "Generated" })
+        ).surface;
         expect(generated.id).toHaveLength(24);
         expect(generated.id).toMatch(/^[a-z][a-z0-9]{23}$/);
         const supplied = (
             await gym.client.createSurface({
                 id: "s12345678901234567890123",
-                type: "todo",
+                type: "system_monitor",
                 name: "Supplied",
             })
         ).surface;
@@ -46,7 +47,7 @@ describe("Surface IDs use generated CUID2 identities", () => {
             (
                 await gym.client.createSurface({
                     id: supplied.id,
-                    type: "todo",
+                    type: "system_monitor",
                     name: "Retry",
                 })
             ).surface,
@@ -54,7 +55,6 @@ describe("Surface IDs use generated CUID2 identities", () => {
         await expect(
             gym.client.reorderSurface(generated.id, { afterId: "todo" }),
         ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
-        const todo = (await gym.client.createTodo(generated.id, { text: "Durable" })).todo;
         await gym.client.leaveSurface(generated.id);
         await gym.client.joinSurface(generated.id);
         await gym.client.reorderSurface(generated.id, { afterId: null });
@@ -62,10 +62,6 @@ describe("Surface IDs use generated CUID2 identities", () => {
         expect(
             (await gym.client.listSurfaces()).surfaces.map((surface) => surface.id).sort(),
         ).toEqual([generated.id, supplied.id].sort());
-        expect((await gym.client.listTodos(generated.id)).todos).toEqual([todo]);
-        expect(
-            (await gym.client.getTodoVersion(generated.id, todo.id, todo.version)).revision.todo,
-        ).toEqual(todo);
         expect(gym.errors).toEqual([]);
     });
 
@@ -79,6 +75,11 @@ describe("Surface IDs use generated CUID2 identities", () => {
                 ["POST", `/v0/surfaces/${encoded}/leave`],
                 ["POST", `/v0/surfaces/${encoded}/reorder`],
                 ["GET", `/v0/surfaces/${encoded}/image`],
+                ["GET", `/v0/artifacts/${encoded}/todos`],
+                ["POST", `/v0/artifacts/${encoded}/todos`],
+                ["GET", `/v0/artifacts/${encoded}/todos/todo1`],
+                ["GET", `/v0/artifacts/${encoded}/document`],
+                ["GET", `/v0/artifacts/${encoded}/calendar/event1`],
                 ["GET", `/v0/surfaces/todo/${encoded}`],
                 ["POST", `/v0/surfaces/todo/${encoded}`],
                 ["GET", `/v0/surfaces/todo/${encoded}/todo1`],

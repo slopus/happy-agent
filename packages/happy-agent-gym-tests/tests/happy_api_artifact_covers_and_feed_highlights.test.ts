@@ -234,7 +234,6 @@ describe("artifact covers and the Highlights filter over the API", () => {
             );
         };
         const { task } = await client.createTask({ name: "Quarterly review" });
-        const { surface } = await client.createSurface({ type: "todo", name: "Errands" });
         await call(task.agent.id, "create_artifact", {
             type: "markdown",
             title: "Findings",
@@ -245,11 +244,15 @@ describe("artifact covers and the Highlights filter over the API", () => {
             title: "Appendix",
             content: "# Appendix\n",
         });
-        await call(task.agent.id, "create_todo", {
-            surfaceId: surface.id,
-            text: "Post the report",
-            authorUserId: null,
+        // An admin bot's new Surface is the one open entry Highlights leaves out.
+        const admin = (await client.listBots()).bots.find(
+            (bot) => bot.isAdmin && bot.status === "active",
+        )!;
+        await call(admin.agent.id, "create_system_monitor_surface", {
+            name: "Errands",
+            creatorUserId: null,
         });
+        const [surface] = (await client.listSurfaces()).surfaces;
         type Page = {
             items: FeedItem[];
             unread: number;
@@ -292,7 +295,7 @@ describe("artifact covers and the Highlights filter over the API", () => {
         const after = await client.getFeed();
         expect(
             after.items.filter((item) => item.seenAt === null).map((item) => item.subject),
-        ).toEqual([{ type: "surface", id: surface.id }]);
+        ).toEqual([{ type: "surface", id: surface!.id }]);
         expect(gym.errors).toEqual([]);
     });
 });

@@ -8,6 +8,12 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "eventId": {
         "maxLength": 32,
         "minLength": 2,
@@ -202,12 +208,6 @@
           }
         ]
       },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
-      },
       "timing": {
         "anyOf": [
           {
@@ -275,7 +275,7 @@
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "eventId",
       "version"
     ],
@@ -285,6 +285,9 @@
   "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
+      "artifactId": {
+        "type": "string"
+      },
       "authorUserId": {
         "anyOf": [
           {

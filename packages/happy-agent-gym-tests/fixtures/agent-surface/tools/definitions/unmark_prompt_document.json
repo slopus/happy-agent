@@ -3,12 +3,12 @@
     "List, mark, and unmark this installation's important documents."
   ],
   "defer": true,
-  "description": "Stop listing a document Surface as important in every agent's instructions on this Happy Agent installation. The document itself is unchanged. Unmarking a document that is not marked changes nothing. The change applies from each agent's next turn. Only active admin bots may use it.",
+  "description": "Stop listing a rich document as important in every agent's instructions on this Happy Agent installation. The document itself is unchanged. Unmarking a document that is not marked changes nothing. The change applies from each agent's next turn. Only active admin bots may use it.",
   "durable": true,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
@@ -16,7 +16,7 @@
       }
     },
     "required": [
-      "surfaceId"
+      "artifactId"
     ],
     "type": "object"
   },
@@ -25,6 +25,12 @@
   "returnType": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "changed": {
         "type": "boolean"
       },
@@ -32,6 +38,12 @@
         "items": {
           "additionalProperties": false,
           "properties": {
+            "artifactId": {
+              "maxLength": 24,
+              "minLength": 24,
+              "pattern": "^[a-z][a-z0-9]{23}$",
+              "type": "string"
+            },
             "description": {
               "maxLength": 1024,
               "minLength": 1,
@@ -73,19 +85,13 @@
             "readable": {
               "type": "boolean"
             },
-            "surfaceId": {
-              "maxLength": 24,
-              "minLength": 24,
-              "pattern": "^[a-z][a-z0-9]{23}$",
-              "type": "string"
-            },
             "updatedAt": {
               "minimum": 0,
               "type": "integer"
             }
           },
           "required": [
-            "surfaceId",
+            "artifactId",
             "name",
             "description",
             "markedAt",
@@ -99,16 +105,10 @@
         },
         "maxItems": 32,
         "type": "array"
-      },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "changed",
       "documents"
     ],

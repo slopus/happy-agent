@@ -98,14 +98,18 @@ describe("Surface autojoin transactions and recovery", () => {
         const stop = surfaces.onEvent((_ctx, event) => {
             events.push(event);
         });
-        const first = await surfaces.create(ctx, { type: "todo", name: "Shared" }, null);
+        const first = await surfaces.create(ctx, { type: "system_monitor", name: "Shared" }, null);
         expect(first.members.map((member) => member.userId)).toEqual([alice.id]);
         expect(first.members.some((member) => member.userId === guest.id)).toBe(false);
         await expect(surfaces.joinAutomatically(ctx, guest.id)).rejects.toMatchObject({
             code: "not_found",
         });
         await userSettings.save(aliceCtx, "surfaces.autoJoin", { value: false });
-        const second = await surfaces.create(ctx, { type: "todo", name: "Opted out" }, null);
+        const second = await surfaces.create(
+            ctx,
+            { type: "system_monitor", name: "Opted out" },
+            null,
+        );
         try {
             await vi.waitFor(() => expect(events).toHaveLength(3));
             events.length = 0;
@@ -131,7 +135,7 @@ describe("Surface autojoin transactions and recovery", () => {
             });
             try {
                 await expect(
-                    surfaces.create(ctx, { type: "todo", name: "Rollback" }, null),
+                    surfaces.create(ctx, { type: "system_monitor", name: "Rollback" }, null),
                 ).rejects.toThrow("Rollback creation");
             } finally {
                 reject();
@@ -186,7 +190,7 @@ describe("Surface autojoin transactions and recovery", () => {
                 created.push(
                     await runtime.modules.surfaces.create(
                         tx,
-                        { type: "todo", name: `Existing ${index}` },
+                        { type: "system_monitor", name: `Existing ${index}` },
                         null,
                     ),
                 );
@@ -195,10 +199,13 @@ describe("Surface autojoin transactions and recovery", () => {
         const left = surfaces[0]!;
         await runtime.modules.surfaces.changeMember(ctx, left.id, alice.id, "leave");
         const withdrawn = { ...surfaces[1]!, id: "s12345678901234567890123", type: "separator" };
-        await agentDatabaseRun(
-            ctx.db,
-            sql`INSERT INTO happy_agent_surfaces(key,value_json) VALUES (${`surface.${withdrawn.id}`},${JSON.stringify(withdrawn)})`,
-        );
+        // A todo list an earlier daemon kept as a Surface is an artifact now, never joined again.
+        const moved = { ...surfaces[1]!, id: "t12345678901234567890123", type: "todo" };
+        for (const head of [withdrawn, moved])
+            await agentDatabaseRun(
+                ctx.db,
+                sql`INSERT INTO happy_agent_surfaces(key,value_json) VALUES (${`surface.${head.id}`},${JSON.stringify(head)})`,
+            );
         // A cleared/missing setting in the previous daemon leaves memberships for startup to fill.
         await agentDatabaseRun(
             ctx.db,
@@ -238,10 +245,11 @@ describe("Surface autojoin transactions and recovery", () => {
         ).toEqual([]);
         const { SurfacesPersistence } =
             await import("../../sources/surfaces/persistence/SurfacesPersistence.js");
-        expect(
-            await new SurfacesPersistence(runtime.database)
-                .kv()
-                .read(ctx, `surface.${withdrawn.id}`),
-        ).toEqual(withdrawn);
+        for (const head of [withdrawn, moved])
+            expect(
+                await new SurfacesPersistence(runtime.database)
+                    .kv()
+                    .read(ctx, `surface.${head.id}`),
+            ).toEqual(head);
     }, 60_000);
 });

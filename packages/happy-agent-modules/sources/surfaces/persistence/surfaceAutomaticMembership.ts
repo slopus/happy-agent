@@ -2,7 +2,10 @@ import { agentDatabaseRows, agentDatabaseRun } from "@slopus/happy-agent-base";
 import type { Context } from "@steve.kite/stdlib";
 import { sql } from "drizzle-orm";
 
-/** Select missing catalog memberships before decoding heads, never historical content. */
+/**
+ * Select missing catalog memberships before decoding heads, never historical content. Separators
+ * and the todo, document, and calendar Surfaces that moved into artifacts are withdrawn.
+ */
 export async function queryAutomaticSurfaceIds(
     ctx: Context,
     userId: string,
@@ -12,7 +15,7 @@ export async function queryAutomaticSurfaceIds(
         ctx.db,
         sql`SELECT substr(head.key, 9) AS id FROM happy_agent_surfaces AS head
             WHERE head.key >= 'surface.' AND head.key < 'surface.\uffff'
-                AND json_extract(head.value_json, '$.type') != 'separator'
+                AND json_extract(head.value_json, '$.type') NOT IN ('separator', 'todo', 'document', 'calendar')
                 ${surfaceId === undefined ? sql`` : sql`AND head.key = ${`surface.${surfaceId}`}`}
                 AND NOT EXISTS (
                     SELECT 1 FROM json_each(head.value_json, '$.members') AS member
@@ -62,7 +65,7 @@ export async function queryLastSurfaceOrderKey(
         sql`SELECT json_extract(member.value, '$.orderKey') AS order_key
             FROM happy_agent_surfaces AS head, json_each(head.value_json, '$.members') AS member
             WHERE head.key >= 'surface.' AND head.key < 'surface.\uffff'
-                AND json_extract(head.value_json, '$.type') != 'separator'
+                AND json_extract(head.value_json, '$.type') NOT IN ('separator', 'todo', 'document', 'calendar')
                 AND json_extract(member.value, '$.userId') IS ${userId}
             ORDER BY order_key DESC LIMIT 1`,
     );

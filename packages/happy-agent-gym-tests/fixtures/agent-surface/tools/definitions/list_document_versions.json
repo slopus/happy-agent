@@ -4,7 +4,7 @@
     "List a shared document's permanent changes and who made them."
   ],
   "defer": true,
-  "description": "List a document Surface's permanent changes, oldest first: each seq with who made it, when, and whether a person, an agent, or the one-time conversion of an older document. Returns up to 20 entries, default 10; continue with nextAfterSeq. Read any version's Markdown with read_document and its seq.",
+  "description": "List a rich document's permanent changes, oldest first: each seq with who made it, when, and whether a person, an agent, or the one-time conversion of an older document. Returns up to 20 entries, default 10; continue with nextAfterSeq. Read any version's Markdown with read_document and its seq.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
@@ -14,20 +14,20 @@
         "minimum": 0,
         "type": "integer"
       },
-      "limit": {
-        "maximum": 20,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
         "type": "string"
+      },
+      "limit": {
+        "maximum": 20,
+        "minimum": 1,
+        "type": "integer"
       }
     },
     "required": [
-      "surfaceId"
+      "artifactId"
     ],
     "type": "object"
   },

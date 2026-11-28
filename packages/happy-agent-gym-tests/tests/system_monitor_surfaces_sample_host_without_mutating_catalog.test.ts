@@ -115,12 +115,11 @@ describe("System Monitor Surfaces through the real daemon", () => {
     it("returns not found for malformed, missing, and differently typed Surfaces and preserves the sampler after failures", async () => {
         const gym = await start(),
             client = gym.client;
-        const todo = (await client.createSurface({ type: "todo", name: "Todos" })).surface;
-        const document = (await client.createSurface({ type: "document", name: "Document" }))
-            .surface;
-        const calendar = (await client.createSurface({ type: "calendar", name: "Calendar" }))
-            .surface;
-        for (const id of ["todo", "invalid/id", "a".repeat(24), todo.id, document.id, calendar.id])
+        const vault = (await client.createSurface({ type: "vault", name: "Files" })).surface;
+        const todo = (await client.createArtifact({ type: "todo", title: "Todos" })).artifact;
+        const document = (await client.createArtifact({ type: "rich_document", title: "Document" }))
+            .artifact;
+        for (const id of ["todo", "invalid/id", "a".repeat(24), vault.id, todo.id, document.id])
             await expect(client.getSystemMonitor(id)).rejects.toMatchObject({
                 status: 404,
                 code: "not_found",
@@ -128,8 +127,8 @@ describe("System Monitor Surfaces through the real daemon", () => {
         const monitor = (await client.createSurface({ type: "system_monitor", name: "Monitor" }))
             .surface;
         expectSnapshot(await client.getSystemMonitor(monitor.id));
-        await expect(client.listTodos(monitor.id)).rejects.toMatchObject({ status: 404 });
-        await expect(client.getSurfaceDocument(monitor.id)).rejects.toMatchObject({ status: 404 });
+        await expect(client.listArtifactTodos(monitor.id)).rejects.toMatchObject({ status: 404 });
+        await expect(client.getArtifactDocument(monitor.id)).rejects.toMatchObject({ status: 404 });
         expect(gym.errors).toEqual([]);
     });
     it("keeps the Surface durable across restart while resetting ephemeral history", async () => {

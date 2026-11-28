@@ -8,7 +8,6 @@ import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
-import type { ArtifactsModule } from "../../../sources/artifacts/index.js";
 import type { BotsModule } from "../../../sources/bots/index.js";
 import type { ComputeModule } from "../../../sources/compute/index.js";
 import type { ConfigModule } from "../../../sources/config/index.js";
@@ -18,6 +17,7 @@ import { SurfacesModule } from "../../../sources/surfaces/index.js";
 import type { TasksModule } from "../../../sources/tasks/index.js";
 import type { TeamModule } from "../../../sources/team/index.js";
 import { moduleDatabase } from "../../support/moduleDatabase.js";
+import { FakeArtifacts } from "../support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -31,6 +31,7 @@ const actor = { userId: "alice", agentId: null };
 
 async function fixture() {
     const durable = new DurableFunctionsModule();
+    const artifacts = new FakeArtifacts();
     const surfaces = new SurfacesModule(
         durable,
         {
@@ -40,7 +41,7 @@ async function fixture() {
         } as unknown as TeamModule,
         { forAgent: async () => undefined } as unknown as BotsModule,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined } as unknown as ArtifactsModule,
+        artifacts.asModule(),
         {} as ComputeModule,
         {} as ConfigModule,
         { localExecution: true } as RunnersModule,
@@ -60,37 +61,27 @@ async function fixture() {
         await durableHooks.afterStart?.(ctx, agents);
         await hooks.afterStart?.(ctx, agents);
     };
-    return { surfaces, search: surfaces.search, ctx, start };
+    return { surfaces, artifacts, search: surfaces.search, ctx, start };
 }
 
 describe("Surface search", () => {
     it("finds todos, calendar events, Surfaces, and documents by their words", async () => {
         const f = await fixture();
         await f.start();
-        const todos = await f.surfaces.create(
+        const host = await f.surfaces.create(
             f.ctx,
-            { type: "todo", name: "Launch tasks" },
+            { type: "system_monitor", name: "Launch host" },
             "alice",
         );
-        const calendar = await f.surfaces.create(
-            f.ctx,
-            { type: "calendar", name: "Team" },
-            "alice",
-        );
-        const notes = await f.surfaces.create(
-            f.ctx,
-            { type: "document", name: "Launch notes" },
-            "alice",
-            undefined,
-            actor,
-        );
-        const plan = await f.surfaces.create(
-            f.ctx,
-            { type: "document", name: "Plan", text: "# Plan\n" },
-            "alice",
-            undefined,
-            actor,
-        );
+        const todos = await f.artifacts.create(f.ctx, "todo", "Launch tasks", { userId: "alice" });
+        const calendar = await f.artifacts.create(f.ctx, "calendar", "Team", { userId: "alice" });
+        const notes = await f.artifacts.create(f.ctx, "rich_document", "Launch notes", {
+            userId: "alice",
+        });
+        const plan = await f.artifacts.create(f.ctx, "rich_document", "Plan", {
+            userId: "alice",
+            text: "# Plan\n",
+        });
 
         const venue = await f.surfaces.createTodo(
             f.ctx,
@@ -121,6 +112,7 @@ describe("Surface search", () => {
             {
                 type: "todo",
                 key: `todo:${venue.id}`,
+                artifactId: todos.id,
                 surfaceId: todos.id,
                 todoId: venue.id,
                 text: "Book the Café venue",
@@ -131,6 +123,7 @@ describe("Surface search", () => {
             {
                 type: "calendar_event",
                 key: `calendar_event:${event.id}`,
+                artifactId: calendar.id,
                 surfaceId: calendar.id,
                 eventId: event.id,
                 title: "Launch review",
@@ -166,14 +159,15 @@ describe("Surface search", () => {
         expect(await f.search.calendarEvents(f.ctx, "harbor", 10)).toMatchObject([
             { eventId: offsite.id, allDay: true, match: "content", snippet: "Harbor hall" },
         ]);
-        // Documents are found under `document`, every other Surface under `surface`.
+        // Todo lists, documents, and calendars are artifacts; only Surfaces are `surface` hits.
         expect((await f.search.surfaces(f.ctx, "launch", 10)).map((hit) => hit.key)).toEqual([
-            `surface:${todos.id}`,
+            `surface:${host.id}`,
         ]);
         expect(await f.search.documents(f.ctx, "launch", 10)).toEqual([
             {
                 type: "document",
                 key: `document:${notes.id}`,
+                artifactId: notes.id,
                 surfaceId: notes.id,
                 name: "Launch notes",
                 match: "name",
@@ -195,6 +189,7 @@ describe("Surface search", () => {
                 {
                     type: "document",
                     key: `document:${plan.id}`,
+                    artifactId: plan.id,
                     surfaceId: plan.id,
                     name: "Plan",
                     match: "content",
@@ -254,6 +249,7 @@ describe("Surface search", () => {
                 {
                     type: "document",
                     key: `document:${plan.id}`,
+                    artifactId: plan.id,
                     surfaceId: plan.id,
                     name: "Plan",
                     match: "content",
@@ -282,7 +278,7 @@ describe("Surface search", () => {
 
     it("indexes what existed before the indexes in a background backfill", async () => {
         const f = await fixture();
-        const todos = await f.surfaces.create(f.ctx, { type: "todo", name: "List" }, "alice");
+        const todos = await f.artifacts.create(f.ctx, "todo", "List", { userId: "alice" });
         for (let index = 0; index < 120; index += 1)
             await f.surfaces.createTodo(
                 f.ctx,
@@ -291,13 +287,10 @@ describe("Surface search", () => {
                 actor,
                 "alice",
             );
-        await f.surfaces.create(
-            f.ctx,
-            { type: "document", name: "Plan", text: "Airships ahead\n" },
-            "alice",
-            undefined,
-            actor,
-        );
+        await f.artifacts.create(f.ctx, "rich_document", "Plan", {
+            userId: "alice",
+            text: "Airships ahead\n",
+        });
         // Forget the indexes, as a daemon upgraded from before them has none.
         for (const statement of [
             sql`DELETE FROM happy_agent_surface_todo_words`,

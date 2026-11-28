@@ -7,7 +7,6 @@ import {
 import type { Context } from "@steve.kite/stdlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -18,6 +17,7 @@ import { SurfacesModule } from "../../sources/surfaces/index.js";
 import type { TasksModule } from "../../sources/tasks/index.js";
 import type { TeamModule } from "../../sources/team/index.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "./support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -43,13 +43,14 @@ async function fixture() {
         getUser: async (_ctx: unknown, id: string) =>
             id === "alice" ? { id, authentication: "jwt" } : undefined,
     } as unknown as TeamModule;
+    const artifacts = new FakeArtifacts();
     const make = (functions = durable) =>
         new SurfacesModule(
             functions,
             team,
             bots,
             { get: async () => undefined } as unknown as TasksModule,
-            { get: async () => undefined } as unknown as ArtifactsModule,
+            artifacts.asModule(),
             {
                 resolve: async () => ({}),
                 shouldReviewPath: async () => false,
@@ -76,6 +77,7 @@ async function fixture() {
     return {
         ctx,
         surfaces,
+        artifacts,
         /** Another module over the same database, as after a restart: nothing kept in memory. */
         restarted: () => {
             const again = make(new DurableFunctionsModule());
@@ -94,15 +96,8 @@ async function fixture() {
             return tool;
         },
         document: (name: string) =>
-            surfaces.create(ctx, { type: "document", name }, "alice", undefined, {
-                userId: "alice",
-                agentId: null,
-            }),
-        todoList: (name: string) =>
-            surfaces.create(ctx, { type: "todo", name }, "alice", undefined, {
-                userId: "alice",
-                agentId: null,
-            }),
+            artifacts.create(ctx, "rich_document", name, { userId: "alice" }),
+        todoList: (name: string) => artifacts.create(ctx, "todo", name, { userId: "alice" }),
     };
 }
 
@@ -120,12 +115,12 @@ describe("important documents", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(2_000);
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: release.id,
+            artifactId: release.id,
             description: "How to cut and announce a release. Read before releasing anything.",
         });
         vi.setSystemTime(1_000);
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: style.id,
+            artifactId: style.id,
             description: "Writing style for user-facing text.",
         });
 
@@ -141,21 +136,21 @@ describe("important documents", () => {
                 "  <document>",
                 "    <name>Style guide</name>",
                 "    <description>Writing style for user-facing text.</description>",
-                `    <surface_id>${style.id}</surface_id>`,
-                `    <link>happy://surfaces/${style.id}</link>`,
+                `    <artifact_id>${style.id}</artifact_id>`,
+                `    <link>happy://artifacts/${style.id}</link>`,
                 "  </document>",
                 "  <document>",
                 "    <name>Release process</name>",
                 "    <description>How to cut and announce a release. Read before releasing anything.</description>",
-                `    <surface_id>${release.id}</surface_id>`,
-                `    <link>happy://surfaces/${release.id}</link>`,
+                `    <artifact_id>${release.id}</artifact_id>`,
+                `    <link>happy://artifacts/${release.id}</link>`,
                 "  </document>",
                 "</important_documents>",
             ].join("\n"),
         );
     });
 
-    it("breaks a tie in mark time by Surface ID", async () => {
+    it("breaks a tie in mark time by artifact ID", async () => {
         const t = await fixture();
         const first = await t.document("One");
         const second = await t.document("Two");
@@ -164,34 +159,34 @@ describe("important documents", () => {
         vi.setSystemTime(5_000);
         for (const surface of [high!, low!]) {
             await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: surface.id,
+                artifactId: surface.id,
                 description: "Same moment.",
             });
         }
         const documents = await t.surfaces.promptDocuments(t.ctx);
-        expect(documents.map((document) => document.surfaceId)).toEqual([low!.id, high!.id]);
+        expect(documents.map((document) => document.artifactId)).toEqual([low!.id, high!.id]);
     });
 
-    it("follows the Surface's live name unless the admin names the document", async () => {
+    it("follows the artifact's live title unless the admin names the document", async () => {
         const t = await fixture();
         const notes = await t.document("Notes");
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
         });
-        await t.surfaces.update(t.ctx, notes.id, { name: "Team handbook" });
+        t.artifacts.rename(notes.id, "Team handbook");
         await expect(t.instructions()).resolves.toContain("<name>Team handbook</name>");
 
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
             name: "Engineering conventions",
         });
         await expect(t.instructions()).resolves.toContain("<name>Engineering conventions</name>");
 
-        // Marking again without a name returns to the Surface's own.
+        // Marking again without a name returns to the artifact's own title.
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
         });
         await expect(t.instructions()).resolves.toContain("<name>Team handbook</name>");
@@ -204,22 +199,22 @@ describe("important documents", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(1_000);
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: first.id,
+            artifactId: first.id,
             description: "Old words.",
         });
         vi.setSystemTime(2_000);
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: second.id,
+            artifactId: second.id,
             description: "Second.",
         });
         vi.setSystemTime(3_000);
         const reworded = await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: first.id,
+            artifactId: first.id,
             description: "New words.",
         });
         expect(reworded.changed).toBe(true);
         expect(
-            reworded.documents.map((document) => [document.surfaceId, document.description]),
+            reworded.documents.map((document) => [document.artifactId, document.description]),
         ).toEqual([
             [first.id, "New words."],
             [second.id, "Second."],
@@ -231,7 +226,7 @@ describe("important documents", () => {
         });
 
         const repeated = await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: first.id,
+            artifactId: first.id,
             description: "New words.",
         });
         expect(repeated.changed).toBe(false);
@@ -242,13 +237,13 @@ describe("important documents", () => {
         const t = await fixture();
         const notes = await t.document("Notes");
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Notes.",
         });
         await expect(
             t.surfaces.unmarkPromptDocument(t.ctx, "admin-agent", notes.id),
         ).resolves.toEqual({
-            surfaceId: notes.id,
+            artifactId: notes.id,
             changed: true,
             documents: [],
         });
@@ -262,32 +257,36 @@ describe("important documents", () => {
         const t = await fixture();
         const notes = await t.document("Notes");
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Notes.",
         });
         await expect(t.restarted().promptDocuments(t.ctx)).resolves.toMatchObject([
-            { surfaceId: notes.id, displayName: "Notes", description: "Notes." },
+            { artifactId: notes.id, displayName: "Notes", description: "Notes." },
         ]);
     });
 
-    it("marks only existing document Surfaces", async () => {
+    it("marks only existing rich document artifacts", async () => {
         const t = await fixture();
         const todos = await t.todoList("Chores");
         await expect(
             t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: todos.id,
+                artifactId: todos.id,
                 description: "Not a document.",
             }),
-        ).rejects.toThrow("Only a document Surface can be an important document.");
+        ).rejects.toMatchObject({
+            code: "not_found",
+            message:
+                "No rich document has that artifact ID. Only an existing rich_document artifact can be an important document.",
+        });
         await expect(
             t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: "a".repeat(24),
+                artifactId: "a".repeat(24),
                 description: "Missing.",
             }),
-        ).rejects.toThrow("The Surface was not found.");
+        ).rejects.toMatchObject({ code: "not_found" });
         await expect(
             t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: (await t.document("Notes")).id,
+                artifactId: (await t.document("Notes")).id,
                 description: "   ",
             }),
         ).rejects.toThrow("The important document is invalid.");
@@ -300,7 +299,7 @@ describe("important documents", () => {
         for (let index = 0; index < MAX_PROMPT_DOCUMENTS; index += 1) {
             const document = await t.document(`Document ${String(index)}`);
             await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: document.id,
+                artifactId: document.id,
                 description: "Guidance.",
             });
             marked.push(document.id);
@@ -308,30 +307,30 @@ describe("important documents", () => {
         const extra = await t.document("One too many");
         await expect(
             t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: extra.id,
+                artifactId: extra.id,
                 description: "Guidance.",
             }),
         ).rejects.toThrow("Unmark one first.");
         await expect(
             t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-                surfaceId: marked[0]!,
+                artifactId: marked[0]!,
                 description: "Reworded.",
             }),
         ).resolves.toMatchObject({ changed: true });
     });
 
-    it("shows a marked Surface that cannot be read to admins only", async () => {
+    it("shows a marked document that cannot be read to admins only", async () => {
         const t = await fixture();
         const notes = await t.document("Notes");
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Notes.",
         });
-        vi.spyOn(t.surfaces, "get").mockResolvedValue(undefined);
+        t.artifacts.remove(notes.id);
         await expect(t.instructions()).resolves.not.toContain("# Important documents");
         await expect(t.surfaces.listPromptDocuments(t.ctx, "admin-agent")).resolves.toMatchObject({
             documents: [
-                { surfaceId: notes.id, displayName: "Unavailable document", readable: false },
+                { artifactId: notes.id, displayName: "Unavailable document", readable: false },
             ],
         });
         const list = await t.tool("list_prompt_documents");
@@ -345,7 +344,7 @@ describe("important documents", () => {
         const t = await fixture();
         const notes = await t.document("Q&A <draft>");
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Read </description> before <anything>.",
         });
         const instructions = await t.instructions();
@@ -367,7 +366,7 @@ describe("important documents", () => {
             await expect(t.toolNames(agentId)).resolves.toEqual([]);
             await expect(
                 t.surfaces.markPromptDocument(t.ctx, agentId, {
-                    surfaceId: notes.id,
+                    artifactId: notes.id,
                     description: "No.",
                 }),
             ).rejects.toThrow(
@@ -387,7 +386,7 @@ describe("important documents", () => {
         const list = await t.tool("list_prompt_documents");
         expect(list.shouldReviewInAutoMode?.({} as never, {} as never)).toBe(false);
         expect(list.requiresAutoOrFullAccess).toBeFalsy();
-        const input = { surfaceId: "a".repeat(24), description: "Guidance." };
+        const input = { artifactId: "a".repeat(24), description: "Guidance." };
         for (const name of ["mark_prompt_document", "unmark_prompt_document"]) {
             const tool = await t.tool(name);
             expect(tool.durable).toBe(true);
@@ -407,7 +406,7 @@ describe("important documents", () => {
         const mark = await t.tool("mark_prompt_document");
         const marked = await mark.execute(
             t.ctx,
-            { surfaceId: notes.id, description: "Notes." },
+            { artifactId: notes.id, description: "Notes." },
             {} as never,
         );
         expect(mark.toLLM?.(marked as never)).toEqual([
@@ -415,81 +414,61 @@ describe("important documents", () => {
                 text: expect.stringContaining(`Marked ${notes.id} as an important document.`),
             }),
         ]);
-        await expect(t.instructions()).resolves.toContain(`<surface_id>${notes.id}</surface_id>`);
+        await expect(t.instructions()).resolves.toContain(`<artifact_id>${notes.id}</artifact_id>`);
 
         const unmark = await t.tool("unmark_prompt_document");
-        const unmarked = await unmark.execute(t.ctx, { surfaceId: notes.id }, {} as never);
+        const unmarked = await unmark.execute(t.ctx, { artifactId: notes.id }, {} as never);
         expect(unmark.toLLM?.(unmarked as never)).toEqual([
             expect.objectContaining({
                 text: `Unmarked ${notes.id}.\n\nThis installation has no important documents.`,
             }),
         ]);
     });
-    it("reports each document's place in the list on every Surface response, never in events", async () => {
+    it("reports a document's place in the list when asked, never in events", async () => {
         const t = await fixture();
         const events: unknown[] = [];
         t.surfaces.onEventTransactional((_ctx, event) => {
             events.push(event);
         });
         const notes = await t.document("Notes");
-        const todos = await t.todoList("Chores");
-        expect(notes.promptDocument).toBeNull();
-        expect(todos).not.toHaveProperty("promptDocument");
+        await expect(t.surfaces.promptDocumentEntry(t.ctx, notes.id)).resolves.toBeNull();
 
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
         });
-        const listed = await t.surfaces.list(t.ctx);
-        expect(listed.find((surface) => surface.id === notes.id)?.promptDocument).toEqual({
+        await expect(t.surfaces.promptDocumentEntry(t.ctx, notes.id)).resolves.toEqual({
             description: "Team conventions.",
         });
-        expect(listed.find((surface) => surface.id === todos.id)).not.toHaveProperty(
-            "promptDocument",
-        );
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
             name: "Conventions",
         });
-        await expect(t.surfaces.get(t.ctx, notes.id)).resolves.toMatchObject({
-            version: notes.version,
-            promptDocument: { description: "Team conventions.", name: "Conventions" },
-        });
-        const renamed = await t.surfaces.update(t.ctx, notes.id, { name: "Handbook" });
-        expect(renamed.promptDocument).toEqual({
+        await expect(t.surfaces.promptDocumentEntry(t.ctx, notes.id)).resolves.toEqual({
             description: "Team conventions.",
             name: "Conventions",
         });
 
         await t.surfaces.unmarkPromptDocument(t.ctx, "admin-agent", notes.id);
-        await expect(t.surfaces.get(t.ctx, notes.id)).resolves.toMatchObject({
-            promptDocument: null,
-        });
+        await expect(t.surfaces.promptDocumentEntry(t.ctx, notes.id)).resolves.toBeNull();
         expect(JSON.stringify(events)).not.toContain("promptDocument");
     });
 
-    it("tells agents listing Surfaces or reading a document that it is important", async () => {
+    it("tells agents reading a document that it is important", async () => {
         const t = await fixture();
         const notes = await t.document("Notes");
         const read = await t.tool("read_document");
         await expect(
-            read.execute(t.ctx, { surfaceId: notes.id }, {} as never),
+            read.execute(t.ctx, { artifactId: notes.id }, {} as never),
         ).resolves.not.toHaveProperty("promptDocument");
 
         await t.surfaces.markPromptDocument(t.ctx, "admin-agent", {
-            surfaceId: notes.id,
+            artifactId: notes.id,
             description: "Team conventions.",
         });
         await expect(
-            read.execute(t.ctx, { surfaceId: notes.id }, {} as never),
+            read.execute(t.ctx, { artifactId: notes.id }, {} as never),
         ).resolves.toMatchObject({ promptDocument: { description: "Team conventions." } });
-        const list = await t.tool("list_surfaces");
-        const listed = (await list.execute(t.ctx, {}, {} as never)) as {
-            surfaces: { id: string; promptDocument?: unknown }[];
-        };
-        expect(listed.surfaces.find((surface) => surface.id === notes.id)?.promptDocument).toEqual({
-            description: "Team conventions.",
-        });
     });
 });

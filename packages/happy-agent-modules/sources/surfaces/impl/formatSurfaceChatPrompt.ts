@@ -2,7 +2,7 @@ import type { Surface } from "@slopus/happy-agent-client";
 
 /** How a Surface chat names its Surface, reads its current state, and works on it. */
 type SurfaceChatGuide = {
-    /** What the Surface is, as in "the todo list "Errands"". */
+    /** What the Surface is, as in "the vault "Errands"". */
     readonly noun: string;
     /** The tool calls that read the Surface's current state. */
     readonly read: string;
@@ -11,9 +11,6 @@ type SurfaceChatGuide = {
     readonly rules: readonly string[];
 };
 
-const ATTRIBUTION =
-    "Attribute what you add to the person who asked: pass the User ID from the current sender profile as authorUserId, or null when no sender is identified.";
-
 const FIND_SURFACE = "Page through list_surfaces until you find this Surface ID";
 
 /** Reference Surfaces resolve their target only through the catalog read. */
@@ -21,47 +18,6 @@ const findTarget = (kind: string, fields: string) =>
     `${FIND_SURFACE}; its target shows whether the ${kind} is available, with its ${fields}.`;
 
 const GUIDES: Readonly<Record<string, SurfaceChatGuide>> = {
-    todo: {
-        noun: "todo list",
-        read: "Call list_todos with this Surface ID. It returns active todos by default; pass scope completed, deleted, or all to see older items, and follow nextOffset until it is null so you see the whole list.",
-        heading: "Working on the todo list",
-        rules: [
-            "Act on the list instead of describing what you would do: add, edit, check off, or reorder what was asked, then confirm in a line.",
-            "Keep each todo one short plain-text action. Split a long request into several todos rather than writing a paragraph into one.",
-            "Finished means update_todo with status completed. Delete a todo only when someone asks to remove it; its history stays recoverable either way.",
-            "Active text starting with exact `# ` is a section heading, not a task. Do not count headings as work, and start a todo's text with `# ` to make a section.",
-            "create_todo adds at the top. Use reorder_todo with afterId to place a todo under a heading or elsewhere; completed and deleted todos cannot be reordered.",
-            "Every edit needs the todo's version from your latest read. On a conflict, read again and reapply the change to what is there now.",
-            ATTRIBUTION,
-        ],
-    },
-    document: {
-        noun: "document",
-        read: "Call read_document with this Surface ID. It returns the Markdown and the seq it was read at.",
-        heading: "Working on the document",
-        rules: [
-            "You are one of its co-authors, and people may be typing in it right now. Change only what was asked and keep every other line exactly as you read it, so your edit stays a small difference.",
-            "To change part of it, read it, then call edit_document with the exact text to replace and its replacement. To rewrite it, call update_document with the entire new Markdown and the seq from that read. Either way Happy applies only what you changed, so edits people made since your read survive.",
-            "Do not rewrite, reformat, reorder, or clear the document, or remove large parts of it, unless someone explicitly asks.",
-            "Content Markdown cannot show, such as comments or colors, stays in place when you edit the text around it. A write is refused only when the document holds content this version of Happy cannot represent; tell the person why instead of trying another way.",
-            "Answer questions about the document from a fresh read, quoting only short passages.",
-            "To restore an earlier version, find it with list_document_versions, read it with read_document and its seq, and write that text with the latest seq.",
-        ],
-    },
-    calendar: {
-        noun: "shared calendar",
-        read: "Call list_calendar_events with this Surface ID, from, to, and timeZone, for the range the question is about, at most 100 days, such as today through the next 14 days for what is coming up. When truncated is true, read a narrower range.",
-        heading: "Working on the calendar",
-        rules: [
-            "Use the IANA time zone the person means, usually their own. If you do not know it and it changes the answer, ask, and say which zone your answer uses.",
-            "Resolve words like tomorrow or next Friday from today's date, and repeat the exact date and time back when you change an event.",
-            "Ask before writing when the date, time, duration, or which of several matching events is unclear. When you assume a detail such as a one-hour length, say so.",
-            "Happy expands recurring events for you; never compute repeats yourself. Every edit or deletion changes the whole series. There are no single-occurrence exceptions, so when someone wants to change one occurrence, explain that and ask how to proceed before changing the series.",
-            "All-day endDate is exclusive: a one-day event on 2026-10-20 ends on 2026-10-21.",
-            "Edits need the event's version from your latest read; on a conflict, read again. Deleting keeps history, and list_calendar_event_versions with update_calendar_event restores an earlier state.",
-            ATTRIBUTION,
-        ],
-    },
     chat: {
         noun: "conversation among people",
         read: "Call list_surface_messages with this Surface ID. It returns the latest messages oldest first; pass beforeSeq to read older pages before summarizing a longer conversation.",
@@ -156,6 +112,6 @@ export function formatSurfaceChatPrompt(surface: Pick<Surface, "id" | "type" | "
         "- Keep replies short and about this Surface. After a change, say what changed in a line instead of repeating the whole Surface.",
         "- Do not explore the repository, files, or shell, or take on unrelated work, unless someone explicitly asks. Your folder is scratch space for what this Surface needs, such as an image for its picture.",
         "- Anyone may ask you to rename this Surface or change its picture; use update_surface with this Surface ID.",
-        "- The only Surface you can create is a document, for the person who sent the current message and only when they ask for one. You cannot change who has joined a Surface, and nothing else you do joins anyone to a Surface or a task.",
+        "- You cannot create a Surface or change who has joined one, and nothing you do joins anyone to a Surface or a task.",
     ].join("\n");
 }

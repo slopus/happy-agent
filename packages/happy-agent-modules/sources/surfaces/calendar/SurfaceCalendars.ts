@@ -106,7 +106,7 @@ export class SurfaceCalendars {
         if (stored === undefined)
             throw new SurfaceError(
                 "not_found",
-                "The calendar event was not found in this Surface.",
+                "The calendar event was not found in this calendar.",
             );
         return readEvent(stored);
     }
@@ -127,6 +127,7 @@ export class SurfaceCalendars {
         const now = Date.now();
         const event = checked(calendarEventSchema, {
             id,
+            artifactId: surfaceId,
             surfaceId,
             authorUserId,
             title: input.title ?? "",
@@ -194,6 +195,7 @@ export class SurfaceCalendars {
         await this.notify(ctx, {
             type: "calendar_event.updated",
             payload: {
+                artifactId: surfaceId,
                 surfaceId,
                 eventId: id,
                 previousVersion: current.version,
@@ -224,7 +226,7 @@ export class SurfaceCalendars {
                 afterVersion ?? "",
                 limit + 1,
             )
-        ).map((row) => checked(calendarEventRevisionSchema, row));
+        ).map(readRevision);
         const versions = rows.slice(0, limit);
         return {
             versions,
@@ -242,7 +244,7 @@ export class SurfaceCalendars {
         const row = await this.kv.read(ctx, `calendar-revision.${surfaceId}.${id}.${version}`);
         if (row === undefined)
             throw new SurfaceError("not_found", "The calendar event revision was not found.");
-        return checked(calendarEventRevisionSchema, row);
+        return readRevision(row);
     }
 
     async #save(ctx: Context, event: CalendarEvent, actor: Actor): Promise<void> {
@@ -272,8 +274,14 @@ export class SurfaceCalendars {
     }
 }
 
+/** Events stored before calendars were artifacts name their calendar only as `surfaceId`. */
 function readEvent(value: unknown): CalendarEvent {
-    return checked(calendarEventSchema, value);
+    const event = checked(calendarEventSchema, value);
+    return { ...event, artifactId: event.surfaceId };
+}
+function readRevision(value: unknown): CalendarEventRevision {
+    const revision = checked(calendarEventRevisionSchema, value);
+    return { ...revision, event: { ...revision.event, artifactId: revision.event.surfaceId } };
 }
 function echo(mutationId?: string) {
     return mutationId === undefined ? {} : { mutationId };

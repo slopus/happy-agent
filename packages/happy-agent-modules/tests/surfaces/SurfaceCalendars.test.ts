@@ -5,7 +5,6 @@ import {
 } from "@slopus/happy-agent-base";
 import type { CalendarEvent, CalendarTimingInput } from "@slopus/happy-agent-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -15,8 +14,8 @@ import type { TeamModule } from "../../sources/team/index.js";
 import { DurableFunctionsModule } from "../../sources/durableFunctions/index.js";
 import { SurfacesModule, type SurfaceEvent } from "../../sources/surfaces/index.js";
 import { SurfacesPersistence } from "../../sources/surfaces/persistence/SurfacesPersistence.js";
-import { formatSurfaceChatPrompt } from "../../sources/surfaces/impl/formatSurfaceChatPrompt.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "./support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -28,6 +27,7 @@ afterEach(() => {
 
 async function fixture() {
     const durable = new DurableFunctionsModule();
+    const artifacts = new FakeArtifacts();
     const surfaces = new SurfacesModule(
         durable,
         {
@@ -40,7 +40,7 @@ async function fixture() {
                 id === "admin" ? { isAdmin: true, status: "active" } : undefined,
         } as unknown as BotsModule,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined } as unknown as ArtifactsModule,
+        artifacts.asModule(),
         {
             resolve: vi.fn(async () => ({})),
             shouldReviewPath: vi.fn(async () => false),
@@ -62,8 +62,8 @@ async function fixture() {
     });
     const kv = new SurfacesPersistence(db.database).kv();
     const ctx = db.context;
-    const calendar = await surfaces.create(ctx, { type: "calendar", name: "Team" }, "alice");
-    return { surfaces, hooks, ctx, kv, events, calendar };
+    const calendar = await artifacts.create(ctx, "calendar", "Team", { userId: "alice" });
+    return { surfaces, artifacts, hooks, ctx, kv, events, calendar };
 }
 
 const actor = { userId: "alice", agentId: null };
@@ -75,8 +75,8 @@ const timed: CalendarTimingInput = {
 };
 const october = { from: Date.UTC(2026, 8, 28), to: Date.UTC(2026, 10, 9), timeZone: "UTC" };
 
-describe("calendar Surfaces", () => {
-    it("creates idempotently, reads a range, and rejects other Surface types", async () => {
+describe("calendar artifacts", () => {
+    it("creates idempotently, reads a range, and rejects other artifact types", async () => {
         const f = await fixture();
         const id = "e4k8m2q9w1e5r7y3u6i0o2p4";
         const event = await f.surfaces.createCalendarEvent(
@@ -111,8 +111,9 @@ describe("calendar Surfaces", () => {
                 "bob",
             ),
         ).toEqual(event);
-        expect(f.events.map((e) => e.type)).toEqual(["surface.created", "calendar_event.created"]);
-        expect(f.events[1]!.payload).toEqual({ event, mutationId: "m" });
+        expect(event.artifactId).toBe(f.calendar.id);
+        expect(f.events.map((e) => e.type)).toEqual(["calendar_event.created"]);
+        expect(f.events[0]!.payload).toEqual({ event, mutationId: "m" });
 
         const range = await f.surfaces.listCalendar(f.ctx, f.calendar.id, october);
         expect(range.events).toEqual([event]);
@@ -122,7 +123,7 @@ describe("calendar Surfaces", () => {
         expect(limited).toMatchObject({ truncated: true, events: [event] });
         expect(limited.occurrences).toHaveLength(2);
 
-        const todo = await f.surfaces.create(f.ctx, { type: "todo", name: "List" }, "alice");
+        const todo = await f.artifacts.create(f.ctx, "todo", "List", { userId: "alice" });
         await expect(f.surfaces.listCalendar(f.ctx, todo.id, october)).rejects.toMatchObject({
             code: "not_found",
         });
@@ -293,7 +294,7 @@ describe("calendar Surfaces", () => {
         expect(page.nextAfterVersion).toBe(page.versions[1]!.event.version);
     });
 
-    it("gives models local ISO times, replays creation, and names the calendar in its chat", async () => {
+    it("gives models local ISO times and replays creation", async () => {
         const f = await fixture();
         const agentKv = f.kv.scoped("agent");
         await agentKv.write(f.ctx, "owner", "alice");
@@ -305,7 +306,7 @@ describe("calendar Surfaces", () => {
         expect(tools.some((item) => item.name === "create_calendar_surface")).toBe(false);
         const call = { kv: f.kv.scoped("create-call") } as never;
         const input = {
-            surfaceId: f.calendar.id,
+            artifactId: f.calendar.id,
             title: "Planning",
             timing: {
                 kind: "timed",
@@ -335,7 +336,7 @@ describe("calendar Surfaces", () => {
         const listed = (await tool("list_calendar_events").execute(
             f.ctx,
             {
-                surfaceId: f.calendar.id,
+                artifactId: f.calendar.id,
                 from: "2026-10-24",
                 to: "2026-10-27",
                 timeZone: "America/New_York",
@@ -351,7 +352,7 @@ describe("calendar Surfaces", () => {
         const moved = (await tool("update_calendar_event").execute(
             f.ctx,
             {
-                surfaceId: f.calendar.id,
+                artifactId: f.calendar.id,
                 eventId: created.id,
                 version: created.version,
                 timing: {
@@ -364,17 +365,10 @@ describe("calendar Surfaces", () => {
             {} as never,
         )) as { timing: { end: string } };
         expect(moved.timing.end).toBe("2026-10-19T11:00:00+02:00");
-        expect(formatSurfaceChatPrompt(f.calendar)).toContain("shared calendar");
-        expect(formatSurfaceChatPrompt(f.calendar)).toContain("list_calendar_events");
         const admin = await f.hooks.tools!(f.ctx, {
             agent: { id: "admin" },
             kv: agentKv,
         } as AgentModuleScope);
-        const surface = await admin
-            .find((item) => item.name === "create_calendar_surface")!
-            .execute(f.ctx, { name: "Admin calendar", creatorUserId: "bob" }, {
-                kv: f.kv.scoped("surface-call"),
-            } as never);
-        expect(surface).toMatchObject({ type: "calendar", members: [{ userId: "bob" }] });
+        expect(admin.some((item) => item.name === "create_calendar_surface")).toBe(false);
     });
 });

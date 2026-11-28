@@ -20,7 +20,7 @@ interface PromptDocumentRow {
     readonly updated_at: unknown;
 }
 
-/** Every marked document, oldest mark first, ties broken by Surface ID. */
+/** Every marked document, oldest mark first, ties broken by artifact ID. */
 export async function readPromptDocuments(ctx: Context): Promise<PromptDocumentRecord[]> {
     const rows = await agentDatabaseRows<PromptDocumentRow>(
         ctx.db,
@@ -35,13 +35,13 @@ export async function readPromptDocuments(ctx: Context): Promise<PromptDocumentR
 /** One document's entry, or undefined when it is not marked. */
 export async function readPromptDocument(
     ctx: Context,
-    surfaceId: string,
+    artifactId: string,
 ): Promise<PromptDocumentRecord | undefined> {
     const rows = await agentDatabaseRows<PromptDocumentRow>(
         ctx.db,
         sql`SELECT surface_id, name, description, marked_at, marked_by_agent_id, updated_at
             FROM ${sql.raw(PROMPT_DOCUMENTS_TABLE)}
-            WHERE surface_id = ${surfaceId}`,
+            WHERE surface_id = ${artifactId}`,
     );
     return rows[0] === undefined ? undefined : toRecord(rows[0]);
 }
@@ -58,7 +58,7 @@ export async function writePromptDocument(
         ctx.db,
         sql`INSERT INTO ${sql.raw(PROMPT_DOCUMENTS_TABLE)}
                 (surface_id, name, description, marked_at, marked_by_agent_id, updated_at)
-            VALUES (${record.surfaceId}, ${record.name}, ${record.description},
+            VALUES (${record.artifactId}, ${record.name}, ${record.description},
                 ${record.markedAt}, ${record.markedByAgentId}, ${record.updatedAt})
             ON CONFLICT (surface_id) DO UPDATE SET
                 name = EXCLUDED.name,
@@ -70,11 +70,11 @@ export async function writePromptDocument(
 }
 
 /** Whether a document was marked and is now not. */
-export async function deletePromptDocument(ctx: Context, surfaceId: string): Promise<boolean> {
+export async function deletePromptDocument(ctx: Context, artifactId: string): Promise<boolean> {
     const rows = await agentDatabaseRows<{ readonly surface_id: unknown }>(
         ctx.db,
         sql`DELETE FROM ${sql.raw(PROMPT_DOCUMENTS_TABLE)}
-            WHERE surface_id = ${surfaceId}
+            WHERE surface_id = ${artifactId}
             RETURNING surface_id`,
     );
     return rows.length > 0;
@@ -83,7 +83,7 @@ export async function deletePromptDocument(ctx: Context, surfaceId: string): Pro
 /** A stored row this module cannot read stops the work rather than vanishing from the list. */
 function toRecord(row: PromptDocumentRow): PromptDocumentRecord {
     const record = {
-        surfaceId: row.surface_id,
+        artifactId: row.surface_id,
         name: row.name,
         description: row.description,
         markedAt: Number(row.marked_at),

@@ -7,7 +7,7 @@ afterEach(async () => {
 });
 
 it("preserves heading prefixes as plain todo text through ordinary edits, ordering, states, and history", async () => {
-    let surfaceId = "";
+    let artifactId = "";
     let called = false;
     const gym = await createAgentGym({
         inference(request) {
@@ -21,7 +21,7 @@ it("preserves heading prefixes as plain todo text through ordinary edits, orderi
                         type: "tool_call",
                         name: "create_todo",
                         arguments: {
-                            surfaceId,
+                            artifactId,
                             text: "#  Section with retained spacing  ",
                             authorUserId: null,
                         },
@@ -31,12 +31,12 @@ it("preserves heading prefixes as plain todo text through ordinary edits, orderi
         },
     });
     running.push(gym);
-    surfaceId = (await gym.client.createSurface({ type: "todo", name: "Sections" })).surface.id;
+    artifactId = (await gym.client.createArtifact({ type: "todo", title: "Sections" })).artifact.id;
     const texts = ["## Title", " # Title", "#\tTitle", "#Title", "Regular task"];
     const ordinaryIds: string[] = [];
     for (const text of texts)
-        ordinaryIds.push((await gym.client.createTodo(surfaceId, { text })).todo.id);
-    expect((await gym.client.listTodos(surfaceId)).todos.map((todo) => todo.text)).toEqual(
+        ordinaryIds.push((await gym.client.createArtifactTodo(artifactId, { text })).todo.id);
+    expect((await gym.client.listArtifactTodos(artifactId)).todos.map((todo) => todo.text)).toEqual(
         [...texts].reverse(),
     );
 
@@ -44,29 +44,29 @@ it("preserves heading prefixes as plain todo text through ordinary edits, orderi
         "Add a section heading with text #  Section with retained spacing  and no author attribution.",
         { permissionMode: "full_access" },
     );
-    const heading = (await gym.client.listTodos(surfaceId)).todos[0]!;
+    const heading = (await gym.client.listArtifactTodos(artifactId)).todos[0]!;
     expect(heading.text).toBe("#  Section with retained spacing  ");
     expect(heading.status).toBe("active");
     const moved = (
-        await gym.client.reorderTodo(
-            surfaceId,
+        await gym.client.reorderArtifactTodo(
+            artifactId,
             heading.id,
             { afterId: ordinaryIds[0]! },
             { ifMatch: heading.version },
         )
     ).todo;
-    expect((await gym.client.listTodos(surfaceId)).todos.at(-1)).toEqual(moved);
+    expect((await gym.client.listArtifactTodos(artifactId)).todos.at(-1)).toEqual(moved);
     const edited = (
-        await gym.client.updateTodo(
-            surfaceId,
+        await gym.client.updateArtifactTodo(
+            artifactId,
             heading.id,
             { text: "Now an ordinary task" },
             { ifMatch: moved.version },
         )
     ).todo;
     const completed = (
-        await gym.client.updateTodo(
-            surfaceId,
+        await gym.client.updateArtifactTodo(
+            artifactId,
             heading.id,
             { text: "# Historical section", status: "completed" },
             { ifMatch: edited.version },
@@ -74,21 +74,21 @@ it("preserves heading prefixes as plain todo text through ordinary edits, orderi
     ).todo;
     expect(completed.text).toBe("# Historical section");
     const deleted = (
-        await gym.client.deleteTodo(surfaceId, heading.id, { ifMatch: completed.version })
+        await gym.client.deleteArtifactTodo(artifactId, heading.id, { ifMatch: completed.version })
     ).todo;
     const versions = [heading, moved, edited, completed, deleted];
     expect(
-        (await gym.client.listTodoVersions(surfaceId, heading.id)).versions.map(
+        (await gym.client.listArtifactTodoVersions(artifactId, heading.id)).versions.map(
             (revision) => revision.todo,
         ),
     ).toEqual(versions);
     await gym.restart();
     expect(
-        (await gym.client.listTodoVersions(surfaceId, heading.id)).versions.map(
+        (await gym.client.listArtifactTodoVersions(artifactId, heading.id)).versions.map(
             (revision) => revision.todo,
         ),
     ).toEqual(versions);
-    expect((await gym.client.getTodo(surfaceId, heading.id)).todo).toEqual(deleted);
+    expect((await gym.client.getArtifactTodo(artifactId, heading.id)).todo).toEqual(deleted);
     expect(gym.errors).toEqual([]);
     expect(gym.inference.unscripted).toEqual([]);
 });

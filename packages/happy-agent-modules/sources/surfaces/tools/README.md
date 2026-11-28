@@ -1,11 +1,12 @@
 # Surface model tools
 
-One fixed common array serves every model. Todo operations name their Surface instance and use
-current-version guards. `update_surface` renames any Surface or replaces or removes its picture
-from an absolute image path; it is reviewed in Auto, elevates only for outside-workspace or
-symlink images, and settles its durable result in the edit's own transaction. A separate fixed
-admin array adds the other type-specific creation tools and user administration only for actual
-active admin bots. Every mutation owns its permission policy.
+One fixed common array serves every model. Todo lists, documents, and calendars are artifacts:
+their tools take the `artifactId` of a live artifact of that type, which `create_artifact`
+makes, and todo operations use current-version guards. `update_surface` renames any Surface or
+replaces or removes its picture from an absolute image path; it is reviewed in Auto, elevates
+only for outside-workspace or symlink images, and settles its durable result in the edit's own
+transaction. A separate fixed admin array adds the type-specific Surface creation tools and user
+administration only for actual active admin bots. Every mutation owns its permission policy.
 
 Document tools read the Markdown projection at the latest or an earlier `seq`, write full
 replacement Markdown against the `seq` the model read, replace exact text in the latest version,
@@ -22,15 +23,9 @@ a backslash; a quote shows it as its mark alone. Spaces at the edges of a line s
 nothing and are left out; a block keeps them until an agent rewrites it. Reads skip review;
 writes require shared-data Auto review without filesystem elevation.
 
-`create_document_surface` is in the document array, so every agent can make a document. An agent
-names the person it is working for as the creator, or null when it works for nobody, and anything
-else is refused with the value to pass; an active admin bot may name anyone. Standalone mode has
-only the local person, so only null is accepted there. Creation is reviewed in Auto and has the
-same optional managed-image boundary as todo creation.
-
 Calendar tools live in their own fixed array merged into the common one. They read and write
 timed values as local ISO 8601 date-times in an IANA zone, list occurrences the daemon expanded,
-and restore history through ordinary update. Admin bots also receive `create_calendar_surface`.
+and restore history through ordinary update.
 
 `read_system_monitor` is an ordinary read tool with no Auto review. It reads a shared daemon-host
 snapshot and presents CPU, GPU, memory, disk, and top-five CPU/memory process summaries. Active

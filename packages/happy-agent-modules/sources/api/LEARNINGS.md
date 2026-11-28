@@ -564,3 +564,15 @@ agent's running run as `aborted/abort` when Events is not answering it, announce
 `run.finished`, and bumps the agent's version. A manual compaction's run is skipped, since the
 abort already cancelled the compaction and Compactions ends that run. A failure here is logged;
 the stop was already accepted.
+
+## Collaborative artifacts take their content routes and keep the old ones inert
+
+When todo lists, documents, and calendars became artifacts, their content routes moved under
+`/v0/artifacts/:artifactId/todos`, `/calendar`, and `/document`, matched before the generic
+artifact routes. The old `/v0/surfaces/todo`, `/document`, and `/calendar` routes answer 404,
+and creating a Surface of those types answers 400 pointing at `POST /v0/artifacts`, so an older
+client fails clearly instead of writing somewhere nobody reads. Every artifact response for a
+rich document carries `promptDocument`, and viewers accept an artifact target that is readable
+while the artifact is not deleted. Health reports `collaborativeArtifacts` only when both the
+artifacts and Surfaces modules are installed, because one owns the catalog and the other the
+content.

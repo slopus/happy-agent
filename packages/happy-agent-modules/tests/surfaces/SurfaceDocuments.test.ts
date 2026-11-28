@@ -9,7 +9,6 @@ import type { SurfaceDocumentLiveFrame } from "@slopus/happy-agent-client";
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -21,6 +20,7 @@ import { SurfacesModule } from "../../sources/surfaces/index.js";
 import { DOCUMENT_FRAGMENT } from "../../sources/surfaces/documents/documentEditor.js";
 import { SurfacesPersistence } from "../../sources/surfaces/persistence/SurfacesPersistence.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "./support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -42,13 +42,14 @@ async function fixture() {
         getUser: async (_ctx: unknown, id: string) =>
             ["alice", "bob"].includes(id) ? { id, authentication: "jwt" } : undefined,
     } as unknown as TeamModule;
+    const artifacts = new FakeArtifacts();
     const make = (functions = durable) =>
         new SurfacesModule(
             functions,
             team,
             bots,
             { get: async () => undefined } as unknown as TasksModule,
-            { get: async () => undefined } as unknown as ArtifactsModule,
+            artifacts.asModule(),
             {
                 resolve: async () => ({}),
                 shouldReviewPath: async () => false,
@@ -85,19 +86,13 @@ async function fixture() {
             again.beforeStart(db.context, {} as AgentSystemRef);
             return again;
         },
-        document: (text?: string, mutationId?: string) =>
-            surfaces.create(
-                db.context,
-                {
-                    type: "document",
-                    name: "Notes",
-                    ...(text === undefined ? {} : { text }),
-                    ...(mutationId === undefined ? {} : { mutationId }),
-                },
-                "bob",
-                undefined,
-                alice,
-            ),
+        artifacts,
+        /** A rich document artifact Bob made; its content starts with the artifact. */
+        document: (text?: string) =>
+            artifacts.create(db.context, "rich_document", "Notes", {
+                userId: "bob",
+                ...(text === undefined ? {} : { text }),
+            }),
     };
 }
 
@@ -129,21 +124,21 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe("collaborative document content", () => {
     it("starts with optional Markdown as change 1 and reports seq-derived versions", async () => {
         const t = await fixture();
-        const notes = await t.document("# Notes\n", "create");
+        const notes = await t.document("# Notes\n");
         const reading = await t.surfaces.document(t.ctx, notes.id);
         expect(reading.document).toMatchObject({
             text: "# Notes\n",
             seq: 1,
             authorUserId: "bob",
-            lastEditorUserId: "alice",
+            lastEditorUserId: "bob",
         });
         expect(await t.surfaces.documentChanges(t.ctx, notes.id)).toEqual({
             updates: [
                 {
                     seq: 1,
-                    actor: t.alice,
+                    actor: { userId: "bob", agentId: null },
                     source: "api",
-                    mutationId: "create",
+                    mutationId: null,
                     createdAt: reading.document.updatedAt,
                     size: expect.any(Number),
                 },
@@ -258,6 +253,7 @@ describe("collaborative document content", () => {
                 frame: {
                     type: "document.update",
                     data: {
+                        artifactId: notes.id,
                         surfaceId: notes.id,
                         seq: 2,
                         update: typed,
@@ -407,6 +403,7 @@ describe("collaborative document content", () => {
         await t.surfaces.unsubscribeDocument(t.ctx, notes.id, "streama");
         expect(t.frames.map((entry) => entry.streamId).sort()).toEqual(["streamb", "streamc"]);
         expect(t.frames[0]!.frame.data).toEqual({
+            artifactId: notes.id,
             surfaceId: notes.id,
             clientKey,
             revision: 2,
@@ -475,12 +472,12 @@ describe("collaborative document content", () => {
             expect(tool(name).shouldRunInFullAccessInAutoMode, name).toBeUndefined();
         }
         expect(
-            tool("update_document").describeAutoPermissionAction!({ surfaceId: "x" }, t.ctx),
+            tool("update_document").describeAutoPermissionAction!({ artifactId: "x" }, t.ctx),
         ).toContain("shared data write");
         const notes = await t.document("# Plan\n\nFirst paragraph.\n\nSecond paragraph.\n");
         const read = (await tool("read_document").execute(
             t.ctx,
-            { surfaceId: notes.id },
+            { artifactId: notes.id },
             {} as never,
         )) as {
             document: { seq: number; text: string };
@@ -501,7 +498,7 @@ describe("collaborative document content", () => {
         const written = (await tool("update_document").execute(
             t.ctx,
             {
-                surfaceId: notes.id,
+                artifactId: notes.id,
                 seq: read.document.seq,
                 text: read.document.text.replace("Second", "Revised second"),
             },
@@ -515,21 +512,21 @@ describe("collaborative document content", () => {
         expect(
             await tool("update_document").execute(
                 t.ctx,
-                { surfaceId: notes.id, seq: 3, text: written.document.text },
+                { artifactId: notes.id, seq: 3, text: written.document.text },
                 {} as never,
             ),
         ).toMatchObject({ changed: false, document: { seq: 3 } });
         await expect(
             tool("update_document").execute(
                 t.ctx,
-                { surfaceId: notes.id, seq: 4, text: "x" },
+                { artifactId: notes.id, seq: 4, text: "x" },
                 {} as never,
             ),
         ).rejects.toMatchObject({ code: "invalid_request" });
         expect(
             await tool("list_document_versions").execute(
                 t.ctx,
-                { surfaceId: notes.id, limit: 2 },
+                { artifactId: notes.id, limit: 2 },
                 {} as never,
             ),
         ).toMatchObject({
@@ -558,7 +555,7 @@ describe("collaborative document content", () => {
         await expect(
             tool("update_document").execute(
                 t.ctx,
-                { surfaceId: notes.id, seq: 4, text: "Replaced" },
+                { artifactId: notes.id, seq: 4, text: "Replaced" },
                 {} as never,
             ),
         ).rejects.toMatchObject({

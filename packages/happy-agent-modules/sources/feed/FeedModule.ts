@@ -121,6 +121,7 @@ export class FeedModule implements AgentModule {
     readonly #tasks: TasksModule;
     readonly #bots: BotsModule;
     readonly #surfaces: SurfacesModule;
+    readonly #artifacts: ArtifactsModule;
     readonly #projects: ProjectsModule;
     readonly #workspaces: WorkspacesModule;
     readonly #listeners = new Set<(ctx: Context, event: FeedEvent) => void>();
@@ -141,6 +142,7 @@ export class FeedModule implements AgentModule {
         this.#tasks = tasks;
         this.#bots = bots;
         this.#surfaces = surfaces;
+        this.#artifacts = artifacts;
         this.#projects = projects;
         this.#workspaces = workspaces;
 
@@ -220,11 +222,13 @@ export class FeedModule implements AgentModule {
                     occurredAt: surface.updatedAt,
                 });
             } else if (event.type === "todo.created") {
+                // A todo list is an artifact; its new todos are changes to it.
                 const { todo } = event.payload;
+                const list = todo.artifactId ?? todo.surfaceId;
                 await this.#record(ctx, {
-                    subject: { type: "surface", id: todo.surfaceId },
+                    subject: { type: "artifact", id: list },
                     latest: { type: "todo.created", todoId: todo.id },
-                    clusters: [`surface:${todo.surfaceId}`],
+                    clusters: await this.#contentClusters(ctx, list),
                     actor: actor ?? { userId: todo.authorUserId ?? null, agentId: null },
                     occurredAt: todo.createdAt,
                 });
@@ -241,9 +245,9 @@ export class FeedModule implements AgentModule {
             );
             if (!started) return;
             await this.#record(ctx, {
-                subject: { type: "surface", id: change.surfaceId },
+                subject: { type: "artifact", id: change.surfaceId },
                 latest: { type: "document.edited", seq: change.seq },
-                clusters: [`surface:${change.surfaceId}`],
+                clusters: await this.#contentClusters(ctx, change.surfaceId),
                 actor: change.actor,
                 occurredAt: change.at,
             });
@@ -661,6 +665,11 @@ export class FeedModule implements AgentModule {
         if (parsed === undefined || !(await this.#exists(ctx, parsed))) return undefined;
         const state = parsed.kind === "everything" ? (choice ?? "subscribed") : (choice ?? null);
         return { cluster, kind: parsed.kind, state, lastAt };
+    }
+
+    /** A todo list's or rich document's clusters: those of the artifact's source. */
+    async #contentClusters(ctx: Context, artifactId: string): Promise<string[]> {
+        return artifactClusters((await this.#artifacts.get(ctx, artifactId))?.source);
     }
 
     /** Whether the task, bot, Surface, project, or workspace a cluster names still exists. */

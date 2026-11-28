@@ -66,7 +66,7 @@ const toolRevision = Type.Object({
     }),
     source: Type.Union([Type.Literal("api"), Type.Literal("tool")]),
 });
-const identity = { surfaceId: surfaceIdSchema, eventId: cuid2Schema };
+const identity = { artifactId: surfaceIdSchema, eventId: cuid2Schema };
 const guard = { ...identity, version: resourceVersionSchema };
 const editable = {
     title: calendarEventTitleSchema,
@@ -105,10 +105,10 @@ export function calendarTools(
                 "upcoming meetings",
                 "what is on the calendar",
             ],
-            description: `List the event occurrences of one calendar Surface that overlap a range of at most 100 days, with the events they belong to. Give from and to as local dates (YYYY-MM-DD, meaning midnight) or local date-times in timeZone, the IANA zone the person thinks in. Happy expands recurring events for you; never compute repeats yourself. Occurrence times are written in timeZone with offsets, as {kind:'timed', start, end} or all-day dates; each names its eventId and index in the series. Event timing is written in the event's own zone. Keep event versions for guarded edits. At most ${TOOL_MAX_OCCURRENCES} occurrences are returned in time order; when truncated is true, read a narrower range.`,
+            description: `List the event occurrences of one calendar artifact that overlap a range of at most 100 days, with the events they belong to. Give from and to as local dates (YYYY-MM-DD, meaning midnight) or local date-times in timeZone, the IANA zone the person thinks in. Happy expands recurring events for you; never compute repeats yourself. Occurrence times are written in timeZone with offsets, as {kind:'timed', start, end} or all-day dates; each names its eventId and index in the series. Event timing is written in the event's own zone. Keep event versions for guarded edits. At most ${TOOL_MAX_OCCURRENCES} occurrences are returned in time order; when truncated is true, read a narrower range.`,
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     from: Type.String({ minLength: 10, maxLength: 40 }),
                     to: Type.String({ minLength: 10, maxLength: 40 }),
                     timeZone: calendarTimeZoneSchema,
@@ -140,7 +140,7 @@ export function calendarTools(
             execute: async (ctx, input) => {
                 const range = await surfaces.listCalendar(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     {
                         from: parseToolBoundary(input.from, input.timeZone, "from"),
                         to: parseToolBoundary(input.to, input.timeZone, "to"),
@@ -178,10 +178,10 @@ export function calendarTools(
                 "add appointment",
                 "recurring event",
             ],
-            description: `Add an event to one calendar Surface. ${TIMING_RULES} ${RECURRENCE_RULES} The title may be empty. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. This never joins anyone to the Surface.`,
+            description: `Add an event to one calendar artifact. ${TIMING_RULES} ${RECURRENCE_RULES} The title may be empty. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. This never shares the calendar with anyone.`,
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     title: Type.Optional(editable.title),
                     notes: Type.Optional(editable.notes),
                     location: Type.Optional(editable.location),
@@ -196,14 +196,14 @@ export function calendarTools(
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId }) =>
-                `adding an event to shared calendar Surface ${JSON.stringify(surfaceId)}. Access: shared data write`,
+            describeAutoPermissionAction: ({ artifactId }) =>
+                `adding an event to shared calendar ${JSON.stringify(artifactId)}. Access: shared data write`,
             execute: async (ctx, input, call) => {
-                const { surfaceId, authorUserId, timing, ...fields } = input;
+                const { artifactId, authorUserId, timing, ...fields } = input;
                 return forModel(
                     await surfaces.createCalendarEvent(
                         ctx,
-                        surfaceId,
+                        artifactId,
                         {
                             ...fields,
                             timing: toolTimingToApi(timing),
@@ -245,13 +245,13 @@ export function calendarTools(
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId, eventId }) =>
-                `editing calendar event ${JSON.stringify(eventId)} in shared Surface ${JSON.stringify(surfaceId)}. Access: shared data write`,
-            execute: async (ctx, { surfaceId, eventId, version, timing, ...edit }) =>
+            describeAutoPermissionAction: ({ artifactId, eventId }) =>
+                `editing calendar event ${JSON.stringify(eventId)} in shared calendar ${JSON.stringify(artifactId)}. Access: shared data write`,
+            execute: async (ctx, { artifactId, eventId, version, timing, ...edit }) =>
                 forModel(
                     await surfaces.mutateCalendarEvent(
                         ctx,
-                        surfaceId,
+                        artifactId,
                         eventId,
                         version,
                         // The module validates that at least one field is being edited.
@@ -279,13 +279,13 @@ export function calendarTools(
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId, eventId }) =>
-                `deleting calendar event ${JSON.stringify(eventId)} from shared Surface ${JSON.stringify(surfaceId)} while preserving its history. Access: shared data write`,
+            describeAutoPermissionAction: ({ artifactId, eventId }) =>
+                `deleting calendar event ${JSON.stringify(eventId)} from shared calendar ${JSON.stringify(artifactId)} while preserving its history. Access: shared data write`,
             execute: async (ctx, input) =>
                 forModel(
                     await surfaces.mutateCalendarEvent(
                         ctx,
-                        input.surfaceId,
+                        input.artifactId,
                         input.eventId,
                         input.version,
                         "delete",
@@ -324,7 +324,7 @@ export function calendarTools(
             execute: async (ctx, input) => {
                 const page = await surfaces.calendarEventVersions(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.eventId,
                     input.afterVersion,
                     input.limit ?? 10,

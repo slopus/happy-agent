@@ -15,8 +15,8 @@ export const promptDocumentDescriptionSchema = Type.String({
 /** One marked document as stored: the admin's words about it, and when and by whom it was marked. */
 export const promptDocumentRecordSchema = Type.Object(
     {
-        surfaceId: surfaceIdSchema,
-        /** Shown instead of the Surface's live name; null follows the Surface. */
+        artifactId: surfaceIdSchema,
+        /** Shown instead of the document's live title; null follows the title. */
         name: Type.Union([surfaceNameSchema, Type.Null()]),
         description: promptDocumentDescriptionSchema,
         /** When it was first marked. Marking it again keeps this, so its place in the list holds. */
@@ -32,10 +32,10 @@ export type PromptDocumentRecord = Static<typeof promptDocumentRecordSchema>;
 export const promptDocumentSchema = Type.Object(
     {
         ...promptDocumentRecordSchema.properties,
-        /** The name the admin gave, or else the Surface's live name. */
+        /** The name the admin gave, or else the document's live title. */
         displayName: surfaceNameSchema,
         link: Type.String({ minLength: 1 }),
-        /** Whether the Surface still exists and is a document, so an agent can read it. */
+        /** Whether the rich document still exists and is not deleted, so an agent can read it. */
         readable: Type.Boolean(),
     },
     { additionalProperties: false },
@@ -44,7 +44,7 @@ export type PromptDocument = Static<typeof promptDocumentSchema>;
 
 export const markPromptDocumentInputSchema = Type.Object(
     {
-        surfaceId: surfaceIdSchema,
+        artifactId: surfaceIdSchema,
         description: promptDocumentDescriptionSchema,
         name: Type.Optional(surfaceNameSchema),
     },
@@ -53,7 +53,7 @@ export const markPromptDocumentInputSchema = Type.Object(
 export type MarkPromptDocumentInput = Static<typeof markPromptDocumentInputSchema>;
 
 export const unmarkPromptDocumentInputSchema = Type.Object(
-    { surfaceId: surfaceIdSchema },
+    { artifactId: surfaceIdSchema },
     { additionalProperties: false },
 );
 export type UnmarkPromptDocumentInput = Static<typeof unmarkPromptDocumentInputSchema>;
@@ -66,7 +66,7 @@ export type PromptDocumentList = Static<typeof promptDocumentListSchema>;
 
 export const promptDocumentChangeSchema = Type.Object(
     {
-        surfaceId: surfaceIdSchema,
+        artifactId: surfaceIdSchema,
         changed: Type.Boolean(),
         documents: promptDocumentListSchema.properties.documents,
     },

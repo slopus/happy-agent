@@ -14,12 +14,14 @@ event.
 Never add display data to a Feed record or payload; when a client cannot show something, give it
 a way to read the entity.
 
-## Everything about a Surface is one subject
+## Everything about a todo list or document is one subject
 
-The design first gave todo lists and documents subjects of their own beside the Surface's
-creation. That split "Shopping created" from "Shopping: 5 new todos" into two rows and made
-opening the list mark only one of them seen. Every Surface change now has the subject
-`{ type: "surface", id }`; new todos and document edit sessions are updates to it.
+The design first gave todo lists and documents subjects of their own beside their creation.
+That split "Shopping created" from "Shopping: 5 new todos" into two rows and made opening the
+list mark only one of them seen. Todo lists and documents became artifacts, so their creation,
+new todos, and document edit sessions all share the subject `{ type: "artifact", id }` and the
+clusters of the artifact's source, like any other artifact change. Other Surfaces keep the
+subject `{ type: "surface", id }`.
 
 ## Your own change folds into your newest entry
 

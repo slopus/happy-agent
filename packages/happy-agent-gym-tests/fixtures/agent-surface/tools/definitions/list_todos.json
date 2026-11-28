@@ -1,14 +1,20 @@
 {
   "autoReview": "never",
   "capabilities": [
-    "Read active, completed, or deleted todos in a Surface."
+    "Read active, completed, or deleted todos in a todo list."
   ],
   "defer": true,
-  "description": "List todos in one Surface, active by default. Active text starting with exact '# ' is a section heading, not an outstanding task; exclude headings from task counts. Do not trim text before checking that prefix. Use completed, deleted, or all to find older items. Keep returned versions for guarded edits. Results are paged.",
+  "description": "List todos in one todo list, by its artifact ID, active by default. Active text starting with exact '# ' is a section heading, not an outstanding task; exclude headings from task counts. Do not trim text before checking that prefix. Use completed, deleted, or all to find older items. Keep returned versions for guarded edits. Results are paged.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "limit": {
         "maximum": 50,
         "minimum": 1,
@@ -37,16 +43,10 @@
             "type": "string"
           }
         ]
-      },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
       }
     },
     "required": [
-      "surfaceId"
+      "artifactId"
     ],
     "type": "object"
   },
@@ -68,6 +68,9 @@
           "anyOf": [
             {
               "properties": {
+                "artifactId": {
+                  "type": "string"
+                },
                 "authorUserId": {
                   "anyOf": [
                     {
@@ -136,6 +139,9 @@
             },
             {
               "properties": {
+                "artifactId": {
+                  "type": "string"
+                },
                 "authorUserId": {
                   "anyOf": [
                     {
@@ -203,6 +209,9 @@
             },
             {
               "properties": {
+                "artifactId": {
+                  "type": "string"
+                },
                 "authorUserId": {
                   "anyOf": [
                     {

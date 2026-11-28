@@ -58,14 +58,14 @@ import { createUuidV7Factory } from "../utils/createUuidV7.js";
 import { TeamModule } from "../team/index.js";
 import { BotsModule } from "../bots/index.js";
 import { TasksModule } from "../tasks/index.js";
-import { ArtifactsModule } from "../artifacts/index.js";
+import { ArtifactsModule, type ArtifactRecord } from "../artifacts/index.js";
 import { ComputeModule } from "../compute/index.js";
 import { ConfigModule } from "../config/index.js";
 import type { RunnersModule } from "../runners/index.js";
 import { apiResourceVersion } from "../utils/apiResourceVersion.js";
 import { isUserOriginMetadata } from "../impl/messageOrigin.js";
 import { SurfacesPersistence, surfacesMigrations } from "./persistence/SurfacesPersistence.js";
-import { SurfaceSearch } from "./search/SurfaceSearch.js";
+import { SurfaceSearch, type ContentKind } from "./search/SurfaceSearch.js";
 import {
     clearSurfaceLeave,
     queryAutomaticSurfaceIds,
@@ -88,7 +88,11 @@ import {
     SurfaceDocumentLive,
     type DocumentFrameListener,
 } from "./documents/SurfaceDocumentLive.js";
-import { SurfaceDocuments, type DocumentProjection } from "./documents/SurfaceDocuments.js";
+import {
+    SurfaceDocuments,
+    type DocumentOwner,
+    type DocumentProjection,
+} from "./documents/SurfaceDocuments.js";
 import { SurfaceCalendars, type CalendarRange } from "./calendar/SurfaceCalendars.js";
 import { SystemMonitorSampler } from "./systemMonitor/SystemMonitorSampler.js";
 import { SurfacePromptDocuments } from "./promptDocuments/SurfacePromptDocuments.js";
@@ -139,12 +143,29 @@ type DocumentChangedListener = (ctx: Context, change: SurfaceDocumentChanged) =>
  * Types an earlier daemon stored that are no longer part of the catalog. Their rows stay in
  * storage unchanged, but no list, route, or event ever reaches them again.
  */
-const WITHDRAWN_TYPES: ReadonlySet<string> = new Set(["separator"]);
+const WITHDRAWN_TYPES: ReadonlySet<string> = new Set(["separator", "todo", "document", "calendar"]);
+/**
+ * Todo lists, documents, and calendars are artifacts. This module keeps their content, under
+ * the artifact's ID, beside the catalog; an earlier daemon's Surface of the same ID kept it.
+ */
+const CONTENT_ARTIFACT_TYPES = {
+    todo: "todo",
+    document: "rich_document",
+    calendar: "calendar",
+} as const satisfies Record<ContentKind, string>;
+const CONTENT_NOT_FOUND: Readonly<Record<ContentKind, string>> = {
+    todo: "The todo list was not found.",
+    document: "The document was not found.",
+    calendar: "The calendar was not found.",
+};
+/** What `POST /v0/surfaces` answers for a type that is an artifact now. */
+const MOVED_TYPES: Readonly<Record<string, string>> = {
+    todo: "Todo lists are artifacts now. Create one with POST /v0/artifacts.",
+    document: "Documents are artifacts now. Create one with POST /v0/artifacts.",
+    calendar: "Calendars are artifacts now. Create one with POST /v0/artifacts.",
+};
 /** Types whose content a shared conversation can work on. */
 const CHAT_TYPES: ReadonlySet<string> = new Set([
-    "todo",
-    "document",
-    "calendar",
     "system_monitor",
     "artifact",
     "bot",
@@ -175,9 +196,12 @@ export class SurfacesModule implements AgentModule {
     #kv!: AgentKV;
     #documents!: SurfaceDocuments;
     #calendars!: SurfaceCalendars;
-    readonly #promptDocuments = new SurfacePromptDocuments((ctx, surfaceId) =>
-        this.get(ctx, surfaceId),
-    );
+    readonly #promptDocuments = new SurfacePromptDocuments(async (ctx, artifactId) => {
+        const artifact = await this.artifacts.get(ctx, artifactId);
+        return artifact?.status === "active" && artifact.type === "rich_document"
+            ? { title: artifact.title }
+            : undefined;
+    });
     #systemMonitor!: SystemMonitorSampler;
     #agents: AgentSystemRef | undefined;
     /** Vault Surfaces' tree, versions, uploads, and maintenance. */
@@ -216,6 +240,23 @@ export class SurfacesModule implements AgentModule {
                 return null;
             },
         });
+        // A new rich document's content starts in the transaction that makes the artifact.
+        artifacts.onEventTransactional(async (ctx, event) => {
+            if (event.type !== "artifact_created" || event.artifact.type !== "rich_document")
+                return;
+            const { artifact } = event;
+            const author = artifact.createdBy;
+            await this.#documents.create(
+                ctx,
+                contentOwner(artifact),
+                event.initialText,
+                author.kind === "agent"
+                    ? { userId: null, agentId: author.agentId }
+                    : { userId: author.userId ?? null, agentId: null },
+                event.mutationId ?? null,
+            );
+            await this.search.documentChanged(ctx, artifact.id, 0);
+        });
     }
     readonly beforeStart = (ctx: Context, agents: AgentSystemRef): AgentModuleHooks => {
         this.#systemMonitor = new SystemMonitorSampler(ctx);
@@ -237,8 +278,9 @@ export class SurfacesModule implements AgentModule {
             store: this.#store,
             kv: this.#kv,
             catalog: (searchCtx) => this.#stored(searchCtx),
-            documentText: async (searchCtx, surface) =>
-                await this.#documents.searchText(searchCtx, surface),
+            content: (searchCtx, kind) => this.#contents(searchCtx, kind),
+            documentText: async (searchCtx, owner) =>
+                await this.#documents.searchText(searchCtx, owner),
         });
         return {
             afterStart: async (startCtx) => {
@@ -247,13 +289,14 @@ export class SurfacesModule implements AgentModule {
             },
             instructions: async (hookCtx, scope) => {
                 const chat = await this.chatForAgent(hookCtx, scope.agent.id);
+                // A former todo, document, or calendar Surface's chat is an ordinary agent now.
+                const surface =
+                    chat === undefined ? undefined : await this.get(hookCtx, chat.surfaceId);
                 const important = formatPromptDocumentsInstructions(
                     await this.promptDocuments(hookCtx),
                 );
                 return [
-                    chat === undefined
-                        ? undefined
-                        : formatSurfaceChatPrompt(await this.#surface(hookCtx, chat.surfaceId)),
+                    surface === undefined ? undefined : formatSurfaceChatPrompt(surface),
                     SURFACE_REFERENCE_INSTRUCTIONS,
                     important,
                 ]
@@ -419,27 +462,6 @@ export class SurfacesModule implements AgentModule {
             }
         });
     }
-    /**
-     * Refuse a document creator this agent may not name. An active admin bot may name anyone;
-     * any other agent only the person it works for, or nobody when it works for nobody. Without
-     * a team there is only the local person, which the ordinary creator check enforces.
-     */
-    async requireDocumentCreator(
-        ctx: Context,
-        actor: SurfaceActor,
-        creatorUserId: string | null,
-    ): Promise<void> {
-        if (!this.team.enabled || creatorUserId === actor.userId) return;
-        if (actor.agentId !== null && (await this.isAdmin(ctx, actor.agentId))) return;
-        throw new SurfaceError(
-            "forbidden",
-            `Only an admin bot can create a document for someone else. Pass creatorUserId ${
-                actor.userId === null
-                    ? "null, because you are working for nobody"
-                    : `${JSON.stringify(actor.userId)}, the person you are working for`
-            }.`,
-        );
-    }
     async create(
         ctx: Context,
         request: CreateSurfaceRequest,
@@ -451,17 +473,6 @@ export class SurfacesModule implements AgentModule {
             if (adminAgentId !== undefined) await this.requireAdmin(tx, adminAgentId);
         });
     }
-    /** Create a document Surface for an agent, which need not be an admin bot. */
-    async createDocumentAsAgent(
-        ctx: Context,
-        request: CreateSurfaceRequest & { type: "document" },
-        creatorUserId: string | null,
-        actor: SurfaceActor,
-    ): Promise<Surface> {
-        return this.#create(ctx, request, creatorUserId, undefined, actor, (tx) =>
-            this.requireDocumentCreator(tx, actor, creatorUserId),
-        );
-    }
     /** `authorize` runs first inside the creating transaction, so authority is current. */
     async #create(
         ctx: Context,
@@ -471,6 +482,8 @@ export class SurfacesModule implements AgentModule {
         actor: SurfaceActor | undefined,
         authorize: (tx: Context) => Promise<void>,
     ): Promise<Surface> {
+        const moved = MOVED_TYPES[(request as { type?: unknown }).type as string];
+        if (moved !== undefined) throw new SurfaceError("invalid_request", moved);
         const input = checked(createSurfaceRequestSchema, request);
         const reference = referenceFor(input);
         if (reference !== undefined) checked(surfaceReferenceSchema, reference);
@@ -510,15 +523,6 @@ export class SurfacesModule implements AgentModule {
             await this.#kv.write(tx, `surface.${id}`, surface);
             if (image !== null) await this.#kv.write(tx, `image.${id}`, image);
             if (reference !== undefined) await this.#kv.write(tx, `reference.${id}`, reference);
-            if (input.type === "document")
-                await this.#documents.create(
-                    tx,
-                    surface,
-                    input.text,
-                    actor ?? { userId: await this.owner(tx), agentId: adminAgentId ?? null },
-                    input.mutationId ?? null,
-                );
-            if (input.type === "document") await this.search.documentChanged(tx, id, 0);
             if (input.type === "vault") await this.vaults.createSettings(tx, id, input.retention);
             await this.#event(
                 tx,
@@ -751,7 +755,7 @@ export class SurfacesModule implements AgentModule {
     ): Promise<Todo[]> {
         checked(todoListScopeSchema, scope);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "todo");
+            await this.#content(tx, surfaceId, "todo");
             const todos = (await this.#kv.list(tx, `todo.${surfaceId}.`))
                 .map((row) => readTodo(row.value))
                 .filter((t) => scope === "all" || t.status === scope);
@@ -768,11 +772,11 @@ export class SurfacesModule implements AgentModule {
     }
     async getTodo(ctx: Context, surfaceId: string, id: string): Promise<Todo> {
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "todo");
+            await this.#content(tx, surfaceId, "todo");
             checked(cuid2Schema, id);
             const todo = await this.#kv.read(tx, `todo.${surfaceId}.${id}`);
             if (todo === undefined)
-                throw new SurfaceError("not_found", "The todo was not found in this Surface.");
+                throw new SurfaceError("not_found", "The todo was not found in this todo list.");
             return readTodo(todo);
         });
     }
@@ -787,13 +791,14 @@ export class SurfacesModule implements AgentModule {
         if (input.id !== undefined) checked(cuid2Schema, input.id);
         return ctx.inTx(async (tx) => {
             await this.#validateUser(tx, authorUserId);
-            await this.#surface(tx, surfaceId, "todo");
+            await this.#content(tx, surfaceId, "todo");
             const id = input.id ?? createId();
             const old = await this.#kv.read(tx, `todo.${surfaceId}.${id}`);
             if (old !== undefined) return readTodo(old);
             const now = Date.now();
             const todo: Todo = {
                 id,
+                artifactId: surfaceId,
                 surfaceId,
                 text: input.text,
                 authorUserId,
@@ -902,6 +907,7 @@ export class SurfacesModule implements AgentModule {
             await this.#event(tx, {
                 type: "todo.updated",
                 payload: {
+                    artifactId: surfaceId,
                     surfaceId,
                     todoId: id,
                     previousVersion: current.version,
@@ -969,7 +975,7 @@ export class SurfacesModule implements AgentModule {
         maxOccurrences?: number,
     ): Promise<CalendarRange> {
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             return this.#calendars.range(
                 tx,
                 surfaceId,
@@ -987,7 +993,7 @@ export class SurfacesModule implements AgentModule {
     }
     async getCalendarEvent(ctx: Context, surfaceId: string, id: string): Promise<CalendarEvent> {
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             checked(cuid2Schema, id);
             return this.#calendars.get(tx, surfaceId, id);
         });
@@ -1002,7 +1008,7 @@ export class SurfacesModule implements AgentModule {
         if (input.id !== undefined) checked(cuid2Schema, input.id);
         return ctx.inTx(async (tx) => {
             await this.#validateUser(tx, authorUserId);
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             return this.#calendars.create(
                 tx,
                 surfaceId,
@@ -1025,7 +1031,7 @@ export class SurfacesModule implements AgentModule {
     ): Promise<CalendarEvent> {
         checked(resourceVersionSchema, version);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             checked(cuid2Schema, id);
             return this.#calendars.mutate(tx, surfaceId, id, version, edit, actor, mutationId);
         });
@@ -1040,7 +1046,7 @@ export class SurfacesModule implements AgentModule {
         checked(Type.Integer({ minimum: 1, maximum: 200 }), limit);
         if (afterVersion !== undefined) checked(resourceVersionSchema, afterVersion);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             checked(cuid2Schema, id);
             return this.#calendars.versions(tx, surfaceId, id, afterVersion, limit);
         });
@@ -1053,7 +1059,7 @@ export class SurfacesModule implements AgentModule {
     ): Promise<CalendarEventRevision> {
         checked(resourceVersionSchema, version);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "calendar");
+            await this.#content(tx, surfaceId, "calendar");
             checked(cuid2Schema, id);
             return this.#calendars.version(tx, surfaceId, id, version);
         });
@@ -1061,7 +1067,7 @@ export class SurfacesModule implements AgentModule {
     /** The document's Markdown projection, current or as of `seq`. */
     async document(ctx: Context, surfaceId: string, seq?: number): Promise<DocumentProjection> {
         return ctx.inTx(async (tx) =>
-            this.#documents.projection(tx, await this.#surface(tx, surfaceId, "document"), seq),
+            this.#documents.projection(tx, await this.#content(tx, surfaceId, "document"), seq),
         );
     }
     async documentState(
@@ -1070,7 +1076,7 @@ export class SurfacesModule implements AgentModule {
         query: { stateVector?: string; seq?: number },
     ): Promise<SurfaceDocumentStateResponse> {
         return ctx.inTx(async (tx) =>
-            this.#documents.state(tx, await this.#surface(tx, surfaceId, "document"), query),
+            this.#documents.state(tx, await this.#content(tx, surfaceId, "document"), query),
         );
     }
     /** Store one person's or agent's Yjs change; changes merge, so no version guard applies. */
@@ -1082,7 +1088,7 @@ export class SurfacesModule implements AgentModule {
         mutationId: string | null,
     ): Promise<{ seq: number }> {
         return ctx.inTx(async (tx) => {
-            const surface = await this.#surface(tx, surfaceId, "document");
+            const surface = await this.#content(tx, surfaceId, "document");
             const { seq, appended } = await this.#documents.change(
                 tx,
                 surface,
@@ -1103,7 +1109,7 @@ export class SurfacesModule implements AgentModule {
         actor: SurfaceActor,
     ): Promise<DocumentProjection & { changed: boolean }> {
         return ctx.inTx(async (tx) => {
-            const surface = await this.#surface(tx, surfaceId, "document");
+            const surface = await this.#content(tx, surfaceId, "document");
             const result = await this.#documents.agentChange(tx, surface, seq, text, actor);
             if (result.appended)
                 await this.#documentChangedTransactional(tx, surfaceId, result.seq, actor);
@@ -1121,7 +1127,7 @@ export class SurfacesModule implements AgentModule {
         actor: SurfaceActor,
     ): Promise<{ seq: number; changed: boolean; replacements: number }> {
         return ctx.inTx(async (tx) => {
-            const surface = await this.#surface(tx, surfaceId, "document");
+            const surface = await this.#content(tx, surfaceId, "document");
             const result = await this.#documents.agentEdit(tx, surface, edit, actor);
             if (result.appended)
                 await this.#documentChangedTransactional(tx, surfaceId, result.seq, actor);
@@ -1142,7 +1148,7 @@ export class SurfacesModule implements AgentModule {
         return ctx.inTx(async (tx) =>
             this.#documents.entries(
                 tx,
-                await this.#surface(tx, surfaceId, "document"),
+                await this.#content(tx, surfaceId, "document"),
                 afterSeq,
                 limit,
             ),
@@ -1157,13 +1163,13 @@ export class SurfacesModule implements AgentModule {
         surfaceId: string,
         streamId: string,
     ): Promise<{ seq: number }> {
-        await this.#surfaceOf(ctx, surfaceId, "document");
+        await this.#contentOf(ctx, surfaceId, "document");
         const added = !this.#live.isSubscribed(surfaceId, streamId);
         this.#live.subscribe(surfaceId, streamId);
         try {
             const seq = await ctx.inTx(
                 async (tx) =>
-                    (await this.#documents.head(tx, await this.#surface(tx, surfaceId, "document")))
+                    (await this.#documents.head(tx, await this.#content(tx, surfaceId, "document")))
                         .seq,
             );
             if (added) this.#live.sendPresence(surfaceId, streamId);
@@ -1174,7 +1180,7 @@ export class SurfacesModule implements AgentModule {
         }
     }
     async unsubscribeDocument(ctx: Context, surfaceId: string, streamId: string): Promise<void> {
-        await this.#surfaceOf(ctx, surfaceId, "document");
+        await this.#contentOf(ctx, surfaceId, "document");
         this.#live.unsubscribe(surfaceId, streamId);
     }
     /** Relay presence, never stored, to the document's other subscribed streams. */
@@ -1185,7 +1191,7 @@ export class SurfacesModule implements AgentModule {
         awarenessClientId: number,
         update: string,
     ): Promise<void> {
-        await this.#surfaceOf(ctx, surfaceId, "document");
+        await this.#contentOf(ctx, surfaceId, "document");
         this.#live.presence(surfaceId, streamId, awarenessClientId, update);
     }
     /** A closed event stream ends its subscriptions, and its presence with them. */
@@ -1204,7 +1210,7 @@ export class SurfacesModule implements AgentModule {
     ): Promise<SurfaceDocumentVersionListResponse> {
         checked(Type.Integer({ minimum: 1, maximum: 200 }), limit);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "document");
+            await this.#content(tx, surfaceId, "document");
             if (afterVersion !== undefined) {
                 checked(documentHistoryCursorSchema, afterVersion);
                 if (
@@ -1235,7 +1241,7 @@ export class SurfacesModule implements AgentModule {
     ): Promise<SurfaceDocumentRevision> {
         checked(resourceVersionSchema, version);
         return ctx.inTx(async (tx) => {
-            await this.#surface(tx, surfaceId, "document");
+            await this.#content(tx, surfaceId, "document");
             const revision = await this.#kv.read(tx, `document-revision.${surfaceId}.${version}`);
             if (revision === undefined)
                 throw new SurfaceError("not_found", "The document revision was not found.");
@@ -1341,16 +1347,8 @@ export class SurfacesModule implements AgentModule {
             .map((row) => readSurface(row.value))
             .filter((surface) => !WITHDRAWN_TYPES.has(surface.type));
     }
-    /**
-     * Shared records never hold a target projection or a document's important-document entry;
-     * both are resolved for each read.
-     */
+    /** Shared records never hold a target projection; it is resolved for each read. */
     async #present(ctx: Context, surface: Surface): Promise<Surface> {
-        if (surface.type === "document")
-            return {
-                ...surface,
-                promptDocument: await this.#promptDocuments.entry(ctx, surface.id),
-            };
         if (!isReferenceType(surface.type)) return surface;
         const stored = await this.#kv.read(ctx, `reference.${surface.id}`);
         return {
@@ -1414,6 +1412,40 @@ export class SurfacesModule implements AgentModule {
         if (WITHDRAWN_TYPES.has(surface.type) || (type !== undefined && surface.type !== type))
             throw new SurfaceError("not_found", "The Surface was not found.");
         return surface;
+    }
+    async #contentOf(ctx: Context, id: string, kind: ContentKind): Promise<DocumentOwner> {
+        return ctx.inTx((tx) => this.#content(tx, id, kind));
+    }
+    /**
+     * The todo list, rich document, or calendar whose content this is: an artifact of the
+     * matching type that is not deleted. A deleted one's content stays, unreachable.
+     */
+    async #content(ctx: Context, id: string, kind: ContentKind): Promise<DocumentOwner> {
+        if (!Value.Check(surfaceIdSchema, id))
+            throw new SurfaceError("not_found", CONTENT_NOT_FOUND[kind]);
+        const artifact = await this.artifacts.get(ctx, id);
+        if (artifact?.status !== "active" || artifact.type !== CONTENT_ARTIFACT_TYPES[kind])
+            throw new SurfaceError("not_found", CONTENT_NOT_FOUND[kind]);
+        return contentOwner(artifact);
+    }
+    /** Every todo list, rich document, or calendar that is not deleted, with its live title. */
+    async #contents(
+        ctx: Context,
+        kind: ContentKind,
+    ): Promise<Map<string, { owner: DocumentOwner; title: string }>> {
+        const found = new Map<string, { owner: DocumentOwner; title: string }>();
+        let after: string | undefined;
+        do {
+            const page = await this.artifacts.list(ctx, {
+                type: CONTENT_ARTIFACT_TYPES[kind],
+                limit: 100,
+                ...(after === undefined ? {} : { after }),
+            });
+            for (const artifact of page.artifacts)
+                found.set(artifact.id, { owner: contentOwner(artifact), title: artifact.title });
+            after = page.nextAfter;
+        } while (after !== undefined);
+        return found;
     }
     async #validateUser(ctx: Context, userId: string | null): Promise<void> {
         checked(surfaceMemberSchema.properties.userId, userId);
@@ -1484,15 +1516,32 @@ function readSurface(value: unknown): Surface {
         chatAgentId: surface.chatAgentId ?? null,
     };
 }
+/** Todos stored before todo lists were artifacts name their list only as `surfaceId`. */
 function readTodo(value: unknown): Todo {
     const todo = checked(todoSchema, value);
-    return { ...todo, authorUserId: todo.authorUserId ?? null };
+    return { ...todo, artifactId: todo.surfaceId, authorUserId: todo.authorUserId ?? null };
 }
 function readRevision(value: unknown): TodoRevision {
     const revision = checked(todoRevisionSchema, value);
     return {
         ...revision,
-        todo: { ...revision.todo, authorUserId: revision.todo.authorUserId ?? null },
+        todo: {
+            ...revision.todo,
+            artifactId: revision.todo.surfaceId,
+            authorUserId: revision.todo.authorUserId ?? null,
+        },
+    };
+}
+/**
+ * What a todo list's, document's, or calendar's content knows of its artifact: who made it, as a
+ * Surface's creator was, and when.
+ */
+function contentOwner(artifact: ArtifactRecord): DocumentOwner {
+    const author = artifact.createdBy;
+    return {
+        id: artifact.id,
+        creatorUserId: author.kind === "user" ? (author.userId ?? null) : null,
+        updatedAt: artifact.createdAt,
     };
 }
 function isReferenceType(type: string): type is SurfaceReference["type"] {

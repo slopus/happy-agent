@@ -796,6 +796,7 @@ export class ArtifactsModule implements AgentModule {
                 ...(input.text === undefined || input.text === ""
                     ? {}
                     : { initialText: input.text }),
+                ...(input.mutationId === undefined ? {} : { mutationId: input.mutationId }),
             });
             return { artifact: structuredClone(artifact), created: true };
         });

@@ -6,7 +6,6 @@ import {
 import { blocksToYXmlFragment, yXmlFragmentToBlocks } from "@blocknote/core/yjs";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import type { ArtifactsModule } from "../../../sources/artifacts/index.js";
 import type { BotsModule } from "../../../sources/bots/index.js";
 import type { ComputeModule } from "../../../sources/compute/index.js";
 import type { ConfigModule } from "../../../sources/config/index.js";
@@ -21,6 +20,7 @@ import { SurfacesPersistence } from "../../../sources/surfaces/persistence/Surfa
 import type { TasksModule } from "../../../sources/tasks/index.js";
 import type { TeamModule } from "../../../sources/team/index.js";
 import { moduleDatabase } from "../../support/moduleDatabase.js";
+import { FakeArtifacts } from "../support/fakeArtifacts.js";
 
 type Block = { id: string; type: string; content: unknown; children: Block[] };
 type Written = { document: { seq: number; text: string }; changed: boolean };
@@ -40,6 +40,7 @@ afterEach(() => {
  */
 async function desk() {
     const durable = new DurableFunctionsModule();
+    const artifacts = new FakeArtifacts();
     const surfaces = new SurfacesModule(
         durable,
         {
@@ -48,7 +49,7 @@ async function desk() {
         } as unknown as TeamModule,
         { forAgent: async () => undefined } as unknown as BotsModule,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined } as unknown as ArtifactsModule,
+        artifacts.asModule(),
         {
             resolve: async () => ({}),
             shouldReviewPath: async () => false,
@@ -75,20 +76,20 @@ async function desk() {
     const call = (name: string, input: Record<string, unknown>) =>
         tools.find((tool) => tool.name === name)!.execute(ctx, input as never, {} as never);
     const person = { userId: "alice", agentId: null };
-    const state = async (surfaceId: string) => {
+    const state = async (artifactId: string) => {
         const doc = new Y.Doc();
-        const { update } = await surfaces.documentState(ctx, surfaceId, {});
+        const { update } = await surfaces.documentState(ctx, artifactId, {});
         Y.applyUpdate(doc, Buffer.from(update, "base64"));
         return doc;
     };
     /** One Yjs change to the document, sent the way a person's editor sends it. */
-    const change = async (surfaceId: string, edit: (fragment: Y.XmlFragment) => void) => {
-        const doc = await state(surfaceId);
+    const change = async (artifactId: string, edit: (fragment: Y.XmlFragment) => void) => {
+        const doc = await state(artifactId);
         const vector = Y.encodeStateVector(doc);
         doc.transact(() => edit(doc.getXmlFragment(DOCUMENT_FRAGMENT)));
         await surfaces.changeDocument(
             ctx,
-            surfaceId,
+            artifactId,
             Buffer.from(Y.encodeStateAsUpdate(doc, vector)).toString("base64"),
             person,
             null,
@@ -96,24 +97,21 @@ async function desk() {
     };
     return {
         call,
-        /** A document Surface as a person makes one, optionally with initial Markdown. */
+        /** A rich document as a person makes one, optionally with initial Markdown. */
         create: async (text?: string) =>
             (
-                await surfaces.create(
-                    ctx,
-                    { type: "document", name: "Notes", ...(text === undefined ? {} : { text }) },
-                    "alice",
-                    undefined,
-                    person,
-                )
+                await artifacts.create(ctx, "rich_document", "Notes", {
+                    userId: "alice",
+                    ...(text === undefined ? {} : { text }),
+                })
             ).id,
-        read: async (surfaceId: string) =>
-            ((await call("read_document", { surfaceId })) as Written).document,
-        update: (surfaceId: string, seq: number, text: string) =>
-            call("update_document", { surfaceId, seq, text }) as Promise<Written>,
-        edit: (surfaceId: string, old_string: string, new_string: string, replace_all?: boolean) =>
+        read: async (artifactId: string) =>
+            ((await call("read_document", { artifactId })) as Written).document,
+        update: (artifactId: string, seq: number, text: string) =>
+            call("update_document", { artifactId, seq, text }) as Promise<Written>,
+        edit: (artifactId: string, old_string: string, new_string: string, replace_all?: boolean) =>
             call("edit_document", {
-                surfaceId,
+                artifactId,
                 old_string,
                 new_string,
                 ...(replace_all === undefined ? {} : { replace_all }),
@@ -121,16 +119,16 @@ async function desk() {
         tool: (name: string) => tools.find((tool) => tool.name === name)!,
         ctx,
         /** Replace the document's blocks as a person's editor would, in one Yjs change. */
-        type: (surfaceId: string, blocks: unknown[]) =>
-            change(surfaceId, (fragment) => {
+        type: (artifactId: string, blocks: unknown[]) =>
+            change(artifactId, (fragment) => {
                 fragment.delete(0, fragment.length);
                 blocksToYXmlFragment(documentEditor(), blocks as never, fragment);
             }),
         change,
-        blocks: async (surfaceId: string) =>
+        blocks: async (artifactId: string) =>
             yXmlFragmentToBlocks(
                 documentEditor(),
-                (await state(surfaceId)).getXmlFragment(DOCUMENT_FRAGMENT),
+                (await state(artifactId)).getXmlFragment(DOCUMENT_FRAGMENT),
             ) as unknown as Block[],
     };
 }
@@ -692,40 +690,40 @@ const EDITED: [
 describe("document tools round-trip Markdown", () => {
     it.each(EDITED)("agent edits %s", async (_name, before, [old, fresh, all], after, result) => {
         const t = await desk();
-        const surfaceId = await t.create(before);
-        const seq = (await t.read(surfaceId)).seq;
+        const artifactId = await t.create(before);
+        const seq = (await t.read(artifactId)).seq;
         if (typeof after !== "string") {
-            await expect(t.edit(surfaceId, old, fresh, all)).rejects.toMatchObject({
+            await expect(t.edit(artifactId, old, fresh, all)).rejects.toMatchObject({
                 code: "invalid_request",
                 message: after.refused,
             });
-            expect(await t.read(surfaceId)).toMatchObject({ text: before, seq });
+            expect(await t.read(artifactId)).toMatchObject({ text: before, seq });
             return;
         }
         const expected = result ?? { changed: true, replacements: 1 };
-        expect(await t.edit(surfaceId, old, fresh, all)).toEqual({
+        expect(await t.edit(artifactId, old, fresh, all)).toEqual({
             ...expected,
             seq: expected.changed ? seq + 1 : seq,
         });
-        expect((await t.read(surfaceId)).text).toBe(after);
+        expect((await t.read(artifactId)).text).toBe(after);
     });
 
     it("edits one block and leaves the others, and what Markdown cannot show, as they were", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [
+        const artifactId = await t.create();
+        await t.type(artifactId, [
             block("heading", "Plan", { level: 1, textColor: "red" }),
             p(),
             { ...p(), content: [text("Ship on "), text("Monday", { underline: true }), text(".")] },
             p("Parent", [p("Nested beneath a paragraph")]),
         ]);
-        const before = await t.blocks(surfaceId);
-        expect(await t.edit(surfaceId, "Ship on", "We ship on")).toEqual({
+        const before = await t.blocks(artifactId);
+        expect(await t.edit(artifactId, "Ship on", "We ship on")).toEqual({
             seq: 2,
             changed: true,
             replacements: 1,
         });
-        const after = await t.blocks(surfaceId);
+        const after = await t.blocks(artifactId);
         expect(after[2]).toMatchObject({
             id: before[2]!.id,
             content: [
@@ -739,17 +737,17 @@ describe("document tools round-trip Markdown", () => {
 
     it("refuses an edit to a document holding content outside the content model", async () => {
         const t = await desk();
-        const surfaceId = await t.create("Kept\n");
-        await t.change(surfaceId, (fragment) => {
+        const artifactId = await t.create("Kept\n");
+        await t.change(artifactId, (fragment) => {
             const container = new Y.XmlElement("blockContainer");
             container.insert(0, [new Y.XmlElement("futureBlock")]);
             (fragment.get(0) as Y.XmlElement).insert(1, [container]);
         });
-        await expect(t.edit(surfaceId, "Kept", "Replaced")).rejects.toMatchObject({
+        await expect(t.edit(artifactId, "Kept", "Replaced")).rejects.toMatchObject({
             code: "invalid_request",
             message: expect.stringContaining("cannot represent"),
         });
-        expect(await t.read(surfaceId)).toMatchObject({ text: "Kept\n", seq: 2 });
+        expect(await t.read(artifactId)).toMatchObject({ text: "Kept\n", seq: 2 });
     });
 
     it("reviews an edit as a shared write that needs no filesystem access", async () => {
@@ -761,17 +759,17 @@ describe("document tools round-trip Markdown", () => {
         expect(edit.requiresAutoOrFullAccess).toBe(true);
         expect(edit.shouldReviewInAutoMode!({}, t.ctx)).toBe(true);
         expect(edit.shouldRunInFullAccessInAutoMode).toBeUndefined();
-        expect(edit.describeAutoPermissionAction!({ surfaceId: "s1" }, t.ctx)).toBe(
-            'editing the shared document in Surface "s1" while preserving history. Access: shared data write; no filesystem access',
+        expect(edit.describeAutoPermissionAction!({ artifactId: "s1" }, t.ctx)).toBe(
+            'editing the shared rich document "s1" while preserving history. Access: shared data write; no filesystem access',
         );
         expect(t.tool("update_document").description).toContain("use edit_document instead");
     });
 
     it("records an edit as the agent's change for the person it works for", async () => {
         const t = await desk();
-        const surfaceId = await t.create("one\n");
-        await t.edit(surfaceId, "one", "two");
-        expect(await t.call("list_document_versions", { surfaceId })).toMatchObject({
+        const artifactId = await t.create("one\n");
+        await t.edit(artifactId, "one", "two");
+        expect(await t.call("list_document_versions", { artifactId })).toMatchObject({
             updates: [
                 { seq: 1 },
                 { seq: 2, source: "tool", actor: { userId: "alice", agentId: "writer" } },
@@ -781,9 +779,9 @@ describe("document tools round-trip Markdown", () => {
 
     it("writes into a document nobody has edited", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        expect(await t.read(surfaceId)).toMatchObject({ text: "", seq: 0 });
-        expect(await t.update(surfaceId, 0, "Draft from notes.\n")).toMatchObject({
+        const artifactId = await t.create();
+        expect(await t.read(artifactId)).toMatchObject({ text: "", seq: 0 });
+        expect(await t.update(artifactId, 0, "Draft from notes.\n")).toMatchObject({
             changed: true,
             document: { seq: 1, text: "Draft from notes.\n" },
         });
@@ -791,8 +789,8 @@ describe("document tools round-trip Markdown", () => {
 
     it("takes out the empty paragraphs an agent removes and keeps every other block", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [
+        const artifactId = await t.create();
+        await t.type(artifactId, [
             block("heading", "lol", { level: 1 }),
             p(),
             p(),
@@ -802,41 +800,41 @@ describe("document tools round-trip Markdown", () => {
             bullet("one"),
             p(),
         ]);
-        const before = await t.blocks(surfaceId);
-        const read = await t.read(surfaceId);
+        const before = await t.blocks(artifactId);
+        const read = await t.read(artifactId);
         expect(read.text).toBe("# lol\n\n\n\n\n\nTeam\n\n\n\n## Bots\n\n- one\n\n\n");
-        const written = await t.update(surfaceId, read.seq, "# lol\n\nTeam\n\n## Bots\n\n- one\n");
+        const written = await t.update(artifactId, read.seq, "# lol\n\nTeam\n\n## Bots\n\n- one\n");
         expect(written).toMatchObject({
             changed: true,
             document: { text: "# lol\n\nTeam\n\n## Bots\n\n- one\n" },
         });
-        expect((await t.blocks(surfaceId)).map((entry) => entry.id)).toEqual(
+        expect((await t.blocks(artifactId)).map((entry) => entry.id)).toEqual(
             [0, 3, 5, 6].map((index) => before[index]!.id),
         );
     });
 
     it("leaves no empty paragraph behind when an agent rewrites the whole document", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("yo"), p()]);
-        const read = await t.read(surfaceId);
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("yo"), p()]);
+        const read = await t.read(artifactId);
         expect(read.text).toBe("yo\n\n\n");
         const rewritten = "Notes, not decisions.\n\n## Goals\n\n- Ship it\n";
-        expect((await t.update(surfaceId, read.seq, rewritten)).document.text).toBe(rewritten);
+        expect((await t.update(artifactId, read.seq, rewritten)).document.text).toBe(rewritten);
     });
 
     it("writes into a document again after clearing it", async () => {
         const t = await desk();
-        const surfaceId = await t.create("Draft from notes.\n");
-        expect(await t.update(surfaceId, 1, "")).toMatchObject({
+        const artifactId = await t.create("Draft from notes.\n");
+        expect(await t.update(artifactId, 1, "")).toMatchObject({
             changed: true,
             document: { seq: 2, text: "" },
         });
-        expect(await t.update(surfaceId, 2, "")).toMatchObject({
+        expect(await t.update(artifactId, 2, "")).toMatchObject({
             changed: false,
             document: { seq: 2, text: "" },
         });
-        expect(await t.update(surfaceId, 2, "# Second draft\n")).toMatchObject({
+        expect(await t.update(artifactId, 2, "# Second draft\n")).toMatchObject({
             changed: true,
             document: { seq: 3, text: "# Second draft\n" },
         });
@@ -844,12 +842,12 @@ describe("document tools round-trip Markdown", () => {
 
     it("adds an empty paragraph and keeps a kept one where and what it was", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("a"), p(), p("b"), p("c")]);
-        const before = await t.blocks(surfaceId);
-        const written = await t.update(surfaceId, 1, "a, edited\n\n\n\nb\n\n\n\nc\n");
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("a"), p(), p("b"), p("c")]);
+        const before = await t.blocks(artifactId);
+        const written = await t.update(artifactId, 1, "a, edited\n\n\n\nb\n\n\n\nc\n");
         expect(written.document.text).toBe("a, edited\n\n\n\nb\n\n\n\nc\n");
-        const after = await t.blocks(surfaceId);
+        const after = await t.blocks(artifactId);
         expect(after.map((entry) => entry.content)).toMatchObject([
             [{ text: "a, edited" }],
             [],
@@ -864,26 +862,26 @@ describe("document tools round-trip Markdown", () => {
 
     it("does not let an empty paragraph that stays adopt the block after it", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("x"), p()]);
-        const written = await t.update(surfaceId, 1, "- a\n\n\n\n  beneath a\n");
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("x"), p()]);
+        const written = await t.update(artifactId, 1, "- a\n\n\n\n  beneath a\n");
         expect(written.document.text).toBe("- a\n\n\n\n  beneath a\n");
-        expect(await t.blocks(surfaceId)).toMatchObject([
+        expect(await t.blocks(artifactId)).toMatchObject([
             { type: "bulletListItem", children: [{ content: [] }, { type: "paragraph" }] },
         ]);
     });
 
     it("keeps an empty paragraph a person added after the agent read", async () => {
         const t = await desk();
-        const surfaceId = await t.create("a\n\nb\n");
+        const artifactId = await t.create("a\n\nb\n");
         // Enter at the end of the first paragraph.
-        await t.change(surfaceId, (fragment) => {
+        await t.change(artifactId, (fragment) => {
             const container = new Y.XmlElement("blockContainer");
             container.setAttribute("id", "typed");
             container.insert(0, [new Y.XmlElement("paragraph")]);
             (fragment.get(0) as Y.XmlElement).insert(1, [container]);
         });
-        expect((await t.update(surfaceId, 1, "a\n\nb, edited\n")).document).toMatchObject({
+        expect((await t.update(artifactId, 1, "a\n\nb, edited\n")).document).toMatchObject({
             seq: 3,
             text: "a\n\n\n\nb, edited\n",
         });
@@ -891,28 +889,28 @@ describe("document tools round-trip Markdown", () => {
 
     it("puts a new first block first", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("one"), p("two")]);
-        expect((await t.update(surfaceId, 1, "zero\n\none\n\ntwo\n")).document.text).toBe(
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("one"), p("two")]);
+        expect((await t.update(artifactId, 1, "zero\n\none\n\ntwo\n")).document.text).toBe(
             "zero\n\none\n\ntwo\n",
         );
     });
 
     it("keeps the spaces at a block's edges until an agent rewrites that block", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("  a  "), p("   "), p("b "), bullet(" c\n d ")]);
-        const before = await t.blocks(surfaceId);
-        const read = await t.read(surfaceId);
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("  a  "), p("   "), p("b "), bullet(" c\n d ")]);
+        const before = await t.blocks(artifactId);
+        const read = await t.read(artifactId);
         expect(read.text).toBe("a\n\n\n\nb\n\n- c\n  d\n");
         // Writing back what was read stores nothing, so every space is where it was.
-        const again = await t.update(surfaceId, read.seq, read.text);
+        const again = await t.update(artifactId, read.seq, read.text);
         expect(again).toMatchObject({ changed: false, document: { seq: read.seq } });
-        expect(await t.blocks(surfaceId)).toEqual(before);
+        expect(await t.blocks(artifactId)).toEqual(before);
         // Only the block the agent rewrites is stored as the agent wrote it.
-        const written = await t.update(surfaceId, read.seq, "a\n\n\n\nb, edited\n\n- c\n  d\n");
+        const written = await t.update(artifactId, read.seq, "a\n\n\n\nb, edited\n\n- c\n  d\n");
         expect(written).toMatchObject({ changed: true });
-        const after = await t.blocks(surfaceId);
+        const after = await t.blocks(artifactId);
         expect(after.map((item) => item.content)).toEqual([
             before[0]!.content,
             before[1]!.content,
@@ -924,65 +922,65 @@ describe("document tools round-trip Markdown", () => {
 
     it("shows a line break that ends a block and keeps it through an edit elsewhere", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("a\n"), p("b")]);
-        const before = await t.blocks(surfaceId);
-        const read = (await t.call("read_document", { surfaceId })) as { omitted?: string };
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("a\n"), p("b")]);
+        const before = await t.blocks(artifactId);
+        const read = (await t.call("read_document", { artifactId })) as { omitted?: string };
         expect(read).toMatchObject({ document: { text: "a\n\\\n\nb\n" } });
         expect(read.omitted).toBeUndefined();
-        await t.update(surfaceId, 1, "a\n\\\n\nb, edited\n");
-        expect((await t.blocks(surfaceId))[0]).toEqual(before[0]);
+        await t.update(artifactId, 1, "a\n\\\n\nb, edited\n");
+        expect((await t.blocks(artifactId))[0]).toEqual(before[0]);
         // Taking the empty line out takes the line break out.
-        const written = await t.update(surfaceId, 2, "a\n\nb, edited\n");
+        const written = await t.update(artifactId, 2, "a\n\nb, edited\n");
         expect(written).toMatchObject({ changed: true, document: { text: "a\n\nb, edited\n" } });
-        expect((await t.blocks(surfaceId))[0]!.content).toEqual([text("a")]);
+        expect((await t.blocks(artifactId))[0]!.content).toEqual([text("a")]);
     });
 
     it("says when line breaks cannot be shown", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [block("heading", "a\nb", { level: 2 }), p("\n"), p("c")]);
-        const before = await t.blocks(surfaceId);
-        const read = await t.call("read_document", { surfaceId });
+        const artifactId = await t.create();
+        await t.type(artifactId, [block("heading", "a\nb", { level: 2 }), p("\n"), p("c")]);
+        const before = await t.blocks(artifactId);
+        const read = await t.call("read_document", { artifactId });
         expect(read).toMatchObject({
             document: { text: "## a b\n\n\n\nc\n" },
             omitted: expect.stringContaining("some line breaks"),
         });
         // Editing another block leaves the line breaks where they were.
-        await t.update(surfaceId, 1, "## a b\n\n\n\nc, edited\n");
-        expect((await t.blocks(surfaceId)).slice(0, 2)).toEqual(before.slice(0, 2));
+        await t.update(artifactId, 1, "## a b\n\n\n\nc, edited\n");
+        expect((await t.blocks(artifactId)).slice(0, 2)).toEqual(before.slice(0, 2));
     });
 
     it("keeps a block that shows as nothing but is not an empty paragraph", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, [p("a"), { type: "file" }, p("b")]);
-        const before = await t.blocks(surfaceId);
-        expect((await t.read(surfaceId)).text).toBe("a\n\n\n\nb\n");
-        expect((await t.update(surfaceId, 1, "a\n\nb\n")).changed).toBe(false);
-        expect(await t.blocks(surfaceId)).toEqual(before);
+        const artifactId = await t.create();
+        await t.type(artifactId, [p("a"), { type: "file" }, p("b")]);
+        const before = await t.blocks(artifactId);
+        expect((await t.read(artifactId)).text).toBe("a\n\n\n\nb\n");
+        expect((await t.update(artifactId, 1, "a\n\nb\n")).changed).toBe(false);
+        expect(await t.blocks(artifactId)).toEqual(before);
     });
 
     it("still refuses a document whose only content is outside the content model", async () => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.change(surfaceId, (fragment) =>
+        const artifactId = await t.create();
+        await t.change(artifactId, (fragment) =>
             fragment.insert(0, [new Y.XmlElement("futureBlock")]),
         );
-        await expect(t.update(surfaceId, 1, "Replaced\n")).rejects.toMatchObject({
+        await expect(t.update(artifactId, 1, "Replaced\n")).rejects.toMatchObject({
             code: "invalid_request",
             message: expect.stringContaining("cannot represent"),
         });
-        expect(await t.read(surfaceId)).toMatchObject({ text: "", seq: 1 });
+        expect(await t.read(artifactId)).toMatchObject({ text: "", seq: 1 });
     });
 
     it.each(WRITTEN)("agent writes %s", async (_name, written, reads) => {
         const t = await desk();
-        const surfaceId = await t.create();
-        const first = await t.update(surfaceId, 0, written);
+        const artifactId = await t.create();
+        const first = await t.update(artifactId, 0, written);
         expect(first.document.text).toBe(reads);
-        expect((await t.read(surfaceId)).text).toBe(reads);
-        const again = await t.update(surfaceId, first.document.seq, reads);
+        expect((await t.read(artifactId)).text).toBe(reads);
+        const again = await t.update(artifactId, first.document.seq, reads);
         expect(again).toMatchObject({ changed: false, document: { seq: first.document.seq } });
         // A document created with the same Markdown reads the same.
         expect((await t.read(await t.create(written))).text).toBe(reads);
@@ -990,13 +988,13 @@ describe("document tools round-trip Markdown", () => {
 
     it.each(TYPED)("person leaves %s", async (_name, blocks, reads) => {
         const t = await desk();
-        const surfaceId = await t.create();
-        await t.type(surfaceId, blocks);
-        const before = await t.blocks(surfaceId);
-        const read = await t.read(surfaceId);
+        const artifactId = await t.create();
+        await t.type(artifactId, blocks);
+        const before = await t.blocks(artifactId);
+        const read = await t.read(artifactId);
         expect(read.text).toBe(reads);
-        const again = await t.update(surfaceId, read.seq, read.text);
+        const again = await t.update(artifactId, read.seq, read.text);
         expect(again).toMatchObject({ changed: false, document: { seq: read.seq, text: reads } });
-        expect(await t.blocks(surfaceId)).toEqual(before);
+        expect(await t.blocks(artifactId)).toEqual(before);
     });
 });

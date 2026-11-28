@@ -3,11 +3,17 @@
     "List, mark, and unmark this installation's important documents."
   ],
   "defer": true,
-  "description": "Mark a document Surface as important for every agent on this Happy Agent installation. Every agent's instructions then list it with its name, link, and your description, and tell agents to read it with read_document before acting on work it covers. Write the description like a skill's: what the document covers and when an agent should read it. name is optional and replaces the Surface's own name in that list; leave it out to follow the Surface. Marking a document again replaces its description and name but keeps its place, which is ordered by when it was first marked. At most 32 documents can be marked. The change applies from each agent's next turn. Only active admin bots may use it.",
+  "description": "Mark a rich document, by its artifact ID, as important for every agent on this Happy Agent installation. Every agent's instructions then list it with its name, link, and your description, and tell agents to read it with read_document before acting on work it covers. Write the description like a skill's: what the document covers and when an agent should read it. name is optional and replaces the document's own title in that list; leave it out to follow the title. Marking a document again replaces its description and name but keeps its place, which is ordered by when it was first marked. At most 32 documents can be marked. The change applies from each agent's next turn. Only active admin bots may use it.",
   "durable": true,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "description": {
         "maxLength": 1024,
         "minLength": 1,
@@ -19,16 +25,10 @@
         "minLength": 1,
         "pattern": "^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$",
         "type": "string"
-      },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "description"
     ],
     "type": "object"
@@ -38,6 +38,12 @@
   "returnType": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "changed": {
         "type": "boolean"
       },
@@ -45,6 +51,12 @@
         "items": {
           "additionalProperties": false,
           "properties": {
+            "artifactId": {
+              "maxLength": 24,
+              "minLength": 24,
+              "pattern": "^[a-z][a-z0-9]{23}$",
+              "type": "string"
+            },
             "description": {
               "maxLength": 1024,
               "minLength": 1,
@@ -86,19 +98,13 @@
             "readable": {
               "type": "boolean"
             },
-            "surfaceId": {
-              "maxLength": 24,
-              "minLength": 24,
-              "pattern": "^[a-z][a-z0-9]{23}$",
-              "type": "string"
-            },
             "updatedAt": {
               "minimum": 0,
               "type": "integer"
             }
           },
           "required": [
-            "surfaceId",
+            "artifactId",
             "name",
             "description",
             "markedAt",
@@ -112,16 +118,10 @@
         },
         "maxItems": 32,
         "type": "array"
-      },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "changed",
       "documents"
     ],

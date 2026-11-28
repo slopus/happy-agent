@@ -35,7 +35,7 @@ import { listPromptDocumentsTool } from "../promptDocuments/tools/list_prompt_do
 import { markPromptDocumentTool } from "../promptDocuments/tools/mark_prompt_document.js";
 import { unmarkPromptDocumentTool } from "../promptDocuments/tools/unmark_prompt_document.js";
 
-const identity = { surfaceId: surfaceIdSchema, todoId: cuid2Schema };
+const identity = { artifactId: surfaceIdSchema, todoId: cuid2Schema };
 const guard = { ...identity, version: resourceVersionSchema };
 const page = {
     offset: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -133,9 +133,9 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             name: "list_surfaces",
             defer: true,
             capabilities: ["Find shared Surfaces and their members."],
-            searchKeywords: ["list surfaces", "shared todo lists", "sidebar members"],
+            searchKeywords: ["list surfaces", "shared vaults", "sidebar members"],
             description:
-                "List shared Surface instances, their IDs, names, types, and joined people. Artifact, bot, and task Surfaces include their target's live name and ID while it is available, or an unavailable state without them. Document Surfaces include promptDocument: null, or the description admins gave it as one of the installation's important documents. Each todo, document, calendar, or System Monitor tool requires a Surface ID. Results are paged.",
+                "List shared Surface instances, their IDs, names, types, and joined people. Artifact, bot, and task Surfaces include their target's live name and ID while it is available, or an unavailable state without them. read_system_monitor and the vault tools require a Surface ID. Todo lists, documents, and calendars are artifacts, not Surfaces: find them with list_artifacts. Results are paged.",
             parameters: Type.Object(page, { additionalProperties: false }),
             returnType: Type.Object({
                 surfaces: Type.Array(surfaceSchema),
@@ -223,12 +223,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
         defineAgentTool({
             name: "list_todos",
             defer: true,
-            capabilities: ["Read active, completed, or deleted todos in a Surface."],
+            capabilities: ["Read active, completed, or deleted todos in a todo list."],
             searchKeywords: ["list todos", "checklist items", "completed todos", "deleted todos"],
             description:
-                "List todos in one Surface, active by default. Active text starting with exact '# ' is a section heading, not an outstanding task; exclude headings from task counts. Do not trim text before checking that prefix. Use completed, deleted, or all to find older items. Keep returned versions for guarded edits. Results are paged.",
+                "List todos in one todo list, by its artifact ID, active by default. Active text starting with exact '# ' is a section heading, not an outstanding task; exclude headings from task counts. Do not trim text before checking that prefix. Use completed, deleted, or all to find older items. Keep returned versions for guarded edits. Results are paged.",
             parameters: Type.Object(
-                { surfaceId: surfaceIdSchema, scope: Type.Optional(todoListScopeSchema), ...page },
+                { artifactId: surfaceIdSchema, scope: Type.Optional(todoListScopeSchema), ...page },
                 { additionalProperties: false },
             ),
             returnType: Type.Object({
@@ -239,7 +239,7 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input) => {
-                const all = await surfaces.listTodos(ctx, input.surfaceId, input.scope);
+                const all = await surfaces.listTodos(ctx, input.artifactId, input.scope);
                 const start = input.offset ?? 0;
                 const end = start + (input.limit ?? 20);
                 return { todos: all.slice(start, end), nextOffset: end < all.length ? end : null };
@@ -249,13 +249,13 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
         defineAgentTool({
             name: "create_todo",
             defer: true,
-            capabilities: ["Add a todo to a shared Surface."],
+            capabilities: ["Add a todo to a shared todo list."],
             searchKeywords: ["create todo", "add checklist item", "new reminder"],
             description:
-                "Add a plain-text todo at the top of one shared Surface. For a section heading, start the text with exact '# ' (hash and space); it remains an ordinary ordered todo without a checkbox. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. This never creates a chat or joins anyone to the Surface.",
+                "Add a plain-text todo at the top of one shared todo list, by its artifact ID. For a section heading, start the text with exact '# ' (hash and space); it remains an ordinary ordered todo without a checkbox. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. Make a new todo list with create_artifact, type 'todo'.",
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     text: todoTextSchema,
                     authorUserId: surfaceMemberSchema.properties.userId,
                 },
@@ -266,12 +266,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId }) =>
-                `adding a todo to shared Surface ${JSON.stringify(surfaceId)}. Access: shared data write`,
+            describeAutoPermissionAction: ({ artifactId }) =>
+                `adding a todo to shared todo list ${JSON.stringify(artifactId)}. Access: shared data write`,
             execute: async (ctx, input, call) =>
                 surfaces.createTodo(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     { text: input.text, id: await call.kv.getOrCreate(ctx, "todoId", createId) },
                     await actor(ctx),
                     input.authorUserId,
@@ -298,12 +298,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId, todoId }) =>
-                `editing todo ${JSON.stringify(todoId)} in shared Surface ${JSON.stringify(surfaceId)}. Access: shared data write`,
-            execute: async (ctx, { surfaceId, todoId, version, ...edit }) =>
+            describeAutoPermissionAction: ({ artifactId, todoId }) =>
+                `editing todo ${JSON.stringify(todoId)} in shared todo list ${JSON.stringify(artifactId)}. Access: shared data write`,
+            execute: async (ctx, { artifactId, todoId, version, ...edit }) =>
                 surfaces.mutateTodo(
                     ctx,
-                    surfaceId,
+                    artifactId,
                     todoId,
                     version,
                     "update",
@@ -315,10 +315,10 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
         defineAgentTool({
             name: "reorder_todo",
             defer: true,
-            capabilities: ["Move an active todo within its Surface list."],
+            capabilities: ["Move an active todo within its todo list."],
             searchKeywords: ["reorder todo", "move checklist item", "todo position"],
             description:
-                "Move an active todo after another active todo in the same Surface, or first with afterId null. Completed and deleted todos cannot be reordered.",
+                "Move an active todo after another active todo in the same list, or first with afterId null. Completed and deleted todos cannot be reordered.",
             parameters: Type.Object(
                 { ...guard, afterId: Type.Union([cuid2Schema, Type.Null()]) },
                 { additionalProperties: false },
@@ -328,12 +328,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId, todoId }) =>
-                `moving todo ${JSON.stringify(todoId)} in shared Surface ${JSON.stringify(surfaceId)}. Access: shared data write`,
+            describeAutoPermissionAction: ({ artifactId, todoId }) =>
+                `moving todo ${JSON.stringify(todoId)} in shared todo list ${JSON.stringify(artifactId)}. Access: shared data write`,
             execute: async (ctx, input) =>
                 surfaces.mutateTodo(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.todoId,
                     input.version,
                     "reorder",
@@ -348,19 +348,19 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             capabilities: ["Delete a todo while preserving its permanent history."],
             searchKeywords: ["delete todo", "remove checklist item"],
             description:
-                "Delete a todo from one Surface. Its text and every revision remain permanently recoverable.",
+                "Delete a todo from one todo list. Its text and every revision remain permanently recoverable.",
             parameters: Type.Object(guard, { additionalProperties: false }),
             returnType: todoSchema,
             durable: true,
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId, todoId }) =>
-                `deleting todo ${JSON.stringify(todoId)} from shared Surface ${JSON.stringify(surfaceId)} while preserving its history. Access: shared data write`,
+            describeAutoPermissionAction: ({ artifactId, todoId }) =>
+                `deleting todo ${JSON.stringify(todoId)} from shared todo list ${JSON.stringify(artifactId)} while preserving its history. Access: shared data write`,
             execute: async (ctx, input) =>
                 surfaces.mutateTodo(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.todoId,
                     input.version,
                     "delete",
@@ -391,7 +391,7 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             execute: async (ctx, input) =>
                 surfaces.versions(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.todoId,
                     input.afterVersion,
                     input.limit ?? 10,
@@ -404,14 +404,14 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             name: "read_document",
             defer: true,
             capabilities: [
-                "Read a shared document Surface as Markdown, now or at an earlier version.",
+                "Read a shared rich document as Markdown, now or at an earlier version.",
             ],
-            searchKeywords: ["read document", "surface markdown", "previous document text"],
+            searchKeywords: ["read document", "document markdown", "previous document text"],
             description:
-                "Read a document Surface as Markdown with the seq it was read at, or as of an optional earlier seq. People may be editing it at the same time. Keep the seq: update_document needs the seq your edit is based on. The result says when the document holds content Markdown cannot show, such as comments or colors. When admins marked it as one of the installation's important documents, the result includes promptDocument with their description.",
+                "Read a rich document, by its artifact ID, as Markdown with the seq it was read at, or as of an optional earlier seq. People may be editing it at the same time. Keep the seq: update_document needs the seq your edit is based on. The result says when the document holds content Markdown cannot show, such as comments or colors. When admins marked it as one of the installation's important documents, the result includes promptDocument with their description.",
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     seq: Type.Optional(
                         Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
                     ),
@@ -423,8 +423,8 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input) => {
-                const reading = await surfaces.document(ctx, input.surfaceId, input.seq);
-                const promptDocument = await surfaces.promptDocumentEntry(ctx, input.surfaceId);
+                const reading = await surfaces.document(ctx, input.artifactId, input.seq);
+                const promptDocument = await surfaces.promptDocumentEntry(ctx, input.artifactId);
                 return {
                     document: reading.document,
                     ...omittedNote(reading.omitted),
@@ -446,10 +446,10 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
                 "restore document revision",
             ],
             description:
-                "Edit a document Surface by giving its entire new Markdown and the seq of the version you read. For a change smaller than a rewrite, use edit_document instead. Happy compares your Markdown with that version block by block and applies only what you changed, so edits people made since then are kept. Unchanged Markdown changes nothing. Blocks are one blank line apart. Three blank lines in a row are an empty paragraph and every two more are another, so write fewer blank lines to remove empty paragraphs and more to add them. A newline inside a paragraph, list item, or quote is a line break, and an empty line there is a line holding only a backslash. Empty text clears the content; history keeps every version. To restore an earlier version, read it with read_document and write its text with the latest seq. Use seq 0 only for a document you read as empty.",
+                "Edit a rich document, by its artifact ID, by giving its entire new Markdown and the seq of the version you read. For a change smaller than a rewrite, use edit_document instead. Happy compares your Markdown with that version block by block and applies only what you changed, so edits people made since then are kept. Unchanged Markdown changes nothing. Blocks are one blank line apart. Three blank lines in a row are an empty paragraph and every two more are another, so write fewer blank lines to remove empty paragraphs and more to add them. A newline inside a paragraph, list item, or quote is a line break, and an empty line there is a line holding only a backslash. Empty text clears the content; history keeps every version. To restore an earlier version, read it with read_document and write its text with the latest seq. Use seq 0 only for a document you read as empty.",
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     seq: surfaceDocumentSeqSchema,
                     text: surfaceDocumentTextSchema,
                 },
@@ -460,12 +460,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId }) =>
-                `editing the shared document in Surface ${JSON.stringify(surfaceId)} while preserving history. Access: shared data write; no filesystem access`,
+            describeAutoPermissionAction: ({ artifactId }) =>
+                `editing the shared rich document ${JSON.stringify(artifactId)} while preserving history. Access: shared data write; no filesystem access`,
             execute: async (ctx, input) => {
                 const result = await surfaces.changeDocumentFromMarkdown(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.seq,
                     input.text,
                     await actor(ctx),
@@ -491,7 +491,7 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
                 "small document change",
             ],
             description: [
-                "Performs exact string replacements in a document Surface's Markdown. The edit applies to the document's latest version, as read_document returns it, and is saved the way update_document saves: only the blocks you changed are written, so what people are typing elsewhere is kept, and history keeps every version.",
+                "Performs exact string replacements in a rich document's Markdown, by its artifact ID. The edit applies to the document's latest version, as read_document returns it, and is saved the way update_document saves: only the blocks you changed are written, so what people are typing elsewhere is kept, and history keeps every version.",
                 "Usage:",
                 "- Copy old_string exactly from read_document's text, line breaks included. No seq is needed.",
                 "- The edit will FAIL if old_string is not unique in the document. Either provide a larger string with more surrounding context to make it unique or use replace_all to change every instance of old_string.",
@@ -501,7 +501,7 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             ].join("\n"),
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     old_string: Type.String({ description: "The text to replace" }),
                     new_string: Type.String({
                         description:
@@ -521,12 +521,12 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             transactional: true,
             requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: ({ surfaceId }) =>
-                `editing the shared document in Surface ${JSON.stringify(surfaceId)} while preserving history. Access: shared data write; no filesystem access`,
+            describeAutoPermissionAction: ({ artifactId }) =>
+                `editing the shared rich document ${JSON.stringify(artifactId)} while preserving history. Access: shared data write; no filesystem access`,
             execute: async (ctx, input) =>
                 surfaces.editDocumentMarkdown(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     {
                         oldText: input.old_string,
                         newText: input.new_string,
@@ -542,10 +542,10 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             capabilities: ["List a shared document's permanent changes and who made them."],
             searchKeywords: ["document history", "document versions", "markdown revision authors"],
             description:
-                "List a document Surface's permanent changes, oldest first: each seq with who made it, when, and whether a person, an agent, or the one-time conversion of an older document. Returns up to 20 entries, default 10; continue with nextAfterSeq. Read any version's Markdown with read_document and its seq.",
+                "List a rich document's permanent changes, oldest first: each seq with who made it, when, and whether a person, an agent, or the one-time conversion of an older document. Returns up to 20 entries, default 10; continue with nextAfterSeq. Read any version's Markdown with read_document and its seq.",
             parameters: Type.Object(
                 {
-                    surfaceId: surfaceIdSchema,
+                    artifactId: surfaceIdSchema,
                     afterSeq: Type.Optional(surfaceDocumentSeqSchema),
                     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
                 },
@@ -558,58 +558,10 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
             execute: async (ctx, input) =>
                 surfaces.documentChanges(
                     ctx,
-                    input.surfaceId,
+                    input.artifactId,
                     input.afterSeq ?? 0,
                     input.limit ?? 10,
                 ),
-            toLLM: textResult,
-        }),
-        defineAgentTool({
-            name: "create_document_surface",
-            defer: true,
-            capabilities: ["Create a named shared Markdown document Surface."],
-            searchKeywords: [
-                "create document surface",
-                "new shared markdown",
-                "new editable document",
-                "document image",
-            ],
-            description:
-                "Create a document Surface that people and agents edit together, with optional initial Markdown, empty by default. Explicitly supply creatorUserId: the local Happy user ID of the person you are working for, or null when you are working for nobody; only null is allowed in standalone mode. Only an admin bot may name someone else. The creator is the immutable author and joins their sidebar; null joins nobody in team mode and the local person in standalone mode. Revision audit identity remains the actual caller. Optionally supply an absolute PNG, JPEG, or WebP image path (8 MiB maximum).",
-            parameters: Type.Object(
-                {
-                    name: surfaceNameSchema,
-                    creatorUserId: surfaceMemberSchema.properties.userId,
-                    text: Type.Optional(surfaceDocumentTextSchema),
-                    imagePath,
-                },
-                { additionalProperties: false },
-            ),
-            returnType: surfaceSchema,
-            durable: true,
-            requiresAutoOrFullAccess: true,
-            shouldReviewInAutoMode: () => true,
-            shouldRunInFullAccessInAutoMode: (input, ctx) =>
-                surfaces.shouldElevateImage(ctx, scope.agent.id, input.imagePath),
-            describeAutoPermissionAction: (input) =>
-                `creating a shared Markdown document Surface${fromImage(input.imagePath)}. ${imageAccess}`,
-            execute: async (ctx, input, call) => {
-                const creator = await actor(ctx);
-                return surfaces.createDocumentAsAgent(
-                    ctx,
-                    {
-                        // Refused before the image is read, and again inside the transaction.
-                        ...(await creation(ctx, call, input.imagePath, () =>
-                            surfaces.requireDocumentCreator(ctx, creator, input.creatorUserId),
-                        )),
-                        type: "document",
-                        name: input.name,
-                        ...(input.text === undefined ? {} : { text: input.text }),
-                    },
-                    input.creatorUserId,
-                    creator,
-                );
-            },
             toLLM: textResult,
         }),
     ];
@@ -686,78 +638,6 @@ export function surfaceTools(surfaces: SurfacesModule, scope: AgentModuleScope, 
                         type: "vault",
                         name: input.name,
                         ...(input.retention === undefined ? {} : { retention: input.retention }),
-                    },
-                    input.creatorUserId,
-                    scope.agent.id,
-                ),
-            toLLM: textResult,
-        }),
-        defineAgentTool({
-            name: "create_todo_surface",
-            defer: true,
-            capabilities: ["Create a named shared todo-list Surface as an admin bot."],
-            searchKeywords: ["create todo surface", "new shared todo list", "todo list image"],
-            description:
-                "Admin bots only: create a distinct named shared todo-list Surface. Explicitly supply creatorUserId as a local Happy user ID or null; only null is allowed in standalone mode. The creator is immutable. A named creator joins at the end of their sidebar; null joins nobody in team mode and the local person in standalone mode. Optionally supply an absolute PNG, JPEG, or WebP image path (8 MiB maximum).",
-            parameters: Type.Object(
-                {
-                    name: surfaceNameSchema,
-                    creatorUserId: surfaceMemberSchema.properties.userId,
-                    imagePath,
-                },
-                { additionalProperties: false },
-            ),
-            returnType: surfaceSchema,
-            durable: true,
-            requiresAutoOrFullAccess: true,
-            shouldReviewInAutoMode: () => true,
-            shouldRunInFullAccessInAutoMode: (input, ctx) =>
-                surfaces.shouldElevateImage(ctx, scope.agent.id, input.imagePath),
-            describeAutoPermissionAction: (input) =>
-                `creating a shared todo Surface${fromImage(input.imagePath)}. ${imageAccess}`,
-            execute: async (ctx, input, call) =>
-                surfaces.create(
-                    ctx,
-                    {
-                        ...(await creation(ctx, call, input.imagePath)),
-                        type: "todo",
-                        name: input.name,
-                    },
-                    input.creatorUserId,
-                    scope.agent.id,
-                ),
-            toLLM: textResult,
-        }),
-        defineAgentTool({
-            name: "create_calendar_surface",
-            defer: true,
-            capabilities: ["Create a named shared calendar Surface as an admin bot."],
-            searchKeywords: ["create calendar surface", "new shared calendar", "calendar image"],
-            description:
-                "Admin bots only: create a distinct named shared calendar Surface, empty at first. Explicitly supply creatorUserId as a local Happy user ID or null; only null is allowed in standalone mode. The creator is immutable. A named creator joins at the end of their sidebar; null joins nobody in team mode and the local person in standalone mode. Optionally supply an absolute PNG, JPEG, or WebP image path (8 MiB maximum).",
-            parameters: Type.Object(
-                {
-                    name: surfaceNameSchema,
-                    creatorUserId: surfaceMemberSchema.properties.userId,
-                    imagePath,
-                },
-                { additionalProperties: false },
-            ),
-            returnType: surfaceSchema,
-            durable: true,
-            requiresAutoOrFullAccess: true,
-            shouldReviewInAutoMode: () => true,
-            shouldRunInFullAccessInAutoMode: (input, ctx) =>
-                surfaces.shouldElevateImage(ctx, scope.agent.id, input.imagePath),
-            describeAutoPermissionAction: (input) =>
-                `creating a shared calendar Surface${fromImage(input.imagePath)}. ${imageAccess}`,
-            execute: async (ctx, input, call) =>
-                surfaces.create(
-                    ctx,
-                    {
-                        ...(await creation(ctx, call, input.imagePath)),
-                        type: "calendar",
-                        name: input.name,
                     },
                     input.creatorUserId,
                     scope.agent.id,

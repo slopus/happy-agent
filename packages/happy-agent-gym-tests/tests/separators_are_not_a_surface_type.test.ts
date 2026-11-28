@@ -11,7 +11,8 @@ describe("separators are not a Surface type", () => {
         const gym = await createAgentGym();
         running.push(gym);
         const client = gym.client;
-        const list = (await client.createSurface({ type: "todo", name: "Inbox" })).surface;
+        const list = (await client.createSurface({ type: "system_monitor", name: "Inbox" }))
+            .surface;
         // An older desktop may still send the withdrawn type; the current client cannot express it.
         for (const request of [
             { type: "separator", name: "Work" },

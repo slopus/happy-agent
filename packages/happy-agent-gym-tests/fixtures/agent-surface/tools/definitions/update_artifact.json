@@ -1,9 +1,9 @@
 {
   "capabilities": [
-    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, and list, read, update, and delete them."
+    "Publish Markdown documents, HTML pages, and Gen UI documents with their images and other files, images, image series, videos, and documents as versioned artifacts, make shared todo lists, editable documents, and calendars, and list, read, update, and delete them."
   ],
   "defer": true,
-  "description": "Change an artifact in one new version that keeps every earlier one, recorded as made by you, where you are working. title renames it, background changes the colour behind it, which almost every artifact leaves unset, display changes how the chat first shows it, and cover and summary change how it appears in the Feed.\n\nfiles copies files from your machine in, adding each path or replacing the file there — for example { \"fromPath\": \"out/chart.png\", \"path\": \"images/chart.png\" } to place an image you generated, or the files of an app you built and tried with the shell. A copy keeps its own name unless you give it a path. remove takes paths out. Write and edit text files with write_artifact_file and edit_artifact_file instead.\n\nA good artifact has a cover and a summary. The summary is a short post under the title: what this is and the key takeaway, in a few sentences of plain text, line breaks fine, no Markdown. The cover is a WebP, either 16:9 (1600×900) or square (1200×1200), showing the headline, key number, or main chart, readable at feed size; the Feed shows it full width and draws nothing over it. Add one to any report, analysis, or result people would want to see in the Feed; scratch and utility artifacts may go without. For a chart or diagram, render it first with what you have, such as a headless browser screenshot, rsvg-convert, or matplotlib, and save it as WebP. A short looping animated WebP is fine; keep it small, and convert a GIF to one first: ffmpeg -i in.gif -c:v libwebp -loop 0 -q:v 75 cover.webp. PNG and JPEG are accepted; GIF is accepted but discouraged; SVG is refused. To add or replace one, copy the image in and name it in the same call: files: [{ \"fromPath\": \"out/cover.webp\", \"path\": \"cover.webp\" }], cover: \"cover.webp\". A later version keeps the cover and summary until a change names new ones or removes them with null; removing or replacing the cover's file without naming another cover fails.\n\nEvery change makes a minor version, such as 1.3 after 1.2. When the artifact reaches a meaningful milestone, mark it with major, exactly one more than the latest major version: 2 makes this version 2.0, alone or together with the other changes. A major version needs at least one change since the last one.\n\nFor a live-URL artifact, url replaces its address while keeping the network captured at creation. Every update is reviewed in Auto. Do not supply files or remove: the fallback entry is generated, not editable. File artifacts and live artifacts cannot be converted into one another.",
+  "description": "Change an artifact in one new version that keeps every earlier one, recorded as made by you, where you are working. title renames it, background changes the colour behind it, which almost every artifact leaves unset, display changes how the chat first shows it, and cover and summary change how it appears in the Feed.\n\nfiles copies files from your machine in, adding each path or replacing the file there — for example { \"fromPath\": \"out/chart.png\", \"path\": \"images/chart.png\" } to place an image you generated, or the files of an app you built and tried with the shell. A copy keeps its own name unless you give it a path. remove takes paths out. Write and edit text files with write_artifact_file and edit_artifact_file instead.\n\nA good artifact has a cover and a summary. The summary is a short post under the title: what this is and the key takeaway, in a few sentences of plain text, line breaks fine, no Markdown. The cover is a WebP, either 16:9 (1600×900) or square (1200×1200), showing the headline, key number, or main chart, readable at feed size; the Feed shows it full width and draws nothing over it. Add one to any report, analysis, or result people would want to see in the Feed; scratch and utility artifacts may go without. For a chart or diagram, render it first with what you have, such as a headless browser screenshot, rsvg-convert, or matplotlib, and save it as WebP. A short looping animated WebP is fine; keep it small, and convert a GIF to one first: ffmpeg -i in.gif -c:v libwebp -loop 0 -q:v 75 cover.webp. PNG and JPEG are accepted; GIF is accepted but discouraged; SVG is refused. To add or replace one, copy the image in and name it in the same call: files: [{ \"fromPath\": \"out/cover.webp\", \"path\": \"cover.webp\" }], cover: \"cover.webp\". A later version keeps the cover and summary until a change names new ones or removes them with null; removing or replacing the cover's file without naming another cover fails.\n\nEvery change makes a minor version, such as 1.3 after 1.2. When the artifact reaches a meaningful milestone, mark it with major, exactly one more than the latest major version: 2 makes this version 2.0, alone or together with the other changes. A major version needs at least one change since the last one.\n\nFor a live-URL artifact, url replaces its address while keeping the network captured at creation. Every update is reviewed in Auto. Do not supply files or remove: the fallback entry is generated, not editable. File artifacts and live artifacts cannot be converted into one another.\n\nA todo list, rich document, or calendar has no files: rename it or change its summary here, and change its content with its own tools.\n\nimagePath sets the artifact's picture, the small image beside its title in lists, links, and the sidebar, and null removes it. A call that only changes the picture makes no version.",
   "durable": true,
   "inputSchema": {
     "additionalProperties": false,
@@ -85,6 +85,21 @@
         },
         "maxItems": 256,
         "type": "array"
+      },
+      "imagePath": {
+        "anyOf": [
+          {
+            "description": "An absolute path to a PNG, JPEG, or WebP of at most 8 MiB that becomes the artifact's picture, the small image shown beside its title in lists, links, and the sidebar. It is not a cover and makes no version.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\u0000]*$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "An absolute path to a PNG, JPEG, or WebP of at most 8 MiB that becomes the artifact's picture, the small image shown beside its title in lists, links, and the sidebar, or null to remove it. A picture is not a cover and makes no version."
       },
       "major": {
         "description": "Make this version the next major version: exactly one more than the latest version's major, allowed once something changed since the last major version",
@@ -565,6 +580,20 @@
         "pattern": "^[a-z][a-z0-9]*$",
         "type": "string"
       },
+      "image": {
+        "additionalProperties": false,
+        "properties": {
+          "thumbhash": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "thumbhash"
+        ],
+        "type": "object"
+      },
       "latestMajor": {
         "maximum": 9007199254740991,
         "minimum": 1,
@@ -636,6 +665,18 @@
               },
               {
                 "const": "gen_ui",
+                "type": "string"
+              },
+              {
+                "const": "todo",
+                "type": "string"
+              },
+              {
+                "const": "rich_document",
+                "type": "string"
+              },
+              {
+                "const": "calendar",
                 "type": "string"
               }
             ]
@@ -875,6 +916,18 @@
           {
             "const": "gen_ui",
             "type": "string"
+          },
+          {
+            "const": "todo",
+            "type": "string"
+          },
+          {
+            "const": "rich_document",
+            "type": "string"
+          },
+          {
+            "const": "calendar",
+            "type": "string"
           }
         ]
       },
@@ -1099,6 +1152,8 @@
     "artifact summary",
     "major version",
     "add image to artifact",
-    "remove artifact file"
+    "remove artifact file",
+    "artifact picture",
+    "artifact icon"
   ]
 }

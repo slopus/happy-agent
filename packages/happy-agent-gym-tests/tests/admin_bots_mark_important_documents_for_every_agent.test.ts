@@ -97,22 +97,19 @@ describe("admin bots mark important documents for every agent", () => {
     it("lists a marked document in every agent's instructions until it is unmarked", async () => {
         const { gym, call, instructionsOfNextTurn, reviews, setReviews } = await harness();
         const document = (
-            await gym.client.createSurface({ type: "document", name: "Release process" })
-        ).surface;
+            await gym.client.createArtifact({ type: "rich_document", title: "Release process" })
+        ).artifact;
         const admin = (await gym.client.listBots()).bots.find(
             (bot) => bot.isAdmin && bot.status === "active",
         )!;
         expect(document.promptDocument).toBeNull();
-        const listed = async () =>
-            (await gym.client.listSurfaces()).surfaces.find(
-                (surface) => surface.id === document.id,
-            );
+        const listed = async () => (await gym.client.getArtifact(document.id)).artifact;
         expect(await instructionsOfNextTurn(gym.defaultSessionId)).not.toContain(
             "# Important documents",
         );
 
         const marked = await call(admin.agent.id, "mark_prompt_document", {
-            surfaceId: document.id,
+            artifactId: document.id,
             description: "How to cut a release. Read it before releasing anything.",
         });
         expect(marked.text).toContain(`Marked ${document.id} as an important document.`);
@@ -120,9 +117,11 @@ describe("admin bots mark important documents for every agent", () => {
         expect((await listed())?.promptDocument).toEqual({
             description: "How to cut a release. Read it before releasing anything.",
         });
+        // Marking changes no artifact version; listing the catalog shows it too.
+        expect((await listed()).version).toBe(document.version);
         expect(
-            (await gym.client.getDesktopBootstrap()).surfaces?.find(
-                (surface) => surface.id === document.id,
+            (await gym.client.listArtifacts({ type: "rich_document" })).artifacts.find(
+                (artifact) => artifact.id === document.id,
             )?.promptDocument,
         ).toEqual({
             description: "How to cut a release. Read it before releasing anything.",
@@ -136,14 +135,18 @@ describe("admin bots mark important documents for every agent", () => {
                 "  <document>",
                 "    <name>Release process</name>",
                 "    <description>How to cut a release. Read it before releasing anything.</description>",
-                `    <surface_id>${document.id}</surface_id>`,
-                `    <link>happy://surfaces/${document.id}</link>`,
+                `    <artifact_id>${document.id}</artifact_id>`,
+                `    <link>happy://artifacts/${document.id}</link>`,
                 "  </document>",
             ].join("\n"),
         );
 
-        // The list follows the document's live name.
-        await gym.client.updateSurface(document.id, { name: "Shipping a release" });
+        // The list follows the document's live title.
+        await gym.client.updateArtifact(
+            document.id,
+            { title: "Shipping a release" },
+            { ifMatch: (await listed()).version },
+        );
         expect(await instructionsOfNextTurn(gym.defaultSessionId)).toContain(
             "<name>Shipping a release</name>",
         );
@@ -151,16 +154,16 @@ describe("admin bots mark important documents for every agent", () => {
         // A refused review leaves the list as it was.
         setReviews("deny");
         const refused = await call(admin.agent.id, "unmark_prompt_document", {
-            surfaceId: document.id,
+            artifactId: document.id,
         });
         expect(refused.text).not.toContain("Unmarked");
         expect(await instructionsOfNextTurn(gym.defaultSessionId)).toContain(
-            `<surface_id>${document.id}</surface_id>`,
+            `<artifact_id>${document.id}</artifact_id>`,
         );
 
         setReviews("allow");
         const unmarked = await call(admin.agent.id, "unmark_prompt_document", {
-            surfaceId: document.id,
+            artifactId: document.id,
         });
         expect(unmarked.text).toContain(`Unmarked ${document.id}.`);
         expect((await listed())?.promptDocument).toBeNull();
@@ -172,10 +175,11 @@ describe("admin bots mark important documents for every agent", () => {
 
     it("keeps the admin tools away from agents that are not active admin bots", async () => {
         const { gym, call } = await harness();
-        const document = (await gym.client.createSurface({ type: "document", name: "Notes" }))
-            .surface;
+        const document = (
+            await gym.client.createArtifact({ type: "rich_document", title: "Notes" })
+        ).artifact;
         const result = await call(gym.defaultSessionId, "mark_prompt_document", {
-            surfaceId: document.id,
+            artifactId: document.id,
             description: "Notes.",
         });
         expect(result.text).not.toContain("Marked");

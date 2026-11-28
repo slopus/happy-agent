@@ -1,13 +1,19 @@
 {
   "capabilities": [
-    "Add a todo to a shared Surface."
+    "Add a todo to a shared todo list."
   ],
   "defer": true,
-  "description": "Add a plain-text todo at the top of one shared Surface. For a section heading, start the text with exact '# ' (hash and space); it remains an ordinary ordered todo without a checkbox. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. This never creates a chat or joins anyone to the Surface.",
+  "description": "Add a plain-text todo at the top of one shared todo list, by its artifact ID. For a section heading, start the text with exact '# ' (hash and space); it remains an ordinary ordered todo without a checkbox. Explicitly supply authorUserId as a local Happy user ID, or null for no attribution; only null is allowed in standalone mode. The author is immutable and separate from the revision's audit actor. Make a new todo list with create_artifact, type 'todo'.",
   "durable": true,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "authorUserId": {
         "anyOf": [
           {
@@ -21,12 +27,6 @@
           }
         ]
       },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
-      },
       "text": {
         "maxLength": 10000,
         "minLength": 1,
@@ -35,7 +35,7 @@
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "text",
       "authorUserId"
     ],
@@ -47,6 +47,9 @@
     "anyOf": [
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {
@@ -115,6 +118,9 @@
       },
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {
@@ -182,6 +188,9 @@
       },
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {

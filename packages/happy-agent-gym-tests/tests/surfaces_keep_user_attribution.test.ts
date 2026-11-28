@@ -23,46 +23,48 @@ it("keeps standalone attribution null and requires explicit creation-tool attrib
         },
     });
     running.push(gym);
-    const surface = (await gym.client.createSurface({ type: "todo", name: "Personal" })).surface;
-    expect(surface.creatorUserId).toBeNull();
-    const original = (await gym.client.createTodo(surface.id, { text: "From HTTP" })).todo;
+    const list = (await gym.client.createArtifact({ type: "todo", title: "Personal" })).artifact;
+    expect(list.createdBy).toEqual({ kind: "user", userId: null });
+    const original = (await gym.client.createArtifactTodo(list.id, { text: "From HTTP" })).todo;
     expect(original.authorUserId).toBeNull();
 
     for (const attribution of [{}, { authorUserId: "unknownuser" }]) {
         nextTool = {
             name: "create_todo",
-            arguments: { surfaceId: surface.id, text: "Rejected", ...attribution },
+            arguments: { artifactId: list.id, text: "Rejected", ...attribution },
         };
         await gym.send("Try the todo creation arguments.", { permissionMode: "full_access" });
-        expect((await gym.client.listTodos(surface.id)).todos).toEqual([original]);
+        expect((await gym.client.listArtifactTodos(list.id)).todos).toEqual([original]);
     }
     nextTool = {
         name: "create_todo",
-        arguments: { surfaceId: surface.id, text: "From a tool", authorUserId: null },
+        arguments: { artifactId: list.id, text: "From a tool", authorUserId: null },
     };
     await gym.send("Create a todo with no attributed user.", { permissionMode: "full_access" });
-    const todos = (await gym.client.listTodos(surface.id)).todos;
+    const todos = (await gym.client.listArtifactTodos(list.id)).todos;
     expect(todos).toHaveLength(2);
     const authored = todos.find((todo) => todo.id !== original.id)!;
     expect(authored.authorUserId).toBeNull();
-    expect((await gym.client.listTodoVersions(surface.id, authored.id)).versions).toMatchObject([
+    expect(
+        (await gym.client.listArtifactTodoVersions(list.id, authored.id)).versions,
+    ).toMatchObject([
         { todo: { authorUserId: null }, actor: { userId: null, agentId: gym.defaultSessionId } },
     ]);
 
     const admin = (await gym.client.createBot({ name: "Administrator", isAdmin: true })).bot;
     for (const attribution of [{}, { creatorUserId: "unknownuser" }]) {
         nextTool = {
-            name: "create_todo_surface",
+            name: "create_system_monitor_surface",
             arguments: { name: "Rejected", ...attribution },
         };
         await gym.send("Try the Surface creation arguments.", {
             sessionId: admin.agent.id,
             permissionMode: "full_access",
         });
-        expect((await gym.client.listSurfaces()).surfaces).toEqual([surface]);
+        expect((await gym.client.listSurfaces()).surfaces).toEqual([]);
     }
     nextTool = {
-        name: "create_todo_surface",
+        name: "create_system_monitor_surface",
         arguments: { name: "Tool list", creatorUserId: null },
     };
     await gym.send("Create a Surface with no attributed user.", {
@@ -75,8 +77,8 @@ it("keeps standalone attribution null and requires explicit creation-tool attrib
     expect(toolSurface).toMatchObject({ creatorUserId: null, members: [{ userId: null }] });
 
     const edited = (
-        await gym.client.updateTodo(
-            surface.id,
+        await gym.client.updateArtifactTodo(
+            list.id,
             authored.id,
             { status: "completed" },
             {
@@ -106,11 +108,11 @@ it("keeps standalone attribution null and requires explicit creation-tool attrib
                 event.type === "surface.created" && event.payload.surface.id === toolSurface.id,
         )?.payload,
     ).toMatchObject({ surface: { creatorUserId: null } });
-    const revisions = await gym.client.listTodoVersions(surface.id, authored.id);
+    const revisions = await gym.client.listArtifactTodoVersions(list.id, authored.id);
     expect(revisions.versions.every((revision) => revision.todo.authorUserId === null)).toBe(true);
     await gym.restart();
-    expect((await gym.client.getTodo(surface.id, authored.id)).todo).toEqual(edited);
-    expect(await gym.client.listTodoVersions(surface.id, authored.id)).toEqual(revisions);
+    expect((await gym.client.getArtifactTodo(list.id, authored.id)).todo).toEqual(edited);
+    expect(await gym.client.listArtifactTodoVersions(list.id, authored.id)).toEqual(revisions);
     expect((await gym.client.getDesktopBootstrap()).surfaces).toContainEqual(toolSurface);
     expect(gym.errors).toEqual([]);
 }, 60_000);

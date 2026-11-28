@@ -123,48 +123,68 @@ it("attributes team HTTP creation to the authenticated local user and preserves 
     expect(aliceId).not.toBe("user_alice");
     expect(bobId).not.toBe("user_bob");
     const before = (await alice.getEvents()).latestCursor;
-    const surface = (await alice.createSurface({ type: "todo", name: "Team" })).surface;
+    const surface = (await alice.createSurface({ type: "system_monitor", name: "Team" })).surface;
     expect(surface).toMatchObject({ creatorUserId: aliceId, members: [{ userId: aliceId }] });
-    const todo = (await bob.createTodo(surface.id, { text: "Bob wrote this" })).todo;
-    expect(todo.authorUserId).toBe(bobId);
+    const list = (await alice.createArtifact({ type: "todo", title: "Team" })).artifact;
+    expect(list).toMatchObject({ type: "todo", createdBy: { kind: "user", userId: aliceId } });
+    const todo = (await bob.createArtifactTodo(list.id, { text: "Bob wrote this" })).todo;
+    expect(todo).toMatchObject({ authorUserId: bobId, artifactId: list.id, surfaceId: list.id });
     expect(
-        (await bob.getTodoVersion(surface.id, todo.id, todo.version)).revision.actor.userId,
+        (await bob.getArtifactTodoVersion(list.id, todo.id, todo.version)).revision.actor.userId,
     ).toBe(bobId);
     const changed = (
-        await alice.updateTodo(
-            surface.id,
+        await alice.updateArtifactTodo(
+            list.id,
             todo.id,
             { text: "Alice edited", status: "completed" },
             { ifMatch: todo.version },
         )
     ).todo;
     expect(changed.authorUserId).toBe(bobId);
-    const latest = (await bob.getTodoVersion(surface.id, todo.id, changed.version)).revision;
+    const latest = (await bob.getArtifactTodoVersion(list.id, todo.id, changed.version)).revision;
     expect(latest).toMatchObject({
         actor: { userId: aliceId, agentId: null },
         todo: { authorUserId: bobId },
     });
-    expect((await alice.createTodo(surface.id, { id: todo.id, text: "Retry" })).todo).toEqual(
+    expect((await alice.createArtifactTodo(list.id, { id: todo.id, text: "Retry" })).todo).toEqual(
         changed,
     );
+    // Changing a list's todos never changes the artifact itself.
+    expect((await bob.getArtifact(list.id)).artifact).toEqual(list);
     expect(
-        (await bob.createSurface({ id: surface.id, type: "todo", name: "Retry" })).surface,
+        (await bob.createSurface({ id: surface.id, type: "system_monitor", name: "Retry" }))
+            .surface,
     ).toEqual(surface);
     const left = (await alice.leaveSurface(surface.id)).surface;
     expect(left).toMatchObject({ creatorUserId: aliceId, members: [] });
     await expect(
-        alice.createSurface({ type: "todo", name: "Spoof", creatorUserId: bobId } as never),
+        alice.createSurface({
+            type: "system_monitor",
+            name: "Spoof",
+            creatorUserId: bobId,
+        } as never),
     ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
     await expect(
-        alice.createTodo(surface.id, { text: "Spoof", authorUserId: bobId } as never),
+        alice.createArtifactTodo(list.id, { text: "Spoof", authorUserId: bobId } as never),
     ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
     await expect(
-        alice.updateTodo(surface.id, todo.id, { text: "Spoof", authorUserId: aliceId } as never, {
-            ifMatch: changed.version,
-        }),
+        alice.updateArtifactTodo(
+            list.id,
+            todo.id,
+            { text: "Spoof", authorUserId: aliceId } as never,
+            { ifMatch: changed.version },
+        ),
     ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
+    // The Surface routes for todo lists stay for older clients and reach nothing.
+    await expect(alice.createSurface({ type: "todo", name: "Old" })).rejects.toMatchObject({
+        status: 400,
+        code: "invalid_request",
+        message: "Todo lists are artifacts now. Create one with POST /v0/artifacts.",
+    });
+    await expect(alice.listTodos(list.id)).rejects.toMatchObject({ status: 404 });
+    await expect(alice.getTodo(list.id, todo.id)).rejects.toMatchObject({ status: 404 });
     expect((await alice.listSurfaces()).surfaces).toEqual([left]);
-    expect((await alice.getTodo(surface.id, todo.id)).todo).toEqual(changed);
+    expect((await alice.getArtifactTodo(list.id, todo.id)).todo).toEqual(changed);
 
     const observed: HappyAgentEvent[] = [];
     for await (const frame of bob.streamEvents({
@@ -182,7 +202,7 @@ it("attributes team HTTP creation to the authenticated local user and preserves 
     expect(observed.find((event) => event.type === "todo.created")?.payload).toMatchObject({
         todo: { authorUserId: bobId },
     });
-    const revisions = await bob.listTodoVersions(surface.id, todo.id);
+    const revisions = await bob.listArtifactTodoVersions(list.id, todo.id);
     expect(revisions.versions.map((revision) => revision.todo.authorUserId)).toEqual([
         bobId,
         bobId,
@@ -190,6 +210,6 @@ it("attributes team HTTP creation to the authenticated local user and preserves 
     await stop();
     ({ alice, bob } = await start());
     expect((await bob.getDesktopBootstrap()).surfaces).toEqual([left]);
-    expect((await alice.getTodo(surface.id, todo.id)).todo).toEqual(changed);
-    expect(await bob.listTodoVersions(surface.id, todo.id)).toEqual(revisions);
+    expect((await alice.getArtifactTodo(list.id, todo.id)).todo).toEqual(changed);
+    expect(await bob.listArtifactTodoVersions(list.id, todo.id)).toEqual(revisions);
 }, 60_000);

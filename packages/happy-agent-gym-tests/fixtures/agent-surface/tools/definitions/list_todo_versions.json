@@ -12,16 +12,16 @@
       "afterVersion": {
         "type": "string"
       },
-      "limit": {
-        "maximum": 20,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
         "type": "string"
+      },
+      "limit": {
+        "maximum": 20,
+        "minimum": 1,
+        "type": "integer"
       },
       "todoId": {
         "maxLength": 32,
@@ -31,7 +31,7 @@
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "todoId"
     ],
     "type": "object"
@@ -100,6 +100,9 @@
               "anyOf": [
                 {
                   "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
                     "authorUserId": {
                       "anyOf": [
                         {
@@ -168,6 +171,9 @@
                 },
                 {
                   "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
                     "authorUserId": {
                       "anyOf": [
                         {
@@ -235,6 +241,9 @@
                 },
                 {
                   "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
                     "authorUserId": {
                       "anyOf": [
                         {

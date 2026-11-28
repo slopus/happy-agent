@@ -1,9 +1,9 @@
 {
   "capabilities": [
-    "Move an active todo within its Surface list."
+    "Move an active todo within its todo list."
   ],
   "defer": true,
-  "description": "Move an active todo after another active todo in the same Surface, or first with afterId null. Completed and deleted todos cannot be reordered.",
+  "description": "Move an active todo after another active todo in the same list, or first with afterId null. Completed and deleted todos cannot be reordered.",
   "durable": true,
   "inputSchema": {
     "additionalProperties": false,
@@ -21,7 +21,7 @@
           }
         ]
       },
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
@@ -38,7 +38,7 @@
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "todoId",
       "version",
       "afterId"
@@ -51,6 +51,9 @@
     "anyOf": [
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {
@@ -119,6 +122,9 @@
       },
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {
@@ -186,6 +192,9 @@
       },
       {
         "properties": {
+          "artifactId": {
+            "type": "string"
+          },
           "authorUserId": {
             "anyOf": [
               {

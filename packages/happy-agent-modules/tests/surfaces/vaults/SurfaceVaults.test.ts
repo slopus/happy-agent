@@ -16,7 +16,6 @@ import { unzipSync, zipSync } from "fflate";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactsModule } from "../../../sources/artifacts/index.js";
 import { compileGenUiBundle } from "../../../sources/artifacts/impl/genUiEntry.js";
 import type { BotsModule } from "../../../sources/bots/index.js";
 import type { ComputeModule } from "../../../sources/compute/index.js";
@@ -33,6 +32,7 @@ import type { TasksModule } from "../../../sources/tasks/index.js";
 import type { TeamModule } from "../../../sources/team/index.js";
 import { writeZip } from "../../../sources/surfaces/vaults/zip/writeZip.js";
 import { moduleDatabase } from "../../support/moduleDatabase.js";
+import { FakeArtifacts } from "../support/fakeArtifacts.js";
 
 const close: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -59,7 +59,7 @@ async function fixture() {
         } as unknown as TeamModule,
         { forAgent: async () => undefined } as unknown as BotsModule,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined, compileGenUiBundle } as unknown as ArtifactsModule,
+        Object.assign(new FakeArtifacts(), { compileGenUiBundle }).asModule(),
         { resolve: vi.fn(async () => undefined) } as unknown as ComputeModule,
         config,
         { localExecution: true } as RunnersModule,

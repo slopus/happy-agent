@@ -3,7 +3,8 @@
 ## Default membership must respect deliberate departures
 
 Team members now join new and existing catalog Surfaces by default through the independent
-`surfaces.autoJoin` preference. Surfaces persists explicit leaves even when membership is absent;
+`surfaces.autoJoin` preference. Withdrawn types (`separator`, `todo`, `document`, `calendar`)
+are left out in SQL, so nobody is joined to a Surface the catalog hides. Surfaces persists explicit leaves even when membership is absent;
 only a manual join clears them. The creator always joins. Guests and withdrawn types remain
 excluded, and reference membership never affects target permissions. Creation reserves its
 notification before transactional membership callbacks and returns the final stored head, keeping
@@ -13,8 +14,7 @@ in bounded SQL batches rather than decoding historical content.
 ## A Surface is an instance, not a singleton feature
 
 The initial design used `todo` as a singleton ID. Each Surface instead has a CUID2 identity and
-a predefined type, allowing several independently named todo lists with optional managed images.
-Todo operations require the instance ID under `/v0/surfaces/todo/:surfaceId` and cannot cross lists.
+a predefined type, allowing several independently named instances with optional managed images.
 
 Surface IDs must use the generator's exact 24-character CUID2 form. The earlier loose alphabet
 check admitted route words such as `todo`, `join`, and `image`, making membership and content
@@ -29,23 +29,26 @@ Each Surface now contains its member records, with each person's order key and j
 An empty array alone means nobody joined; a standalone member remains an object using the existing
 null user-ID convention. Joining and leaving change sidebar inclusion, never shared data.
 
-## Administration is explicit and type-specific
+## Todo lists, documents, and calendars are artifacts, not Surfaces
 
-Generic model creation hid differences between feature types. Active admin bots receive
-`create_todo_surface`, with a name and optional image, and add/remove-user tools. Execution
-rechecks authority; ordinary todo use cannot grant membership administration or create lists.
+Steve asked that every document, todo list, and calendar be an artifact, shown in the one view
+of all artifacts and created there directly, with the sidebar keeping only Surfaces. They are
+now the collaborative artifact types `todo`, `rich_document`, and `calendar`; the artifacts
+module owns their catalog entry, title, picture, and creation, and this module keeps their
+content. A creation listener in the artifact's transaction makes the empty list, calendar, or
+document (with the creating request's text and mutation ID as the first change), and every
+content read and write first asks the artifacts module for a live artifact of that ID, so a
+deleted artifact's content reads as not found. Content routes moved to
+`/v0/artifacts/:artifactId/todos`, `/calendar`, and `/document`, and the tools take
+`artifactId`. Agents create them with `create_artifact`, which records who they worked for as
+the author, so the old document-creation rule for non-admin agents and the admin-only
+`create_todo_surface` are gone.
 
-## Any agent can create a document for the person it works for
-
-Creation of every type was admin-only, so an ordinary agent asked for an editable document could
-only publish a static artifact. Kirill reported it as "we cant even create new editable docs -
-only static artefacts". `create_document_surface` now sits with the document tools every agent
-receives. An agent that is not an admin bot may only name the person it is working for as the
-creator, or null when it works for nobody, so it cannot make someone it is not working for the
-author of a document; the refusal says which value to pass. Who else sees the new document follows
-each teammate's own join setting, exactly as when the person creates it themselves. An active admin bot still names anyone. The rule is checked
-before the image is read and again inside the creating transaction. Creation of the other types and
-all membership changes stay with admin bots, and creation is still reviewed in Auto.
+The old API is kept inert: creating a Surface of those types is refused with a 400 that points
+at `POST /v0/artifacts`, the catalog hides Surfaces of those types, and their typed routes
+answer 404. Rows an earlier daemon stored are never rewritten or deleted, because the artifact
+created for each keeps its ID and its content stays readable under the artifact. Admin bots
+still administer Surface membership with the add/remove-user tools, rechecked on execution.
 
 ## Sections live inside a todo list, not in the sidebar
 
@@ -89,8 +92,8 @@ gets `503 not_initialized`, never a partial association. The chat's agent is ann
 initial slash-command discovery and before the `surface.updated` that names it, like bot and task
 agents. The Surface owns the chat's lifetime, so agent
 and workspace archive, reorder, rename, child creation, and attaching another agent all conflict.
-The agent works for each message's sender and holds no admin role. The only Surface it can create is
-a document for that sender, and it cannot change who has joined a Surface.
+The agent works for each message's sender and holds no admin role. It cannot create a Surface or
+change who has joined one.
 
 ## A Surface chat works from the Surface's current state
 
@@ -100,16 +103,10 @@ it is the side chat of one specific Surface, how to read that Surface's current 
 stays focused on it, and that it acts differently per type. The context now names the Surface,
 requires a fresh read with that type's exact calls in every turn that depends on its contents,
 keeps replies short and away from the repository, and gives every chat-enabled type its own
-rules: todos are acted on and completed rather than deleted, documents get minimal co-author
-edits, by exact replacement or against the read `seq`, calendars confirm ambiguous times and
-whole-series edits, chat Surfaces are read but never posted to, System Monitors are read-only,
-and references inspect their live target. A unit test checks that every tool the context names
-exists and none is an admin tool.
-
-The document rules first said writes are refused whenever a read reports content Markdown
-cannot show, such as comments or colors. That was wrong and kept Surface chats from editing
-commented documents: hidden content stays in place, and only content outside the content model
-refuses a write. The rules now say so.
+rules: vaults are read and edited through the vault tools, chat Surfaces are read but never
+posted to, System Monitors are read-only, and references inspect their live target. Todo lists,
+documents, and calendars left with the move to artifacts, and their rules with them. A unit test
+checks that every tool the context names exists and none is an admin tool.
 
 ## Attribution is explicit and remains separate from audit actors
 
@@ -372,10 +369,13 @@ admin bots can list, mark, or unmark it, rechecked on every execution. It lives 
 its own module because the catalog and `read_document` report whether a document is important,
 and a separate module that needed Surfaces could not also be asked by Surfaces.
 
-Steve asked for a stable order: by first mark time, oldest first, ties broken by Surface ID.
+Steve asked for a stable order: by first mark time, oldest first, ties broken by document ID.
 Re-marking replaces the description and name but keeps the first mark time, so rewording never
 reshuffles every prompt. A stored name is null unless the admin gives one, and a null name is
-read from the Surface on every request, so renaming the document is reflected without copying.
+read from the document's artifact title on every request, so renaming it is reflected without
+copying. Since documents became artifacts the list is keyed by artifact ID, the tools take
+`artifactId`, prompts link `happy://artifacts/`, and artifact responses carry `promptDocument`
+for a rich document; an artifact that is deleted drops out of every prompt.
 
 ## Vault writes are reversible, so they are not Auto-reviewed
 

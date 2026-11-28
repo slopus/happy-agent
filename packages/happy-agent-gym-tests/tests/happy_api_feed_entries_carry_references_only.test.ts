@@ -131,8 +131,8 @@ describe("feed entries", () => {
         expect((await bob.getTask(task.id)).task.name).toBe(renamed.name);
 
         // A todo is named by its ID, and its text is read from the todo, edits included.
-        const { surface } = await alice.createSurface({ type: "todo", name: "Shopping" });
-        const listSubject = { type: "surface", id: surface.id };
+        const { artifact: list } = await alice.createArtifact({ type: "todo", title: "Shopping" });
+        const listSubject = { type: "artifact", id: list.id };
         await entries(bob, listSubject, (items) => items.length === 1);
         commands.set(task.agent.id, {
             callId: "references_todo",
@@ -141,7 +141,7 @@ describe("feed entries", () => {
                     {
                         type: "tool_call",
                         name: "create_todo",
-                        arguments: { surfaceId: surface.id, text: "Buy milk", authorUserId: null },
+                        arguments: { artifactId: list.id, text: "Buy milk", authorUserId: null },
                         callId: "references_todo",
                     },
                 ],
@@ -154,15 +154,15 @@ describe("feed entries", () => {
         const [listItem] = await entries(bob, listSubject, (items) => items[0]?.updates === 1);
         const todoId = listItem!.latest?.todoId;
         expect(listItem!.latest).toEqual({ type: "todo.created", todoId: expect.any(String) });
-        const todo = (await bob.getTodo(surface.id, todoId!)).todo;
+        const todo = (await bob.getArtifactTodo(list.id, todoId!)).todo;
         expect(todo.text).toBe("Buy milk");
-        await alice.updateTodo(
-            surface.id,
+        await alice.updateArtifactTodo(
+            list.id,
             todo.id,
             { text: "Buy oat milk" },
             { ifMatch: todo.version },
         );
-        expect((await bob.getTodo(surface.id, todo.id)).todo.text).toBe("Buy oat milk");
+        expect((await bob.getArtifactTodo(list.id, todo.id)).todo.text).toBe("Buy oat milk");
         expect(await entries(bob, listSubject, () => true)).toEqual([listItem]);
 
         // An artifact's newest change is named by its version; its title is the artifact's.
@@ -213,9 +213,9 @@ describe("feed entries", () => {
             await bob.listFeedClusters(),
             await bob.peekFeedCluster("*", { limit: 200 }),
             await bob.peekFeedCluster(`task:${task.id}`),
-            await bob.peekFeedCluster(`surface:${surface.id}`),
+            await bob.peekFeedCluster("team"),
             await bob.subscribeFeedCluster(`bot:${bot.id}`),
-            await bob.muteFeedCluster(`surface:${surface.id}`),
+            await bob.muteFeedCluster("team"),
             ...(await feedEvents(bob, bobStart)).map((event) => event.payload),
             ...(await feedEvents(alice, aliceStart)).map((event) => event.payload),
         ];
@@ -253,7 +253,7 @@ describe("feed entries", () => {
             .map((event) => (event.payload as { item: FeedItem }).item)
             .filter((item) => item.seenAt === null)
             .map((item) => item.subject.id);
-        expect(folded).toEqual([surface.id, artifact.id]);
+        expect(folded).toEqual([list.id, artifact.id]);
         expect(gym.errors).toEqual([]);
     });
 });

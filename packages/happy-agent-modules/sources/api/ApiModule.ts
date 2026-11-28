@@ -190,6 +190,7 @@ import {
     type ArtifactEvent,
     type ArtifactFileInput,
     type ArtifactListQuery,
+    type ArtifactRecord,
     type ArtifactSource,
     type ArtifactSourceInput,
 } from "../artifacts/index.js";
@@ -2156,6 +2157,7 @@ export class ApiModule implements AgentModule {
             if (await this.#handleSurfaceRoute(ctx, request, response, url)) return;
             if (await this.#handleVaultUploadRoute(ctx, request, response, url)) return;
             if (await this.#handleSearchRoute(ctx, request, url, response)) return;
+            if (await this.#handleArtifactContentRoute(ctx, request, response, url)) return;
             if (await this.#handleArtifactRoute(ctx, request, response, url)) return;
             if (request.method === "GET" && url.pathname === "/v0/projects") {
                 const projects = await this.#allProjects(ctx, true);
@@ -7309,150 +7311,6 @@ export class ApiModule implements AgentModule {
                 }
                 return true;
             }
-            const documentMatch =
-                /^\/v0\/surfaces\/document\/([a-z][a-z0-9]*)(?:\/(state|updates|versions|subscribe|unsubscribe|presence)(?:\/([^/]+))?)?$/.exec(
-                    url.pathname,
-                );
-            if (documentMatch !== null) {
-                const surfaceId = documentMatch[1]!;
-                if (!Value.Check(surfaceIdSchema, surfaceId)) return false;
-                const route = documentMatch[2];
-                const selectedVersion = documentMatch[3];
-                if (selectedVersion !== undefined && route !== "versions") return false;
-                if (route === undefined && request.method === "PUT") {
-                    // Older clients saved Markdown here; they stop on 405 instead of retrying.
-                    response.setHeader("allow", "GET");
-                    throw new ApiError(
-                        405,
-                        "method_not_allowed",
-                        "Editing this document needs a newer Happy.",
-                    );
-                }
-                if (route === undefined && request.method === "GET") {
-                    const { seq } = documentQuery(url, ["seq"]);
-                    const cursor = this.#journal.cursor();
-                    const { document } = await surfaces.document(ctx, surfaceId, seq);
-                    sendJson(response, 200, { document, cursor });
-                    return true;
-                }
-                if (route === "state" && request.method === "GET") {
-                    const { seq, stateVector } = documentQuery(url, ["seq", "stateVector"]);
-                    sendJson(
-                        response,
-                        200,
-                        await surfaces.documentState(ctx, surfaceId, {
-                            ...(seq === undefined ? {} : { seq }),
-                            ...(stateVector === undefined ? {} : { stateVector }),
-                        }),
-                    );
-                    return true;
-                }
-                if (route === "updates" && request.method === "POST") {
-                    const body = await bodyAs(
-                        request,
-                        sendSurfaceDocumentUpdateRequestSchema,
-                        "document change",
-                        2 * 1024 * 1024,
-                    );
-                    sendJson(
-                        response,
-                        200,
-                        await surfaces.changeDocument(
-                            ctx,
-                            surfaceId,
-                            body.update,
-                            { userId: await surfaces.owner(ctx), agentId: null },
-                            body.mutationId,
-                        ),
-                    );
-                    return true;
-                }
-                if (route === "updates" && request.method === "GET") {
-                    const { afterSeq, limit } = documentQuery(url, ["afterSeq", "limit"]);
-                    if (limit !== undefined && (limit < 1 || limit > 200))
-                        throw invalidRequest("The document change page is invalid.");
-                    sendJson(
-                        response,
-                        200,
-                        await surfaces.documentChanges(ctx, surfaceId, afterSeq ?? 0, limit ?? 100),
-                    );
-                    return true;
-                }
-                if (route === "versions" && request.method === "GET") {
-                    if (selectedVersion !== undefined) {
-                        documentQuery(url, []);
-                        sendJson(response, 200, {
-                            revision: await surfaces.getDocumentVersion(
-                                ctx,
-                                surfaceId,
-                                decodePathSegment(selectedVersion, "document revision"),
-                            ),
-                        });
-                        return true;
-                    }
-                    const after = url.searchParams.getAll("afterVersion");
-                    const limits = url.searchParams.getAll("limit");
-                    const limit = limits[0] === undefined ? 100 : Number(limits[0]);
-                    if (
-                        [...url.searchParams.keys()].some(
-                            (key) => key !== "afterVersion" && key !== "limit",
-                        ) ||
-                        after.length > 1 ||
-                        limits.length > 1 ||
-                        (limits[0] !== undefined &&
-                            !Value.Check(Type.String({ pattern: "^[1-9][0-9]*$" }), limits[0])) ||
-                        !Value.Check(Type.Integer({ minimum: 1, maximum: 200 }), limit)
-                    )
-                        throw invalidRequest("The document history page is invalid.");
-                    sendJson(
-                        response,
-                        200,
-                        await surfaces.documentVersions(ctx, surfaceId, after[0], limit),
-                    );
-                    return true;
-                }
-                if (route === "presence" && request.method === "POST") {
-                    const body = await bodyAs(
-                        request,
-                        sendSurfaceDocumentPresenceRequestSchema,
-                        "document presence",
-                        2 * 1024 * 1024,
-                    );
-                    this.#requireOwnEventStream(ctx, body.streamId);
-                    await surfaces.shareDocumentPresence(
-                        ctx,
-                        surfaceId,
-                        body.streamId,
-                        body.awarenessClientId,
-                        body.update,
-                    );
-                    sendJson(response, 200, {});
-                    return true;
-                }
-                if (
-                    (route === "subscribe" || route === "unsubscribe") &&
-                    request.method === "POST"
-                ) {
-                    const body = await bodyAs(
-                        request,
-                        surfaceDocumentSubscriptionRequestSchema,
-                        "document subscription",
-                    );
-                    this.#requireOwnEventStream(ctx, body.streamId);
-                    if (route === "subscribe")
-                        sendJson(
-                            response,
-                            200,
-                            await surfaces.subscribeDocument(ctx, surfaceId, body.streamId),
-                        );
-                    else {
-                        await surfaces.unsubscribeDocument(ctx, surfaceId, body.streamId);
-                        sendJson(response, 200, {});
-                    }
-                    return true;
-                }
-                return false;
-            }
             const monitorMatch = /^\/v0\/surfaces\/system-monitor\/([a-z][a-z0-9]*)$/.exec(
                 url.pathname,
             );
@@ -7477,19 +7335,188 @@ export class ApiModule implements AgentModule {
                     vaultMatch[2] ?? "",
                 );
             }
+            return false;
+        } catch (error) {
+            if (!(error instanceof SurfaceError)) throw error;
+            throw surfaceApiError(error);
+        }
+    }
+
+    /**
+     * `/v0/artifacts/:artifactId/todos`, `/document`, and `/calendar`: a collaborative artifact's
+     * content, which the Surfaces module keeps under the artifact's ID.
+     */
+    async #handleArtifactContentRoute(
+        ctx: Context,
+        request: IncomingMessage,
+        response: ServerResponse,
+        url: URL,
+    ): Promise<boolean> {
+        const surfaces = this.#surfaces;
+        if (surfaces === undefined || !url.pathname.startsWith("/v0/artifacts/")) return false;
+        try {
+            const documentMatch =
+                /^\/v0\/artifacts\/([a-z][a-z0-9]*)\/document(?:\/(state|updates|versions|subscribe|unsubscribe|presence)(?:\/([^/]+))?)?$/.exec(
+                    url.pathname,
+                );
+            if (documentMatch !== null) {
+                const artifactId = documentMatch[1]!;
+                if (!Value.Check(surfaceIdSchema, artifactId)) return false;
+                const route = documentMatch[2];
+                const selectedVersion = documentMatch[3];
+                if (selectedVersion !== undefined && route !== "versions") return false;
+                if (route === undefined && request.method === "PUT") {
+                    // Older clients saved Markdown here; they stop on 405 instead of retrying.
+                    response.setHeader("allow", "GET");
+                    throw new ApiError(
+                        405,
+                        "method_not_allowed",
+                        "Editing this document needs a newer Happy.",
+                    );
+                }
+                if (route === undefined && request.method === "GET") {
+                    const { seq } = documentQuery(url, ["seq"]);
+                    const cursor = this.#journal.cursor();
+                    const { document } = await surfaces.document(ctx, artifactId, seq);
+                    sendJson(response, 200, { document, cursor });
+                    return true;
+                }
+                if (route === "state" && request.method === "GET") {
+                    const { seq, stateVector } = documentQuery(url, ["seq", "stateVector"]);
+                    sendJson(
+                        response,
+                        200,
+                        await surfaces.documentState(ctx, artifactId, {
+                            ...(seq === undefined ? {} : { seq }),
+                            ...(stateVector === undefined ? {} : { stateVector }),
+                        }),
+                    );
+                    return true;
+                }
+                if (route === "updates" && request.method === "POST") {
+                    const body = await bodyAs(
+                        request,
+                        sendSurfaceDocumentUpdateRequestSchema,
+                        "document change",
+                        2 * 1024 * 1024,
+                    );
+                    sendJson(
+                        response,
+                        200,
+                        await surfaces.changeDocument(
+                            ctx,
+                            artifactId,
+                            body.update,
+                            { userId: await surfaces.owner(ctx), agentId: null },
+                            body.mutationId,
+                        ),
+                    );
+                    return true;
+                }
+                if (route === "updates" && request.method === "GET") {
+                    const { afterSeq, limit } = documentQuery(url, ["afterSeq", "limit"]);
+                    if (limit !== undefined && (limit < 1 || limit > 200))
+                        throw invalidRequest("The document change page is invalid.");
+                    sendJson(
+                        response,
+                        200,
+                        await surfaces.documentChanges(
+                            ctx,
+                            artifactId,
+                            afterSeq ?? 0,
+                            limit ?? 100,
+                        ),
+                    );
+                    return true;
+                }
+                if (route === "versions" && request.method === "GET") {
+                    if (selectedVersion !== undefined) {
+                        documentQuery(url, []);
+                        sendJson(response, 200, {
+                            revision: await surfaces.getDocumentVersion(
+                                ctx,
+                                artifactId,
+                                decodePathSegment(selectedVersion, "document revision"),
+                            ),
+                        });
+                        return true;
+                    }
+                    const after = url.searchParams.getAll("afterVersion");
+                    const limits = url.searchParams.getAll("limit");
+                    const limit = limits[0] === undefined ? 100 : Number(limits[0]);
+                    if (
+                        [...url.searchParams.keys()].some(
+                            (key) => key !== "afterVersion" && key !== "limit",
+                        ) ||
+                        after.length > 1 ||
+                        limits.length > 1 ||
+                        (limits[0] !== undefined &&
+                            !Value.Check(Type.String({ pattern: "^[1-9][0-9]*$" }), limits[0])) ||
+                        !Value.Check(Type.Integer({ minimum: 1, maximum: 200 }), limit)
+                    )
+                        throw invalidRequest("The document history page is invalid.");
+                    sendJson(
+                        response,
+                        200,
+                        await surfaces.documentVersions(ctx, artifactId, after[0], limit),
+                    );
+                    return true;
+                }
+                if (route === "presence" && request.method === "POST") {
+                    const body = await bodyAs(
+                        request,
+                        sendSurfaceDocumentPresenceRequestSchema,
+                        "document presence",
+                        2 * 1024 * 1024,
+                    );
+                    this.#requireOwnEventStream(ctx, body.streamId);
+                    await surfaces.shareDocumentPresence(
+                        ctx,
+                        artifactId,
+                        body.streamId,
+                        body.awarenessClientId,
+                        body.update,
+                    );
+                    sendJson(response, 200, {});
+                    return true;
+                }
+                if (
+                    (route === "subscribe" || route === "unsubscribe") &&
+                    request.method === "POST"
+                ) {
+                    const body = await bodyAs(
+                        request,
+                        surfaceDocumentSubscriptionRequestSchema,
+                        "document subscription",
+                    );
+                    this.#requireOwnEventStream(ctx, body.streamId);
+                    if (route === "subscribe")
+                        sendJson(
+                            response,
+                            200,
+                            await surfaces.subscribeDocument(ctx, artifactId, body.streamId),
+                        );
+                    else {
+                        await surfaces.unsubscribeDocument(ctx, artifactId, body.streamId);
+                        sendJson(response, 200, {});
+                    }
+                    return true;
+                }
+                return false;
+            }
             const calendarMatch =
-                /^\/v0\/surfaces\/calendar\/([a-z][a-z0-9]*)(?:\/([a-z][a-z0-9]*)(?:\/(versions)(?:\/([^/]+))?)?)?$/.exec(
+                /^\/v0\/artifacts\/([a-z][a-z0-9]*)\/calendar(?:\/([a-z][a-z0-9]*)(?:\/(versions)(?:\/([^/]+))?)?)?$/.exec(
                     url.pathname,
                 );
             if (calendarMatch !== null)
                 return await this.#handleCalendarRoute(ctx, request, response, url, calendarMatch);
             const match =
-                /^\/v0\/surfaces\/todo\/([a-z][a-z0-9]*)(?:\/([a-z][a-z0-9]*)(?:\/(reorder|versions)(?:\/([^/]+))?)?)?$/.exec(
+                /^\/v0\/artifacts\/([a-z][a-z0-9]*)\/todos(?:\/([a-z][a-z0-9]*)(?:\/(reorder|versions)(?:\/([^/]+))?)?)?$/.exec(
                     url.pathname,
                 );
             if (match === null) return false;
-            const surfaceId = match[1]!;
-            if (!Value.Check(surfaceIdSchema, surfaceId)) return false;
+            const artifactId = match[1]!;
+            if (!Value.Check(surfaceIdSchema, artifactId)) return false;
             const todoId = match[2];
             const action = match[3];
             const selectedVersion = match[4];
@@ -7502,7 +7529,7 @@ export class ApiModule implements AgentModule {
                         throw invalidRequest("The todo list scope is invalid.");
                     const cursor = this.#journal.cursor();
                     sendJson(response, 200, {
-                        todos: await surfaces.listTodos(ctx, surfaceId, scope),
+                        todos: await surfaces.listTodos(ctx, artifactId, scope),
                         cursor,
                     });
                     return true;
@@ -7510,7 +7537,7 @@ export class ApiModule implements AgentModule {
                 if (request.method === "POST") {
                     const body = await bodyAs(request, createTodoRequestSchema, "todo creation");
                     sendJson(response, 201, {
-                        todo: await surfaces.createTodo(ctx, surfaceId, body, actor, actor.userId),
+                        todo: await surfaces.createTodo(ctx, artifactId, body, actor, actor.userId),
                     });
                     return true;
                 }
@@ -7519,7 +7546,7 @@ export class ApiModule implements AgentModule {
             if (request.method === "GET") {
                 if (action === undefined) {
                     sendJson(response, 200, {
-                        todo: await surfaces.getTodo(ctx, surfaceId, todoId),
+                        todo: await surfaces.getTodo(ctx, artifactId, todoId),
                     });
                     return true;
                 }
@@ -7528,7 +7555,7 @@ export class ApiModule implements AgentModule {
                     sendJson(response, 200, {
                         revision: await surfaces.getVersion(
                             ctx,
-                            surfaceId,
+                            artifactId,
                             todoId,
                             decodePathSegment(selectedVersion, "todo revision"),
                         ),
@@ -7549,12 +7576,12 @@ export class ApiModule implements AgentModule {
                 sendJson(
                     response,
                     200,
-                    await surfaces.versions(ctx, surfaceId, todoId, after[0], limit),
+                    await surfaces.versions(ctx, artifactId, todoId, after[0], limit),
                 );
                 return true;
             }
             if (selectedVersion !== undefined) return false;
-            const current = await surfaces.getTodo(ctx, surfaceId, todoId);
+            const current = await surfaces.getTodo(ctx, artifactId, todoId);
             const version = requireIfMatch(request, current.version, {
                 currentVersion: current.version,
                 todo: current,
@@ -7564,7 +7591,7 @@ export class ApiModule implements AgentModule {
                 const body = await bodyAs(request, updateTodoRequestSchema, "todo update");
                 todo = await surfaces.mutateTodo(
                     ctx,
-                    surfaceId,
+                    artifactId,
                     todoId,
                     version,
                     "update",
@@ -7581,7 +7608,7 @@ export class ApiModule implements AgentModule {
                 );
                 todo = await surfaces.mutateTodo(
                     ctx,
-                    surfaceId,
+                    artifactId,
                     todoId,
                     version,
                     "delete",
@@ -7593,7 +7620,7 @@ export class ApiModule implements AgentModule {
                 const body = await bodyAs(request, reorderTodoRequestSchema, "todo reorder");
                 todo = await surfaces.mutateTodo(
                     ctx,
-                    surfaceId,
+                    artifactId,
                     todoId,
                     version,
                     "reorder",
@@ -8036,7 +8063,7 @@ export class ApiModule implements AgentModule {
         }
     }
 
-    /** `/v0/surfaces/calendar/:surfaceId` routes; Surface errors map in the caller's handler. */
+    /** `/v0/artifacts/:artifactId/calendar` routes; Surface errors map in the caller's handler. */
     async #handleCalendarRoute(
         ctx: Context,
         request: IncomingMessage,
@@ -8045,8 +8072,8 @@ export class ApiModule implements AgentModule {
         match: RegExpExecArray,
     ): Promise<boolean> {
         const surfaces = this.#surfaces!;
-        const surfaceId = match[1]!;
-        if (!Value.Check(surfaceIdSchema, surfaceId)) return false;
+        const artifactId = match[1]!;
+        if (!Value.Check(surfaceIdSchema, artifactId)) return false;
         const eventId = match[2];
         const action = match[3];
         const selectedVersion = match[4];
@@ -8072,7 +8099,7 @@ export class ApiModule implements AgentModule {
                 };
                 const cursor = this.#journal.cursor();
                 sendJson(response, 200, {
-                    ...(await surfaces.listCalendar(ctx, surfaceId, range)),
+                    ...(await surfaces.listCalendar(ctx, artifactId, range)),
                     cursor,
                 });
                 return true;
@@ -8086,7 +8113,7 @@ export class ApiModule implements AgentModule {
                 sendJson(response, 201, {
                     event: await surfaces.createCalendarEvent(
                         ctx,
-                        surfaceId,
+                        artifactId,
                         body,
                         actor,
                         actor.userId,
@@ -8099,7 +8126,7 @@ export class ApiModule implements AgentModule {
         if (request.method === "GET") {
             if (action === undefined) {
                 sendJson(response, 200, {
-                    event: await surfaces.getCalendarEvent(ctx, surfaceId, eventId),
+                    event: await surfaces.getCalendarEvent(ctx, artifactId, eventId),
                 });
                 return true;
             }
@@ -8107,7 +8134,7 @@ export class ApiModule implements AgentModule {
                 sendJson(response, 200, {
                     revision: await surfaces.getCalendarEventVersion(
                         ctx,
-                        surfaceId,
+                        artifactId,
                         eventId,
                         decodePathSegment(selectedVersion, "calendar event revision"),
                     ),
@@ -8128,12 +8155,12 @@ export class ApiModule implements AgentModule {
             sendJson(
                 response,
                 200,
-                await surfaces.calendarEventVersions(ctx, surfaceId, eventId, after[0], limit),
+                await surfaces.calendarEventVersions(ctx, artifactId, eventId, after[0], limit),
             );
             return true;
         }
         if (action !== undefined) return false;
-        const current = await surfaces.getCalendarEvent(ctx, surfaceId, eventId);
+        const current = await surfaces.getCalendarEvent(ctx, artifactId, eventId);
         const version = requireIfMatch(request, current.version, {
             currentVersion: current.version,
             event: current,
@@ -8147,7 +8174,7 @@ export class ApiModule implements AgentModule {
             );
             event = await surfaces.mutateCalendarEvent(
                 ctx,
-                surfaceId,
+                artifactId,
                 eventId,
                 version,
                 body,
@@ -8163,7 +8190,7 @@ export class ApiModule implements AgentModule {
             );
             event = await surfaces.mutateCalendarEvent(
                 ctx,
-                surfaceId,
+                artifactId,
                 eventId,
                 version,
                 "delete",
@@ -8198,13 +8225,10 @@ export class ApiModule implements AgentModule {
             const key = JSON.stringify([target.type, target.id]);
             if (named.has(key)) throw invalidRequest("The viewers request names a target twice.");
             named.add(key);
-            if (target.type !== "agent" && target.type !== "surface") continue;
-            known.set(
-                key,
-                target.type === "agent"
-                    ? { type: "agent", id: target.id }
-                    : { type: "surface", id: target.id },
-            );
+            if (target.type === "agent") known.set(key, { type: "agent", id: target.id });
+            else if (target.type === "surface") known.set(key, { type: "surface", id: target.id });
+            else if (target.type === "artifact" && this.#artifacts !== undefined)
+                known.set(key, { type: "artifact", id: target.id });
         }
         const streamId = match[1]!;
         this.#requireOwnEventStream(ctx, streamId);
@@ -8231,10 +8255,12 @@ export class ApiModule implements AgentModule {
         return true;
     }
 
-    /** The same read checks as `GET /v0/agents/:agentId` and the Surface routes. */
+    /** The same read checks as `GET /v0/agents/:agentId`, the Surface, and the artifact routes. */
     async #canView(ctx: Context, target: ViewerTarget): Promise<boolean> {
         if (target.type === "surface")
             return (await this.#surfaces?.get(ctx, target.id)) !== undefined;
+        if (target.type === "artifact")
+            return (await this.#artifacts?.get(ctx, target.id)) !== undefined;
         return await viewerTargetReadable(
             async () => await this.#requireAgent(ctx, target.id),
             async () => (await this.#agentSystem().config(ctx, target.id)) !== undefined,
@@ -8562,7 +8588,11 @@ export class ApiModule implements AgentModule {
                     const cursor = this.#journal.cursor();
                     const page = await artifacts.list(ctx, query);
                     sendJson(response, 200, {
-                        artifacts: page.artifacts.map(artifactResource),
+                        artifacts: await Promise.all(
+                            page.artifacts.map(
+                                async (artifact) => await this.#artifactResponse(ctx, artifact),
+                            ),
+                        ),
                         nextPageCursor: page.nextAfter ?? null,
                         cursor,
                     });
@@ -8679,7 +8709,7 @@ export class ApiModule implements AgentModule {
             if (action === undefined && request.method === "GET") {
                 const artifact = await artifacts.get(ctx, artifactId);
                 if (artifact === undefined) throw notFound("The artifact was not found.");
-                sendJson(response, 200, { artifact: artifactResource(artifact) });
+                sendJson(response, 200, { artifact: await this.#artifactResponse(ctx, artifact) });
                 return true;
             }
             if (action === undefined && request.method === "PATCH") {
@@ -8747,7 +8777,7 @@ export class ApiModule implements AgentModule {
                             ...(source === undefined ? {} : { source }),
                         }),
                 );
-                sendJson(response, 200, { artifact: artifactResource(artifact) });
+                sendJson(response, 200, { artifact: await this.#artifactResponse(ctx, artifact) });
                 return true;
             }
             if (action === "delete" && request.method === "POST") {
@@ -8782,7 +8812,7 @@ export class ApiModule implements AgentModule {
                             ...(source === undefined ? {} : { source }),
                         }),
                 );
-                sendJson(response, 200, { artifact: artifactResource(artifact) });
+                sendJson(response, 200, { artifact: await this.#artifactResponse(ctx, artifact) });
                 return true;
             }
             return false;
@@ -8872,10 +8902,26 @@ export class ApiModule implements AgentModule {
                     image: body.data === undefined ? null : { data: body.data },
                 }),
         );
-        sendJson(response, 200, { artifact: artifactResource(artifact) });
+        sendJson(response, 200, { artifact: await this.#artifactResponse(ctx, artifact) });
     }
 
     /** `POST /v0/artifacts`: one new artifact, or the one already made under the same ID. */
+    /**
+     * An artifact as HTTP returns it. A rich document also says whether it is one of the
+     * installation's important documents, read now rather than kept in the artifact's version.
+     */
+    async #artifactResponse(
+        ctx: Context,
+        artifact: ArtifactRecord,
+    ): Promise<Record<string, unknown>> {
+        const resource = artifactResource(artifact);
+        if (artifact.type !== "rich_document" || this.#surfaces === undefined) return resource;
+        return {
+            ...resource,
+            promptDocument: await this.#surfaces.promptDocumentEntry(ctx, artifact.id),
+        };
+    }
+
     async #createArtifact(
         ctx: Context,
         artifacts: ArtifactsModule,
@@ -8886,7 +8932,7 @@ export class ApiModule implements AgentModule {
         // A repeated ID answers before anything is staged, so a retry uses up nothing.
         const existing = body.id === undefined ? undefined : await artifacts.get(ctx, body.id);
         if (existing !== undefined) {
-            sendJson(response, 201, { artifact: artifactResource(existing) });
+            sendJson(response, 201, { artifact: await this.#artifactResponse(ctx, existing) });
             return;
         }
         if (Value.Check(createCollaborativeArtifactRequestSchema, body)) {
@@ -8903,9 +8949,10 @@ export class ApiModule implements AgentModule {
                         ...(body.image === undefined ? {} : { image: body.image }),
                         author: this.#artifactUser(ctx),
                         ...(source === undefined ? {} : { source }),
+                        ...(body.mutationId === undefined ? {} : { mutationId: body.mutationId }),
                     }),
             );
-            sendJson(response, 201, { artifact: artifactResource(artifact) });
+            sendJson(response, 201, { artifact: await this.#artifactResponse(ctx, artifact) });
             return;
         }
         const source = await this.#artifactSource(ctx, body.source);
@@ -8926,7 +8973,7 @@ export class ApiModule implements AgentModule {
                     ...(source === undefined ? {} : { source }),
                 }),
         );
-        sendJson(response, 201, { artifact: artifactResource(artifact) });
+        sendJson(response, 201, { artifact: await this.#artifactResponse(ctx, artifact) });
     }
 
     /** The person making an artifact change: a team member, or the standalone installation's one. */
@@ -11287,7 +11334,12 @@ export class ApiModule implements AgentModule {
                 ...(this.#providerClis === undefined ? {} : { providerSignIn: true }),
                 ...(this.#bridges === undefined ? {} : { workspaceBridges: true }),
                 ...(this.#feed === undefined ? {} : { feed: true, feedSubjectFilter: true }),
-                ...(this.#artifacts === undefined ? {} : { artifactCovers: true }),
+                ...(this.#artifacts === undefined
+                    ? {}
+                    : { artifactCovers: true, artifactImages: true }),
+                ...(this.#artifacts === undefined || this.#surfaces === undefined
+                    ? {}
+                    : { collaborativeArtifacts: true }),
                 ...(this.#userEnvironment === undefined ? {} : { userEnvironment: true }),
                 ...(this.#attachments === undefined ? {} : { attachments: true }),
                 ...(this.#secretRequests === undefined ? {} : { artifactSecretActions: true }),

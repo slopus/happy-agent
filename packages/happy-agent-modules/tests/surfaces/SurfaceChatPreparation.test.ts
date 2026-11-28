@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { ensureAgentDatabaseConnection, type AgentSystemRef } from "@slopus/happy-agent-base";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -12,6 +11,7 @@ import { DurableFunctionsModule } from "../../sources/durableFunctions/index.js"
 import { SurfacesModule } from "../../sources/surfaces/index.js";
 import { SurfacesPersistence } from "../../sources/surfaces/persistence/SurfacesPersistence.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "./support/fakeArtifacts.js";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -47,7 +47,7 @@ async function fixture(runner: Partial<RunnersModule>) {
         { enabled: false } as unknown as TeamModule,
         { forAgent: async () => undefined } as unknown as BotsModule,
         { get: async () => undefined } as unknown as TasksModule,
-        { get: async () => undefined } as unknown as ArtifactsModule,
+        new FakeArtifacts().asModule(),
         {} as ComputeModule,
         config,
         runners,
@@ -76,7 +76,11 @@ async function fixture(runner: Partial<RunnersModule>) {
 describe("Surface chat preparation", () => {
     it("reserves identities before the folder exists and names the agent only after it does", async () => {
         const f = await fixture({});
-        const surface = await f.surfaces.create(f.ctx, { type: "todo", name: "Inbox" }, null);
+        const surface = await f.surfaces.create(
+            f.ctx,
+            { type: "system_monitor", name: "Inbox" },
+            null,
+        );
         await f.surfaces.requestChat(f.ctx, surface.id, "first");
         const reserved = await f.kv.read(f.ctx, `chat.${surface.id}`);
         expect(reserved).toMatchObject({
@@ -117,7 +121,11 @@ describe("Surface chat preparation", () => {
             home: () => undefined,
             displayName: () => "Studio",
         } as unknown as Partial<RunnersModule>);
-        const surface = await f.surfaces.create(f.ctx, { type: "document", name: "Plan" }, null);
+        const surface = await f.surfaces.create(
+            f.ctx,
+            { type: "system_monitor", name: "Plan" },
+            null,
+        );
         await expect(f.surfaces.requestChat(f.ctx, surface.id)).rejects.toMatchObject({
             code: "not_initialized",
         });
@@ -126,7 +134,7 @@ describe("Surface chat preparation", () => {
         expect((await f.surfaces.list(f.ctx))[0]).toEqual(surface);
     });
 
-    it("refuses stored types without chats, and withdrawn separators, without reserving anything", async () => {
+    it("refuses stored types without chats, and withdrawn types, without reserving anything", async () => {
         const f = await fixture({});
         const stored = (id: string, type: string) => ({
             id,
@@ -140,17 +148,19 @@ describe("Surface chat preparation", () => {
             version: "01890a5d-ac96-774b-bcce-b302099a8057",
         });
         const whiteboard = "whiteboardsurface0000001";
-        const separator = "separatorsurface00000001";
         await f.kv.write(f.ctx, `surface.${whiteboard}`, stored(whiteboard, "whiteboard"));
-        await f.kv.write(f.ctx, `surface.${separator}`, stored(separator, "separator"));
         await expect(f.surfaces.requestChat(f.ctx, whiteboard)).rejects.toMatchObject({
             code: "conflict",
         });
-        await expect(f.surfaces.requestChat(f.ctx, separator)).rejects.toMatchObject({
-            code: "not_found",
-        });
         expect(await f.kv.read(f.ctx, `chat.${whiteboard}`)).toBeUndefined();
-        expect(await f.kv.read(f.ctx, `chat.${separator}`)).toBeUndefined();
+        for (const [index, type] of ["separator", "todo", "document", "calendar"].entries()) {
+            const id = `withdrawnsurface0000000${String(index)}`;
+            await f.kv.write(f.ctx, `surface.${id}`, stored(id, type));
+            await expect(f.surfaces.requestChat(f.ctx, id)).rejects.toMatchObject({
+                code: "not_found",
+            });
+            expect(await f.kv.read(f.ctx, `chat.${id}`)).toBeUndefined();
+        }
         expect(f.mkdir).not.toHaveBeenCalled();
     });
 });

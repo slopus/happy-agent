@@ -18,7 +18,7 @@ export function listPromptDocumentsTool(surfaces: SurfacesModule, actingAgentId:
             "standing guidance",
         ],
         description:
-            "List the document Surfaces marked as important for every agent on this Happy Agent installation, in the order agents see them, with each description, name, and when it was marked. Includes marked Surfaces that can no longer be read, which agents do not see. Only active admin bots may use it.",
+            "List the rich documents marked as important for every agent on this Happy Agent installation, in the order agents see them, with each description, name, and when it was marked. Includes marked documents that can no longer be read, which agents do not see. Only active admin bots may use it.",
         parameters: Type.Object({}, { additionalProperties: false }),
         returnType: promptDocumentListSchema,
         durable: false,

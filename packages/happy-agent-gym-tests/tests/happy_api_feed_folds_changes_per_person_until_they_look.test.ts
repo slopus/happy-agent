@@ -76,8 +76,11 @@ function feedEvents(events: readonly HappyAgentEvent[]) {
 describe("the feed", () => {
     it("folds changes for someone who never looks and splits them for someone who looks each time", async () => {
         const { gym, alice, bob, aliceId, agentCall, entries } = await harness();
-        const { surface } = await alice.createSurface({ type: "todo", name: "Shopping" });
-        const subject = { type: "surface", id: surface.id };
+        const { artifact: surface } = await alice.createArtifact({
+            type: "todo",
+            title: "Shopping",
+        });
+        const subject = { type: "artifact", id: surface.id };
         // Alice created it herself, so her entry is already seen; Bob's is new.
         const [aliceCreated] = await entries(alice, subject, (items) => items.length === 1);
         expect(aliceCreated).toMatchObject({ created: true, updates: 0 });
@@ -87,15 +90,15 @@ describe("the feed", () => {
             created: true,
             updates: 0,
             seenAt: null,
-            cluster: `surface:${surface.id}`,
+            cluster: "team",
             actors: [{ userId: aliceId, agentId: null }],
-            latest: { type: "surface.created" },
+            latest: { type: "artifact.created", artifactVersion: 1 },
         });
 
         const bobBefore = (await bob.getEvents()).latestCursor;
         for (const text of ["Milk", "Eggs", "Bread"]) {
             const seen = (await entries(alice, subject, () => true)).length;
-            await agentCall("create_todo", { surfaceId: surface.id, text, authorUserId: null });
+            await agentCall("create_todo", { artifactId: surface.id, text, authorUserId: null });
             const [open] = await entries(alice, subject, (items) => items.length === seen + 1);
             expect(open).toMatchObject({ created: false, updates: 1, seenAt: null });
             // The agent acted for Alice, but she has not looked at it yet.
@@ -115,7 +118,7 @@ describe("the feed", () => {
             (items) => items.length === 1 && items[0]!.updates === 3,
         );
         // One entry under the same identity, moved up, naming the newest todo.
-        const bread = (await alice.listTodos(surface.id)).todos.find(
+        const bread = (await alice.listArtifactTodos(surface.id)).todos.find(
             (todo) => todo.text === "Bread",
         )!;
         expect(bobItem).toMatchObject({
@@ -151,7 +154,7 @@ describe("the feed", () => {
         ).toBe(false);
 
         // A change that arrives after what Bob was shown keeps his entry open.
-        await agentCall("create_todo", { surfaceId: surface.id, text: "Tea", authorUserId: null });
+        await agentCall("create_todo", { artifactId: surface.id, text: "Tea", authorUserId: null });
         await entries(bob, subject, (items) => items[0]?.updates === 4);
         const stale = await bob.markFeedSeen({
             subjects: [{ ...subject, through: bobItem!.cursor }],
@@ -175,15 +178,22 @@ describe("the feed", () => {
         await entries(bob, subject, (items) => items[0]?.seenAt === null);
 
         // An agent's todo on Alice's behalf opens an unread entry for her.
-        const { surface } = await alice.createSurface({ type: "todo", name: "Errands" });
-        const list = { type: "surface", id: surface.id };
+        const { artifact: surface } = await alice.createArtifact({
+            type: "todo",
+            title: "Errands",
+        });
+        const list = { type: "artifact", id: surface.id };
         await entries(alice, list, (items) => items.length === 1);
-        await agentCall("create_todo", { surfaceId: surface.id, text: "Post", authorUserId: null });
+        await agentCall("create_todo", {
+            artifactId: surface.id,
+            text: "Post",
+            authorUserId: null,
+        });
         const [open] = await entries(alice, list, (items) => items[0]?.seenAt === null);
         expect((await alice.getDesktopBootstrap()).feedUnread).toBe(1);
 
         // Her own todo closes that entry and folds into it.
-        await alice.createTodo(surface.id, { text: "Bank" });
+        await alice.createArtifactTodo(surface.id, { text: "Bank" });
         const [closed] = await entries(alice, list, (items) => items[0]?.seenAt !== null);
         expect(closed).toMatchObject({ id: open!.id, updates: 2 });
         expect((await alice.getFeed()).unread).toBe(0);
@@ -202,20 +212,20 @@ describe("the feed", () => {
 
     it("folds a document's edits into one session per actor", async () => {
         const { gym, alice, bob, agentCall, entries } = await harness();
-        const { surface } = await alice.createSurface({
-            type: "document",
-            name: "Plan",
+        const { artifact: surface } = await alice.createArtifact({
+            type: "rich_document",
+            title: "Plan",
             text: "# Plan\n",
         });
-        const subject = { type: "surface", id: surface.id };
+        const subject = { type: "artifact", id: surface.id };
         await entries(bob, subject, (items) => items.length === 1);
         await agentCall("update_document", {
-            surfaceId: surface.id,
+            artifactId: surface.id,
             seq: 1,
             text: "# Plan\n\nOne\n",
         });
         await agentCall("update_document", {
-            surfaceId: surface.id,
+            artifactId: surface.id,
             seq: 2,
             text: "# Plan\n\nOne\n\nTwo\n",
         });
@@ -227,7 +237,7 @@ describe("the feed", () => {
             actorCount: 2,
             latest: { type: "document.edited", seq: 2 },
         });
-        expect(JSON.stringify(await alice.getSurfaceDocument(surface.id))).toContain("Two");
+        expect(JSON.stringify(await alice.getArtifactDocument(surface.id))).toContain("Two");
         // The second edit, within the same session, added nothing more.
         await new Promise((resolve) => setTimeout(resolve, 300));
         expect((await entries(bob, subject, () => true))[0]!.updates).toBe(1);
@@ -236,9 +246,9 @@ describe("the feed", () => {
 
     it("seeds a new member with seen history and marks tasks seen through the read routes", async () => {
         const { gym, alice, task, clientFor, onboard, entries } = await harness();
-        const { surface: before } = await alice.createSurface({
+        const { artifact: before } = await alice.createArtifact({
             type: "todo",
-            name: "Before Carol",
+            title: "Before Carol",
         });
         await entries(alice, { type: "task", id: task.id }, (items) => items.length === 1);
 
@@ -246,7 +256,7 @@ describe("the feed", () => {
         await onboard(carol, "Carol");
         const { items, unread } = await carol.getFeed();
         // The installation's built-in Chief of Staff bot is part of the history too.
-        expect(items.map((item) => item.subject.type)).toEqual(["surface", "task", "bot"]);
+        expect(items.map((item) => item.subject.type)).toEqual(["artifact", "task", "bot"]);
         expect(items.slice(0, 2).map((item) => item.subject.id)).toEqual([before.id, task.id]);
         expect(items.every((item) => item.seenAt !== null)).toBe(true);
         expect(unread).toBe(0);
@@ -273,19 +283,25 @@ describe("the feed", () => {
 
     it("mutes and subscribes clusters, peeks without writing, and reads all", async () => {
         const { gym, alice, bob, task, agentCall, entries } = await harness();
-        const { surface } = await alice.createSurface({ type: "todo", name: "Groceries" });
-        const list = { type: "surface", id: surface.id };
+        // A list kept with its own task belongs to that task's cluster.
+        const { task: shopping } = await alice.createTask({ name: "Shopping" });
+        const { artifact: surface } = await alice.createArtifact({
+            type: "todo",
+            title: "Groceries",
+            source: { kind: "task", taskId: shopping.id },
+        });
+        const list = { type: "artifact", id: surface.id };
         await entries(bob, list, (items) => items.length === 1);
 
-        const muted = await bob.muteFeedCluster(`surface:${surface.id}`);
+        const muted = await bob.muteFeedCluster(`task:${shopping.id}`);
         expect(muted.cluster).toEqual({
-            cluster: `surface:${surface.id}`,
-            kind: "surface",
+            cluster: `task:${shopping.id}`,
+            kind: "task",
             state: "muted",
             lastAt: expect.any(Number),
         });
         await agentCall("create_todo", {
-            surfaceId: surface.id,
+            artifactId: surface.id,
             text: "Apples",
             authorUserId: null,
         });
@@ -293,10 +309,10 @@ describe("the feed", () => {
         expect((await entries(bob, list, () => true))[0]!.updates).toBe(0);
 
         // Peeking reads the shared history without touching Bob's feed.
-        const peek = await bob.peekFeedCluster(`surface:${surface.id}`);
-        expect(peek.entries).toEqual([
+        const peek = await bob.peekFeedCluster(`task:${shopping.id}`);
+        expect(peek.entries).toContainEqual(
             expect.objectContaining({ subject: list, created: true, updates: 1 }),
-        ]);
+        );
         expect((await entries(bob, list, () => true))[0]!.updates).toBe(0);
 
         // With everything muted, only clusters he subscribed to reach him; subscribing seeds.
@@ -335,9 +351,13 @@ describe("the feed", () => {
         const { gym, alice, bob, task, tokenFor, entries } = await harness();
         const lists: string[] = [];
         for (const name of ["Errands 1", "Errands 2", "Errands 3"]) {
-            const { surface } = await alice.createSurface({ type: "todo", name });
-            lists.unshift(surface.id);
-            await entries(bob, { type: "surface", id: surface.id }, (items) => items.length === 1);
+            const { artifact } = await alice.createArtifact({ type: "todo", title: name });
+            lists.unshift(artifact.id);
+            await entries(
+                bob,
+                { type: "artifact", id: artifact.id },
+                (items) => items.length === 1,
+            );
         }
         const all = (await bob.getFeed({ limit: 200 })).items;
         const first = await bob.getFeed({ limit: 2 });

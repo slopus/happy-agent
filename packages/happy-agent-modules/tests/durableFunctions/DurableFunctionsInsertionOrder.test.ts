@@ -2,7 +2,6 @@ import { ensureAgentDatabaseConnection, type AgentSystemRef } from "@slopus/happ
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactsModule } from "../../sources/artifacts/index.js";
 import type { BotsModule } from "../../sources/bots/index.js";
 import type { ComputeModule } from "../../sources/compute/index.js";
 import type { ConfigModule } from "../../sources/config/index.js";
@@ -13,6 +12,7 @@ import { DurableFunctionsModule } from "../../sources/durableFunctions/index.js"
 import { createSqliteDurableFunctionsStorage } from "../../sources/durableFunctions/SqliteDurableFunctionsStorage.js";
 import { SurfacesModule, type SurfaceEvent } from "../../sources/surfaces/index.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+import { FakeArtifacts } from "../surfaces/support/fakeArtifacts.js";
 import {
     deferred,
     durableFunctionsHarness,
@@ -253,7 +253,7 @@ describe("durable notification insertion order", () => {
             } as unknown as TeamModule,
             {} as BotsModule,
             {} as TasksModule,
-            {} as ArtifactsModule,
+            new FakeArtifacts().asModule(),
             {} as ComputeModule,
             {} as ConfigModule,
             {} as RunnersModule,
@@ -285,7 +285,11 @@ describe("durable notification insertion order", () => {
             });
             const surface = await surfaces.create(
                 db.context,
-                { id: "s12345678901234567890123", type: "todo", name: "Joined by default" },
+                {
+                    id: "s12345678901234567890123",
+                    type: "system_monitor",
+                    name: "Joined by default",
+                },
                 "alice",
             );
             clock.mockRestore();

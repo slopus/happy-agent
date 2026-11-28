@@ -62,6 +62,7 @@ export class SurfaceDocumentLive {
                 this.#emit(streamId, {
                     type: "document.presence",
                     data: {
+                        artifactId: surfaceId,
                         surfaceId,
                         clientKey: subscriber.clientKey,
                         revision: subscriber.revision,
@@ -107,6 +108,7 @@ export class SurfaceDocumentLive {
         );
         subscriber.timer.unref();
         this.#broadcast(surfaceId, streamId, {
+            artifactId: surfaceId,
             surfaceId,
             clientKey: subscriber.clientKey,
             revision: subscriber.revision,
@@ -130,6 +132,7 @@ export class SurfaceDocumentLive {
         subscriber.presence = undefined;
         subscriber.revision += 1;
         this.#broadcast(surfaceId, streamId, {
+            artifactId: surfaceId,
             surfaceId,
             clientKey: subscriber.clientKey,
             revision: subscriber.revision,

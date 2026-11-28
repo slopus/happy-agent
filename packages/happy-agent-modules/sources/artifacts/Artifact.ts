@@ -1,7 +1,7 @@
 import { cuid2Schema } from "@slopus/happy-agent-base";
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import { artifactLiveSchema } from "@slopus/happy-agent-client";
+import { artifactLiveSchema, mutationIdSchema } from "@slopus/happy-agent-client";
 
 const fileArtifactTypes = [
     Type.Literal("markdown"),
@@ -418,6 +418,8 @@ export const createCollaborativeArtifactInputSchema = Type.Object(
         image: Type.Optional(artifactImageInputSchema),
         author: artifactAuthorSchema,
         source: Type.Optional(artifactSourceSchema),
+        /** The creation request's mutation ID, recorded by the content's first change. */
+        mutationId: Type.Optional(mutationIdSchema),
     },
     { additionalProperties: false },
 );

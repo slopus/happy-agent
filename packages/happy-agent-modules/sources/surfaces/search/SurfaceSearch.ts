@@ -20,6 +20,7 @@ import {
     searchWordMatch,
 } from "../../utils/searchWords.js";
 import { calendarNextStart } from "../calendar/calendarNextStart.js";
+import type { DocumentOwner } from "../documents/SurfaceDocuments.js";
 import type { SurfacesPersistence } from "../persistence/SurfacesPersistence.js";
 import * as index from "./surfaceSearchIndex.js";
 
@@ -30,16 +31,30 @@ const BATCH = 100;
 /** How many index rows one provider looks through for live matches. */
 const SCAN = 500;
 
+/** One todo list, rich document, or calendar search may show: its artifact and live title. */
+export interface SurfaceSearchContent {
+    readonly owner: DocumentOwner;
+    readonly title: string;
+}
+
 /** What Surface search reads, handed over by the Surfaces module once its storage is open. */
 export interface SurfaceSearchParts {
     readonly store: SurfacesPersistence;
     readonly kv: AgentKV;
     readonly catalog: (ctx: Context) => Promise<Surface[]>;
+    /** Every todo list, rich document, or calendar that is not deleted, by artifact ID. */
+    readonly content: (
+        ctx: Context,
+        kind: ContentKind,
+    ) => Promise<ReadonlyMap<string, SurfaceSearchContent>>;
     readonly documentText: (
         ctx: Context,
-        surface: Surface,
+        owner: DocumentOwner,
     ) => Promise<{ readonly text: string; readonly comments: string }>;
 }
+
+/** The content search indexes beside the catalog. */
+export type ContentKind = "todo" | "document" | "calendar";
 
 /** The words a calendar event is found by beside its title: its location and notes. */
 function calendarEventDetails(event: CalendarEvent): string {
@@ -47,7 +62,8 @@ function calendarEventDetails(event: CalendarEvent): string {
 }
 
 /**
- * Search over Surfaces: the catalog's names, todos, calendar events, and documents. Todo
+ * Search over Surfaces: the catalog's names, and the todos, calendar events, and documents of
+ * the todo list, rich document, and calendar artifacts whose content Surfaces keep. Todo
  * and calendar event words change with them; a document's text and comments are indexed by a
  * durable job soon after each change, so editing never waits for its Markdown to be rebuilt.
  */
@@ -131,11 +147,9 @@ export class SurfaceSearch {
 
     // Providers
 
-    /** Surfaces other than documents, by name. */
+    /** Surfaces of the catalog, by name. */
     async surfaces(ctx: Context, q: string, limit: number): Promise<SearchHit<"surface">[]> {
-        const surfaces = (await this.#partsOf().catalog(ctx)).filter(
-            (surface) => surface.type !== "document",
-        );
+        const surfaces = await this.#partsOf().catalog(ctx);
         return rankBySearchWords(
             surfaces.map((surface) => surface.name),
             searchQueryWords(q),
@@ -160,22 +174,19 @@ export class SurfaceSearch {
     async documents(ctx: Context, q: string, limit: number): Promise<SearchHit<"document">[]> {
         const words = searchQueryWords(q);
         if (words.length === 0) return [];
-        const documents = new Map(
-            (await this.#partsOf().catalog(ctx))
-                .filter((surface) => surface.type === "document")
-                .map((surface) => [surface.id, surface]),
-        );
-        const listed = [...documents.values()];
+        const documents = await this.#partsOf().content(ctx, "document");
+        const listed = [...documents.entries()];
         const hits: SearchHit<"document">[] = rankBySearchWords(
-            listed.map((surface) => surface.name),
+            listed.map(([, document]) => document.title),
             words,
         )
             .slice(0, limit + 1)
             .map((at) => ({
                 type: "document",
-                key: `document:${listed[at]!.id}`,
-                surfaceId: listed[at]!.id,
-                name: listed[at]!.name,
+                key: `document:${listed[at]![0]}`,
+                artifactId: listed[at]![0],
+                surfaceId: listed[at]![0],
+                name: listed[at]![1].title,
                 match: "name",
                 line: null,
                 snippet: null,
@@ -190,15 +201,17 @@ export class SurfaceSearch {
                 SCAN,
             )) {
                 if (hits.length > limit) return hits;
-                const surface = documents.get(found.surfaceId);
-                if (surface === undefined || seen.has(surface.id) || found.text === null) continue;
-                seen.add(surface.id);
+                const document = documents.get(found.surfaceId);
+                if (document === undefined || seen.has(found.surfaceId) || found.text === null)
+                    continue;
+                seen.add(found.surfaceId);
                 const at = searchLineAt(found.text, firstSearchWordIndex(found.text, words) ?? 0);
                 hits.push({
                     type: "document",
-                    key: `document:${surface.id}`,
-                    surfaceId: surface.id,
-                    name: surface.name,
+                    key: `document:${found.surfaceId}`,
+                    artifactId: found.surfaceId,
+                    surfaceId: found.surfaceId,
+                    name: document.title,
                     match: "content",
                     line: column === "text" ? at.line : null,
                     snippet: at.snippet,
@@ -211,7 +224,7 @@ export class SurfaceSearch {
     async todos(ctx: Context, q: string, limit: number): Promise<SearchHit<"todo">[]> {
         const words = searchQueryWords(q);
         if (words.length === 0) return [];
-        const surfaces = await this.#liveSurfaceIds(ctx, "todo");
+        const surfaces = await this.#partsOf().content(ctx, "todo");
         const hits: SearchHit<"todo">[] = [];
         for (const found of await index.querySurfaceSearch(
             ctx,
@@ -230,6 +243,7 @@ export class SurfaceSearch {
             hits.push({
                 type: "todo",
                 key: `todo:${value.id}`,
+                artifactId: value.surfaceId,
                 surfaceId: value.surfaceId,
                 todoId: value.id,
                 text: value.text,
@@ -250,7 +264,7 @@ export class SurfaceSearch {
     ): Promise<SearchHit<"calendar_event">[]> {
         const words = searchQueryWords(q);
         if (words.length === 0) return [];
-        const surfaces = await this.#liveSurfaceIds(ctx, "calendar");
+        const surfaces = await this.#partsOf().content(ctx, "calendar");
         const now = Date.now();
         const hits: SearchHit<"calendar_event">[] = [];
         const seen = new Set<string>();
@@ -280,6 +294,7 @@ export class SurfaceSearch {
                 hits.push({
                     type: "calendar_event",
                     key: `calendar_event:${stored.id}`,
+                    artifactId: stored.surfaceId,
                     surfaceId: stored.surfaceId,
                     eventId: stored.id,
                     title: stored.title,
@@ -315,15 +330,13 @@ export class SurfaceSearch {
             const done = await ctx.inTx(async (tx) => {
                 const next = await index.queryNextSurfaceDocumentToIndex(tx);
                 if (next === undefined) return true;
-                const surface = (await parts.catalog(tx)).find(
-                    (candidate) => candidate.id === next.surfaceId,
-                );
+                const document = (await parts.content(tx, "document")).get(next.surfaceId);
                 await index.indexSurfaceSearchText(
                     tx,
                     "document",
                     next.surfaceId,
                     next.surfaceId,
-                    surface?.type === "document" ? await parts.documentText(tx, surface) : null,
+                    document === undefined ? null : await parts.documentText(tx, document.owner),
                 );
                 await index.clearSurfaceDocumentToIndex(tx, next.surfaceId, next.seq);
                 return false;
@@ -348,14 +361,11 @@ export class SurfaceSearch {
                 for (const { event } of events)
                     if (Value.Check(calendarEventSchema, event))
                         await this.indexCalendarEvent(tx, event);
-                const documents = (await parts.catalog(tx))
-                    .filter(
-                        (surface) =>
-                            surface.type === "document" && surface.id > state.documentsAfter,
-                    )
-                    .sort((left, right) => (left.id < right.id ? -1 : 1))
+                const documents = [...(await parts.content(tx, "document")).keys()]
+                    .filter((id) => id > state.documentsAfter)
+                    .sort((left, right) => (left < right ? -1 : 1))
                     .slice(0, BATCH);
-                for (const document of documents) await this.documentChanged(tx, document.id, 0);
+                for (const id of documents) await this.documentChanged(tx, id, 0);
                 if (todos.length < BATCH && events.length < BATCH && documents.length < BATCH) {
                     await index.updateSurfaceSearchBackfill(tx, null);
                     return false;
@@ -366,20 +376,12 @@ export class SurfaceSearch {
                             ? state.todosAfter
                             : `${todos.at(-1)!.surfaceId}.${todos.at(-1)!.id}`,
                     eventsAfter: events.at(-1)?.key ?? state.eventsAfter,
-                    documentsAfter: documents.at(-1)?.id ?? state.documentsAfter,
+                    documentsAfter: documents.at(-1) ?? state.documentsAfter,
                 });
                 return true;
             });
             if (!more) return;
         }
-    }
-
-    async #liveSurfaceIds(ctx: Context, type: Surface["type"]): Promise<Set<string>> {
-        return new Set(
-            (await this.#partsOf().catalog(ctx))
-                .filter((surface) => surface.type === type)
-                .map((surface) => surface.id),
-        );
     }
 
     #partsOf(): SurfaceSearchParts {

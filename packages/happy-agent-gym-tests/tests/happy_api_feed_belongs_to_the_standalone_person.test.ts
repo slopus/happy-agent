@@ -29,7 +29,7 @@ describe("the standalone feed", () => {
         const client = gym.client;
         const before = (await client.getEvents()).latestCursor;
         const { task } = await client.createTask({ name: "Garden" });
-        const { surface } = await client.createSurface({ type: "todo", name: "Seeds" });
+        const { artifact: list } = await client.createArtifact({ type: "todo", title: "Seeds" });
         const forSubject = async (id: string, check: (item: FeedItem) => boolean) =>
             await gym.waitUntil(async () => {
                 const item = (await client.getFeed()).items.find(
@@ -40,7 +40,7 @@ describe("the standalone feed", () => {
         // Both are the person's own, so they are already seen and attributed to nobody else.
         const own = await forSubject(task.id, (item) => item.seenAt !== null);
         expect(own.actors).toEqual([{ userId: null, agentId: null }]);
-        await forSubject(surface.id, (item) => item.seenAt !== null);
+        await forSubject(list.id, (item) => item.seenAt !== null);
         expect((await client.getDesktopBootstrap()).feedUnread).toBe(0);
 
         commands.set(task.agent.id, {
@@ -50,7 +50,7 @@ describe("the standalone feed", () => {
                     {
                         type: "tool_call",
                         name: "create_todo",
-                        arguments: { surfaceId: surface.id, text: "Tomatoes", authorUserId: null },
+                        arguments: { artifactId: list.id, text: "Tomatoes", authorUserId: null },
                         callId: "standalone_todo",
                     },
                 ],
@@ -60,8 +60,8 @@ describe("the standalone feed", () => {
             sessionId: task.agent.id,
             permissionMode: "full_access",
         });
-        const open = await forSubject(surface.id, (item) => item.seenAt === null);
-        const [tomatoes] = (await client.listTodos(surface.id)).todos;
+        const open = await forSubject(list.id, (item) => item.seenAt === null);
+        const [tomatoes] = (await client.listArtifactTodos(list.id)).todos;
         expect(open).toMatchObject({
             updates: 1,
             latest: { type: "todo.created", todoId: tomatoes!.id },
@@ -77,7 +77,7 @@ describe("the standalone feed", () => {
         const after = await client.getFeed();
         expect(after.unread).toBe(1);
         expect(after.items.find((item) => item.id === open.id)).toEqual(open);
-        await client.markFeedSeen({ subjects: [{ type: "surface", id: surface.id }] });
+        await client.markFeedSeen({ subjects: [{ type: "artifact", id: list.id }] });
         expect((await client.getFeed()).unread).toBe(0);
         expect(gym.errors).toEqual([]);
     });

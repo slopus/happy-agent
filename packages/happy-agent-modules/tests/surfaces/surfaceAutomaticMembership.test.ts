@@ -20,11 +20,11 @@ describe("Surface membership storage upgrades", () => {
             const ctx = database.context;
             const store = new SurfacesPersistence(database.database);
             const rows = [
-                { key: "surface.a12345678901234567890123", value: { type: "todo", members: [] } },
+                { key: "surface.a12345678901234567890123", value: { type: "vault", members: [] } },
                 {
                     key: "surface.b12345678901234567890123",
                     value: {
-                        type: "document",
+                        type: "chat",
                         members: [
                             { userId: "alice", orderKey: "58" },
                             { userId: null, orderKey: "55" },
@@ -42,6 +42,17 @@ describe("Surface membership storage upgrades", () => {
                         ],
                     },
                 },
+                // Todo lists, documents, and calendars moved to artifacts; their heads stay.
+                ...["todo", "document", "calendar"].map((type, index) => ({
+                    key: `surface.w${String(index)}2345678901234567890123`,
+                    value: {
+                        type,
+                        members: [
+                            { userId: "alice", orderKey: "97" },
+                            { userId: null, orderKey: "96" },
+                        ],
+                    },
+                })),
                 // History is deliberately not a head; membership scans must not interpret it.
                 { key: "revision.large-history", value: { invalid: "historical data" } },
             ];

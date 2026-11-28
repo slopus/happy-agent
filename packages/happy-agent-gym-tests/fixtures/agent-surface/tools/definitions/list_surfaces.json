@@ -4,7 +4,7 @@
     "Find shared Surfaces and their members."
   ],
   "defer": true,
-  "description": "List shared Surface instances, their IDs, names, types, and joined people. Artifact, bot, and task Surfaces include their target's live name and ID while it is available, or an unavailable state without them. Document Surfaces include promptDocument: null, or the description admins gave it as one of the installation's important documents. Each todo, document, calendar, or System Monitor tool requires a Surface ID. Results are paged.",
+  "description": "List shared Surface instances, their IDs, names, types, and joined people. Artifact, bot, and task Surfaces include their target's live name and ID while it is available, or an unavailable state without them. read_system_monitor and the vault tools require a Surface ID. Todo lists, documents, and calendars are artifacts, not Surfaces: find them with list_artifacts. Results are paged.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
@@ -362,7 +362,7 @@
   },
   "searchKeywords": [
     "list surfaces",
-    "shared todo lists",
+    "shared vaults",
     "sidebar members"
   ]
 }

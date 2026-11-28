@@ -14,7 +14,8 @@ describe("Surface chats are shared lazy conversations", () => {
         const gym = await createAgentGym();
         running.push(gym);
         const client = gym.client;
-        const created = (await client.createSurface({ type: "todo", name: "Groceries" })).surface;
+        const created = (await client.createSurface({ type: "system_monitor", name: "Groceries" }))
+            .surface;
         expect(created.chatAgentId).toBeNull();
 
         const ensured = await Promise.all(
@@ -120,7 +121,8 @@ describe("Surface chats are shared lazy conversations", () => {
             status: 404,
         });
         await expect(client.ensureSurfaceChat("todo")).rejects.toMatchObject({ status: 404 });
-        const document = (await client.createSurface({ type: "document", name: "Plan" })).surface;
+        const document = (await client.createSurface({ type: "system_monitor", name: "Plan" }))
+            .surface;
         const invalid = await createUnixSocketFetch(gym.socketPath)(
             new URL(`v0/surfaces/${document.id}/chat`, client.endpoint),
             {
@@ -180,35 +182,35 @@ describe("Surface chats are shared lazy conversations", () => {
                     content: [
                         {
                             type: "tool_call",
-                            name: "create_todo",
-                            arguments: { surfaceId, text: "From the chat", authorUserId: null },
+                            name: "write_vault_file",
+                            arguments: { surfaceId, path: "/chat.md", content: "From the chat\n" },
                         },
                     ],
                 };
             },
         });
         running.push(gym);
-        const surface = (await gym.client.createSurface({ type: "todo", name: "Errands" })).surface;
+        const surface = (await gym.client.createSurface({ type: "vault", name: "Errands" }))
+            .surface;
         surfaceId = surface.id;
         const { agent } = await gym.client.ensureSurfaceChat(surface.id);
         chatId = agent.id;
-        await gym.send("Add a todo from the chat.", {
+        await gym.send("Write a note from the chat.", {
             sessionId: chatId,
             permissionMode: "full_access",
         });
         const chatRequest = gym.inference.requests.find((request) => request.sessionId === chatId)!;
         expect(chatRequest.instructions).toContain("# Surface chat");
         expect(chatRequest.instructions).toContain(surface.id);
-        expect(chatRequest.instructions).toContain('side chat of the todo list "Errands"');
-        expect(chatRequest.instructions).toContain("Call list_todos with this Surface ID");
+        expect(chatRequest.instructions).toContain('side chat of the vault "Errands"');
+        expect(chatRequest.instructions).toContain("Call list_vault with this Surface ID");
         const tools = gym.inference.lastTools();
-        expect(tools).toEqual(expect.arrayContaining(["create_todo", "list_todos"]));
-        expect(tools).not.toContain("create_todo_surface");
+        expect(tools).toEqual(expect.arrayContaining(["write_vault_file", "list_vault"]));
+        expect(tools).not.toContain("create_vault_surface");
         expect(tools).not.toContain("add_surface_user");
-        const todos = (await gym.client.listTodos(surface.id)).todos;
-        expect(todos).toMatchObject([{ text: "From the chat", authorUserId: null }]);
-        const revision = (await gym.client.listTodoVersions(surface.id, todos[0]!.id)).versions[0]!;
-        expect(revision).toMatchObject({ actor: { agentId: chatId }, source: "tool" });
+        expect(
+            (await gym.client.listVaultItems(surface.id)).items.map((item) => item.name),
+        ).toEqual(["chat.md"]);
         expect((await gym.client.listSurfaces()).surfaces[0]!.members).toEqual(surface.members);
         expect(gym.errors).toEqual([]);
         expect(gym.inference.unscripted).toEqual([]);
@@ -219,7 +221,8 @@ describe("Surface chats are shared lazy conversations", () => {
             inference: () => ({ content: [{ type: "text", text: "Noted." }] }),
         });
         running.push(gym);
-        const surface = (await alice.createSurface({ type: "todo", name: "Team list" })).surface;
+        const surface = (await alice.createSurface({ type: "system_monitor", name: "Team list" }))
+            .surface;
         const { agent } = await alice.ensureSurfaceChat(surface.id);
         const bobView = (await bob.listSurfaces()).surfaces.find(
             (entry) => entry.id === surface.id,

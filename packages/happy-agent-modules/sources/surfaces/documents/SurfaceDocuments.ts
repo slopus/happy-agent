@@ -29,6 +29,12 @@ import type { SurfaceDocumentLive } from "./SurfaceDocumentLive.js";
 
 export type DocumentActor = SurfaceDocumentChange["actor"];
 
+/**
+ * What a document's content needs of what holds it: its ID, who made it, and when, which a
+ * document an earlier daemon stored as Markdown falls back to.
+ */
+export type DocumentOwner = Pick<Surface, "id" | "creatorUserId" | "updatedAt">;
+
 /** A document's current Markdown projection and what that Markdown leaves out. */
 export type DocumentProjection = {
     document: SurfaceDocument & { seq: number };
@@ -77,7 +83,7 @@ export class SurfaceDocuments {
     /** Start a new document, with optional Markdown as its first change. */
     async create(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         text: string | undefined,
         actor: DocumentActor,
         mutationId: string | null,
@@ -100,7 +106,7 @@ export class SurfaceDocuments {
     }
 
     /** The document's head, converting a document an earlier daemon stored as Markdown. */
-    async head(ctx: Context, surface: Surface): Promise<Head> {
+    async head(ctx: Context, surface: DocumentOwner): Promise<Head> {
         const stored = await this.kv.read(ctx, key(surface.id));
         if (stored !== undefined) return checked(headSchema, stored);
         const legacy = await this.kv.read(ctx, `document.${surface.id}`);
@@ -119,7 +125,11 @@ export class SurfaceDocuments {
         ).head;
     }
 
-    async projection(ctx: Context, surface: Surface, seq?: number): Promise<DocumentProjection> {
+    async projection(
+        ctx: Context,
+        surface: DocumentOwner,
+        seq?: number,
+    ): Promise<DocumentProjection> {
         const head = await this.head(ctx, surface);
         if (seq !== undefined && (seq < 1 || seq > head.seq))
             throw new SurfaceError("not_found", "That version of the document was not found.");
@@ -134,6 +144,7 @@ export class SurfaceDocuments {
         const updatedAt = entry?.createdAt ?? head.updatedAt;
         return {
             document: {
+                artifactId: head.surfaceId,
                 surfaceId: head.surfaceId,
                 text: reading.text,
                 authorUserId: head.authorUserId,
@@ -148,7 +159,10 @@ export class SurfaceDocuments {
     }
 
     /** What search finds a document by: its Markdown text, and its comments' text. */
-    async searchText(ctx: Context, surface: Surface): Promise<{ text: string; comments: string }> {
+    async searchText(
+        ctx: Context,
+        surface: DocumentOwner,
+    ): Promise<{ text: string; comments: string }> {
         const head = await this.head(ctx, surface);
         const doc = await this.#current(ctx, head);
         return {
@@ -159,7 +173,7 @@ export class SurfaceDocuments {
 
     async state(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         query: { stateVector?: string; seq?: number },
     ): Promise<SurfaceDocumentStateResponse> {
         if (query.stateVector !== undefined && query.seq !== undefined)
@@ -207,7 +221,7 @@ export class SurfaceDocuments {
      */
     async change(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         update: Uint8Array,
         actor: DocumentActor,
         mutationId: string | null,
@@ -266,7 +280,7 @@ export class SurfaceDocuments {
      */
     async agentChange(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         seq: number,
         markdown: string,
         actor: DocumentActor,
@@ -303,7 +317,7 @@ export class SurfaceDocuments {
      */
     async agentEdit(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         edit: Parameters<typeof replaceExactText>[1],
         actor: DocumentActor,
     ): Promise<{ seq: number; appended: boolean; replacements: number }> {
@@ -321,7 +335,7 @@ export class SurfaceDocuments {
 
     async entries(
         ctx: Context,
-        surface: Surface,
+        surface: DocumentOwner,
         afterSeq: number,
         limit: number,
     ): Promise<SurfaceDocumentChangeListResponse> {
@@ -413,6 +427,7 @@ export class SurfaceDocuments {
         afterCommit(ctx, () => {
             this.#put(head.surfaceId, seq, doc);
             this.live.change({
+                artifactId: head.surfaceId,
                 surfaceId: head.surfaceId,
                 seq,
                 update: base64(update),

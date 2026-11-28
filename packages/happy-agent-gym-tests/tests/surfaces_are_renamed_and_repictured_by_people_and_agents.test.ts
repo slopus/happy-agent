@@ -19,7 +19,8 @@ describe("Surface names and pictures change after creation", () => {
         running.push(gym);
         const client = gym.client;
         expect((await client.getHealth()).capabilities?.surfaceEditing).toBe(true);
-        const created = (await client.createSurface({ type: "todo", name: "Libraries" })).surface;
+        const created = (await client.createSurface({ type: "system_monitor", name: "Libraries" }))
+            .surface;
         const cursor = (await client.getEvents({ limit: 1 })).latestCursor;
 
         const renamed = (
@@ -147,13 +148,13 @@ describe("Surface names and pictures change after creation", () => {
             running.push(gym);
             path = join(gym.workspacePath, "icon.png");
             const created = (
-                await gym.client.createSurface({ type: "document", name: "Libraries" })
+                await gym.client.createSurface({ type: "system_monitor", name: "Libraries" })
             ).surface;
             surfaceId = created.id;
-            await gym.send("Rename the Libraries document and use icon.png as its picture.");
+            await gym.send("Rename the Libraries monitor and use icon.png as its picture.");
 
             expect(reviews).toHaveLength(1);
-            expect(reviews[0]).toContain("Rename the Libraries document");
+            expect(reviews[0]).toContain("Rename the Libraries monitor");
             const [surface] = (await gym.client.listSurfaces()).surfaces;
             if (outcome === "deny") {
                 expect(surface).toEqual(created);

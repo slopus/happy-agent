@@ -4,20 +4,20 @@
     "Read the events of a shared calendar in a date range."
   ],
   "defer": true,
-  "description": "List the event occurrences of one calendar Surface that overlap a range of at most 100 days, with the events they belong to. Give from and to as local dates (YYYY-MM-DD, meaning midnight) or local date-times in timeZone, the IANA zone the person thinks in. Happy expands recurring events for you; never compute repeats yourself. Occurrence times are written in timeZone with offsets, as {kind:'timed', start, end} or all-day dates; each names its eventId and index in the series. Event timing is written in the event's own zone. Keep event versions for guarded edits. At most 200 occurrences are returned in time order; when truncated is true, read a narrower range.",
+  "description": "List the event occurrences of one calendar artifact that overlap a range of at most 100 days, with the events they belong to. Give from and to as local dates (YYYY-MM-DD, meaning midnight) or local date-times in timeZone, the IANA zone the person thinks in. Happy expands recurring events for you; never compute repeats yourself. Occurrence times are written in timeZone with offsets, as {kind:'timed', start, end} or all-day dates; each names its eventId and index in the series. Event timing is written in the event's own zone. Keep event versions for guarded edits. At most 200 occurrences are returned in time order; when truncated is true, read a narrower range.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "from": {
-        "maxLength": 40,
-        "minLength": 10,
-        "type": "string"
-      },
-      "surfaceId": {
+      "artifactId": {
         "maxLength": 24,
         "minLength": 24,
         "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
+      "from": {
+        "maxLength": 40,
+        "minLength": 10,
         "type": "string"
       },
       "timeZone": {
@@ -33,7 +33,7 @@
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "from",
       "to",
       "timeZone"
@@ -46,6 +46,9 @@
       "events": {
         "items": {
           "properties": {
+            "artifactId": {
+              "type": "string"
+            },
             "authorUserId": {
               "anyOf": [
                 {

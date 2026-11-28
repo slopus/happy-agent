@@ -1,8 +1,4 @@
-import {
-    formatHappyReferenceUrl,
-    type Surface,
-    type SurfacePromptDocument,
-} from "@slopus/happy-agent-client";
+import { formatHappyReferenceUrl, type SurfacePromptDocument } from "@slopus/happy-agent-client";
 import { Value } from "@sinclair/typebox/value";
 import type { Context } from "@steve.kite/stdlib";
 
@@ -21,19 +17,20 @@ import {
     writePromptDocument,
 } from "./PromptDocumentsStore.js";
 
-type ReadSurface = (ctx: Context, surfaceId: string) => Promise<Surface | undefined>;
+/** An active rich document's live title, or undefined when the ID names none. */
+type ReadDocument = (ctx: Context, artifactId: string) => Promise<{ title: string } | undefined>;
 
 /**
- * The installation's important documents: one list of document Surfaces every agent is told to
+ * The installation's important documents: one list of rich documents every agent is told to
  * read before acting. Every operation runs in its caller's transaction; the module checks who
  * may change the list before calling here.
  */
 export class SurfacePromptDocuments {
-    constructor(readonly surface: ReadSurface) {}
+    constructor(readonly document: ReadDocument) {}
 
-    /** How a document Surface reports its place in the list: null when it is not marked. */
-    async entry(ctx: Context, surfaceId: string): Promise<SurfacePromptDocument | null> {
-        const record = await readPromptDocument(ctx, surfaceId);
+    /** How a rich document reports its place in the list: null when it is not marked. */
+    async entry(ctx: Context, artifactId: string): Promise<SurfacePromptDocument | null> {
+        const record = await readPromptDocument(ctx, artifactId);
         if (record === undefined) return null;
         return {
             description: record.description,
@@ -42,19 +39,18 @@ export class SurfacePromptDocuments {
     }
 
     /**
-     * Every marked document, oldest mark first. `readable` is false for a Surface that is
-     * missing or no longer a document, which agents are not shown.
+     * Every marked document, oldest mark first. `readable` is false for a document that is
+     * missing, deleted, or not a rich document, which agents are not shown.
      */
     async list(ctx: Context): Promise<PromptDocument[]> {
         const documents: PromptDocument[] = [];
         for (const record of await readPromptDocuments(ctx)) {
-            const surface = await this.surface(ctx, record.surfaceId);
-            const readable = surface?.type === "document";
+            const document = await this.document(ctx, record.artifactId);
             documents.push({
                 ...record,
-                displayName: record.name ?? (readable ? surface.name : "Unavailable document"),
-                link: formatHappyReferenceUrl({ kind: "surface", id: record.surfaceId }),
-                readable,
+                displayName: record.name ?? document?.title ?? "Unavailable document",
+                link: formatHappyReferenceUrl({ kind: "artifact", id: record.artifactId }),
+                readable: document !== undefined,
             });
         }
         return documents;
@@ -72,18 +68,18 @@ export class SurfacePromptDocuments {
     ): Promise<PromptDocumentChange> {
         if (!Value.Check(markPromptDocumentInputSchema, input))
             throw new SurfaceError("invalid_request", "The important document is invalid.");
-        const surface = await this.surface(ctx, input.surfaceId);
-        if (surface === undefined)
-            throw new SurfaceError("not_found", "The Surface was not found.");
-        if (surface.type !== "document")
+        if ((await this.document(ctx, input.artifactId)) === undefined)
             throw new SurfaceError(
-                "invalid_request",
-                "Only a document Surface can be an important document.",
+                "not_found",
+                "No rich document has that artifact ID. Only an existing rich_document artifact can be an important document.",
             );
         const current = await readPromptDocuments(ctx);
-        const existing = current.find((record) => record.surfaceId === input.surfaceId);
+        const existing = current.find((record) => record.artifactId === input.artifactId);
         const name = input.name ?? null;
-        const changed = existing?.name !== name || existing.description !== input.description;
+        const changed =
+            existing === undefined ||
+            existing.name !== name ||
+            existing.description !== input.description;
         if (changed) {
             if (existing === undefined && current.length >= MAX_PROMPT_DOCUMENTS)
                 throw new SurfaceError(
@@ -92,7 +88,7 @@ export class SurfacePromptDocuments {
                 );
             const now = Date.now();
             await writePromptDocument(ctx, {
-                surfaceId: input.surfaceId,
+                artifactId: input.artifactId,
                 name,
                 description: input.description,
                 markedAt: existing?.markedAt ?? now,
@@ -100,12 +96,12 @@ export class SurfacePromptDocuments {
                 updatedAt: now,
             });
         }
-        return { surfaceId: input.surfaceId, changed, documents: await this.list(ctx) };
+        return { artifactId: input.artifactId, changed, documents: await this.list(ctx) };
     }
 
     /** Remove a document from the list; one that is not marked changes nothing. */
-    async unmark(ctx: Context, surfaceId: string): Promise<PromptDocumentChange> {
-        const changed = await deletePromptDocument(ctx, surfaceId);
-        return { surfaceId, changed, documents: await this.list(ctx) };
+    async unmark(ctx: Context, artifactId: string): Promise<PromptDocumentChange> {
+        const changed = await deletePromptDocument(ctx, artifactId);
+        return { artifactId, changed, documents: await this.list(ctx) };
     }
 }

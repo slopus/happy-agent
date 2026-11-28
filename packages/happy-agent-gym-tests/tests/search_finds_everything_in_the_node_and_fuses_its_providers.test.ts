@@ -56,25 +56,28 @@ describe("search through the real daemon", () => {
                 uploadId: await upload(client, "Saturn V"),
             })
         ).file;
-        const list = (await client.createSurface({ type: "todo", name: "Errands" })).surface;
-        const venue = (await client.createTodo(list.id, { text: "Book the rocket venue" })).todo;
-        const calendar = (await client.createSurface({ type: "calendar", name: "Team" })).surface;
+        const list = (await client.createArtifact({ type: "todo", title: "Errands" })).artifact;
+        const venue = (await client.createArtifactTodo(list.id, { text: "Book the rocket venue" }))
+            .todo;
+        const calendar = (await client.createArtifact({ type: "calendar", title: "Team" }))
+            .artifact;
         const review = (
-            await client.createCalendarEvent(calendar.id, {
+            await client.createArtifactCalendarEvent(calendar.id, {
                 title: "Rocket review",
                 location: "Hangar 4",
                 timing: { kind: "allDay", startDate: "2026-08-31", endDate: "2026-09-01" },
             })
         ).event;
-        const launches = (await client.createSurface({ type: "todo", name: "Rocket launches" }))
-            .surface;
+        const launches = (
+            await client.createSurface({ type: "system_monitor", name: "Rocket launches" })
+        ).surface;
         const notes = (
-            await client.createSurface({
-                type: "document",
-                name: "Notes",
+            await client.createArtifact({
+                type: "rich_document",
+                title: "Notes",
                 text: "# Notes\n\nThe rocket moves to Friday\n",
             })
-        ).surface;
+        ).artifact;
         const artifact = (
             await client.createArtifact({
                 type: "markdown",
@@ -212,7 +215,7 @@ describe("search through the real daemon", () => {
             expect(keys(await client.search({ q }))).toEqual([]);
 
         // Deleting takes a thing out at once.
-        await client.deleteTodo(list.id, venue.id, { ifMatch: venue.version });
+        await client.deleteArtifactTodo(list.id, venue.id, { ifMatch: venue.version });
         expect(keys(await client.search({ q: "venue" }))).toEqual([]);
 
         // The body is JSON with exactly `q`, `types`, and `limit`.

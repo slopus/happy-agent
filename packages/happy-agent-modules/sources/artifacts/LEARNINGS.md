@@ -410,3 +410,30 @@ artifact or vault app `type`, never by a file's media type.
 The document's `fallback` is what it says in plain text. Search indexes it instead of the JSON,
 and a version that names no summary shows the fallback as its summary, so the Feed has text. Once
 someone writes a summary of their own it stays, and later documents no longer replace it.
+
+## Todo lists, documents, and calendars are artifacts whose content lives elsewhere
+
+Steve asked that every document, todo list, and calendar be an artifact, in the one view of all
+artifacts and creatable there directly, instead of a sidebar Surface. They are the types `todo`,
+`rich_document`, and `calendar`. Their content is live and collaborative, so it is not versioned
+here: version 1.0 holds one inert fallback entry and only the catalog's metadata, and no file
+tool writes them. The creation is announced to transactional listeners, which store the empty
+list, calendar, or document beside the catalog in the same transaction; a rich document's
+initial text and the request's `mutationId` travel on `artifact_created`, so its first change
+records them. Lists and calendars cannot start from text. Surfaces an earlier daemon stored with
+those types are imported with their own IDs through `importCollaborative`, silently and
+idempotently, so a move that stopped halfway finishes when it runs again.
+
+## An artifact may have a picture apart from its versions
+
+A todo list or calendar has no file to draw a cover from, and Surfaces had pictures. Every
+artifact may now carry one, normalized by the same managed-image function as Surface and bot
+pictures and stored outside its versions. Setting or removing it moves only the revision, not
+the latest version, last editor, or update time, and is announced as `artifact.updated`; equal
+normalized bytes, or removing none, change nothing.
+
+## Inline Gen UI is not an artifact
+
+Showing a Gen UI view in the chat is the `gen_ui` tool, not an artifact, and Steve asked that
+models prefer it. `create_artifact` steers them there: a `gen_ui` artifact is only for a view
+people must find again outside the conversation.

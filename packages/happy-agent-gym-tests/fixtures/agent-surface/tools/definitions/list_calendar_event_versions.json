@@ -12,6 +12,12 @@
       "afterVersion": {
         "type": "string"
       },
+      "artifactId": {
+        "maxLength": 24,
+        "minLength": 24,
+        "pattern": "^[a-z][a-z0-9]{23}$",
+        "type": "string"
+      },
       "eventId": {
         "maxLength": 32,
         "minLength": 2,
@@ -22,16 +28,10 @@
         "maximum": 20,
         "minimum": 1,
         "type": "integer"
-      },
-      "surfaceId": {
-        "maxLength": 24,
-        "minLength": 24,
-        "pattern": "^[a-z][a-z0-9]{23}$",
-        "type": "string"
       }
     },
     "required": [
-      "surfaceId",
+      "artifactId",
       "eventId"
     ],
     "type": "object"
@@ -83,6 +83,9 @@
             },
             "event": {
               "properties": {
+                "artifactId": {
+                  "type": "string"
+                },
                 "authorUserId": {
                   "anyOf": [
                     {

@@ -7,7 +7,7 @@ afterEach(async () => {
 });
 
 it("prepends API and tool-created todos but appends reactivated todos", async () => {
-    let surfaceId = "";
+    let artifactId = "";
     let called = false;
     const gym = await createAgentGym({
         inference(request) {
@@ -21,7 +21,7 @@ it("prepends API and tool-created todos but appends reactivated todos", async ()
                         type: "tool_call",
                         name: "create_todo",
                         arguments: {
-                            surfaceId,
+                            artifactId,
                             text: "From the agent",
                             authorUserId: null,
                         },
@@ -31,49 +31,49 @@ it("prepends API and tool-created todos but appends reactivated todos", async ()
         },
     });
     running.push(gym);
-    surfaceId = (await gym.client.createSurface({ type: "todo", name: "Inbox" })).surface.id;
-    const first = (await gym.client.createTodo(surfaceId, { text: "First" })).todo;
-    const second = (await gym.client.createTodo(surfaceId, { text: "Second" })).todo;
-    expect((await gym.client.listTodos(surfaceId)).todos).toEqual([second, first]);
+    artifactId = (await gym.client.createArtifact({ type: "todo", title: "Inbox" })).artifact.id;
+    const first = (await gym.client.createArtifactTodo(artifactId, { text: "First" })).todo;
+    const second = (await gym.client.createArtifactTodo(artifactId, { text: "Second" })).todo;
+    expect((await gym.client.listArtifactTodos(artifactId)).todos).toEqual([second, first]);
     expect(second.orderKey! < first.orderKey!).toBe(true);
 
     await gym.send("Add From the agent to Inbox, with no author attribution.", {
         permissionMode: "full_access",
     });
-    const created = (await gym.client.listTodos(surfaceId)).todos;
+    const created = (await gym.client.listArtifactTodos(artifactId)).todos;
     expect(created.map((todo) => todo.text)).toEqual(["From the agent", "Second", "First"]);
     expect(created.slice(1)).toEqual([second, first]);
 
     const completed = (
-        await gym.client.updateTodo(
-            surfaceId,
+        await gym.client.updateArtifactTodo(
+            artifactId,
             second.id,
             { status: "completed" },
             { ifMatch: second.version },
         )
     ).todo;
     const restored = (
-        await gym.client.updateTodo(
-            surfaceId,
+        await gym.client.updateArtifactTodo(
+            artifactId,
             second.id,
             { status: "active" },
             { ifMatch: completed.version },
         )
     ).todo;
     const ordered = [created[0], first, restored];
-    expect((await gym.client.listTodos(surfaceId)).todos).toEqual(ordered);
+    expect((await gym.client.listArtifactTodos(artifactId)).todos).toEqual(ordered);
     expect(restored.orderKey! > first.orderKey!).toBe(true);
     expect(
-        (await gym.client.listTodoVersions(surfaceId, second.id)).versions.map(
+        (await gym.client.listArtifactTodoVersions(artifactId, second.id)).versions.map(
             (revision) => revision.todo,
         ),
     ).toEqual([second, completed, restored]);
-    expect((await gym.client.createTodo(surfaceId, { id: second.id, text: "Retry" })).todo).toEqual(
-        restored,
-    );
-    expect((await gym.client.listTodos(surfaceId)).todos).toEqual(ordered);
+    expect(
+        (await gym.client.createArtifactTodo(artifactId, { id: second.id, text: "Retry" })).todo,
+    ).toEqual(restored);
+    expect((await gym.client.listArtifactTodos(artifactId)).todos).toEqual(ordered);
     await gym.restart();
-    expect((await gym.client.listTodos(surfaceId)).todos).toEqual(ordered);
+    expect((await gym.client.listArtifactTodos(artifactId)).todos).toEqual(ordered);
     expect(gym.errors).toEqual([]);
     expect(gym.inference.unscripted).toEqual([]);
 });
