@@ -46,8 +46,12 @@ the author, so the old document-creation rule for non-admin agents and the admin
 
 The old API is kept inert: creating a Surface of those types is refused with a 400 that points
 at `POST /v0/artifacts`, the catalog hides Surfaces of those types, and their typed routes
-answer 404. Rows an earlier daemon stored are never rewritten or deleted, because the artifact
-created for each keeps its ID and its content stays readable under the artifact. Admin bots
+answer 404. Rows an earlier daemon stored are never rewritten or deleted: after start, a durable
+job selects their heads by type in SQL, in bounded batches, and makes each an artifact with the
+same ID, title, picture, creator, and the earliest time it knows, without announcing it. Their
+todos, events, and documents stay where they are and answer for the artifact; members and chats
+stay with the hidden Surface. The job records where it reached and that it finished, so it runs
+once, and an imported artifact someone later deletes is not brought back. Admin bots
 still administer Surface membership with the add/remove-user tools, rechecked on execution.
 
 ## Sections live inside a todo list, not in the sidebar

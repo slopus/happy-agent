@@ -8,6 +8,7 @@ export {
     artifactFileInputSchema,
     artifactFileMediaSchema,
     artifactFileSchema,
+    artifactImageAssetSchema,
     artifactListQuerySchema,
     artifactMimeTypeSchema,
     artifactPathSchema,

@@ -78,6 +78,7 @@ import {
     normalizeManagedImage,
     MAX_MANAGED_IMAGE_BYTES as MAX_SURFACE_IMAGE_BYTES,
 } from "../impl/images/normalizeManagedImage.js";
+import { SurfaceArtifactImport } from "./SurfaceArtifactImport.js";
 import { surfaceImageAssetSchema, type SurfaceImageAsset } from "./SurfaceImageAsset.js";
 import { surfaceReferenceSchema, type SurfaceReference } from "./SurfaceReference.js";
 import { surfaceChatSchema, type SurfaceChat } from "./SurfaceChat.js";
@@ -208,6 +209,8 @@ export class SurfacesModule implements AgentModule {
     readonly vaults: SurfaceVaults;
     /** Search over the catalog, todos, calendar events, and documents. */
     readonly search: SurfaceSearch;
+    /** Makes the todo, document, and calendar Surfaces an earlier daemon stored artifacts. */
+    readonly #import: SurfaceArtifactImport;
     constructor(
         readonly durable: DurableFunctionsModule,
         readonly team: TeamModule,
@@ -220,6 +223,7 @@ export class SurfacesModule implements AgentModule {
     ) {
         this.vaults = new SurfaceVaults(durable, config, artifacts);
         this.search = new SurfaceSearch(durable);
+        this.#import = new SurfaceArtifactImport(durable, artifacts);
         durable.register({
             name: "surfaces.notify",
             argumentsSchema: eventSchema,
@@ -274,6 +278,7 @@ export class SurfacesModule implements AgentModule {
             requireVault: (vaultCtx, surfaceId) => this.#surface(vaultCtx, surfaceId, "vault"),
             notify: (eventCtx, event) => this.#event(eventCtx, event),
         });
+        this.#import.start(this.#kv);
         this.search.start({
             store: this.#store,
             kv: this.#kv,
@@ -284,6 +289,7 @@ export class SurfacesModule implements AgentModule {
         });
         return {
             afterStart: async (startCtx) => {
+                await this.#import.afterStart(startCtx);
                 await this.vaults.afterStart(startCtx);
                 await this.search.afterStart(startCtx);
             },
