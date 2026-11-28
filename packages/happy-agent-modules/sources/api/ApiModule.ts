@@ -97,7 +97,8 @@ import {
     updateSecretRequestSchema,
     archiveBotRequestSchema,
     archiveTaskRequestSchema,
-    createArtifactRequestSchema as publishedCreateArtifactRequestSchema,
+    createArtifactRequestSchema,
+    createCollaborativeArtifactRequestSchema,
     createBotRequestSchema,
     createTaskRequestSchema,
     renameTaskRequestSchema,
@@ -181,7 +182,6 @@ import {
     ArtifactNotFoundError,
     ArtifactsModule,
     ArtifactTooLargeError,
-    artifactTypeSchema,
     DEFAULT_ARTIFACT_PAGE_SIZE,
     MAX_ARTIFACT_PAGE_SIZE,
     type ArtifactAuthor,
@@ -484,10 +484,6 @@ const addServerConnectionRequestSchema = Type.Object(
     },
     { additionalProperties: false },
 );
-const createArtifactRequestSchema = Type.Composite([
-    Type.Omit(publishedCreateArtifactRequestSchema, ["type"]),
-    Type.Object({ type: artifactTypeSchema }),
-]);
 const updateArtifactRequestSchema = Type.Composite([
     publishedUpdateArtifactRequestSchema,
     Type.Object({ baseVersion: Type.Optional(Type.Integer({ minimum: 1 })) }),
@@ -8569,36 +8565,7 @@ export class ApiModule implements AgentModule {
                     return true;
                 }
                 if (request.method !== "POST") return false;
-                const body = await bodyAs(
-                    request,
-                    createArtifactRequestSchema,
-                    "artifact creation",
-                );
-                // A repeated ID answers before anything is staged, so a retry uses up nothing.
-                const existing =
-                    body.id === undefined ? undefined : await artifacts.get(ctx, body.id);
-                if (existing !== undefined) {
-                    sendJson(response, 201, { artifact: artifactResource(existing) });
-                    return true;
-                }
-                const source = await this.#artifactSource(ctx, body.source);
-                const files = await artifacts.stageFiles(ctx, body.files.map(artifactFileInput));
-                const { artifact } = await this.#withMutationId(
-                    body.mutationId,
-                    async () =>
-                        await artifacts.create(ctx, {
-                            ...(body.id === undefined ? {} : { id: body.id }),
-                            type: body.type,
-                            title: body.title,
-                            files,
-                            ...(body.background == null ? {} : { background: body.background }),
-                            ...(body.cover === undefined ? {} : { cover: body.cover }),
-                            ...(body.summary === undefined ? {} : { summary: body.summary }),
-                            author: this.#artifactUser(ctx),
-                            ...(source === undefined ? {} : { source }),
-                        }),
-                );
-                sendJson(response, 201, { artifact: artifactResource(artifact) });
+                await this.#createArtifact(ctx, artifacts, request, response);
                 return true;
             }
             if (ARTIFACT_FILE_ROUTE.test(url.pathname)) {
@@ -8827,6 +8794,43 @@ export class ApiModule implements AgentModule {
     }
 
     /** The person making an artifact change: a team member, or the standalone installation's one. */
+    /** `POST /v0/artifacts`: one new artifact, or the one already made under the same ID. */
+    async #createArtifact(
+        ctx: Context,
+        artifacts: ArtifactsModule,
+        request: IncomingMessage,
+        response: ServerResponse,
+    ): Promise<void> {
+        const body = await bodyAs(request, createArtifactRequestSchema, "artifact creation");
+        // A repeated ID answers before anything is staged, so a retry uses up nothing.
+        const existing = body.id === undefined ? undefined : await artifacts.get(ctx, body.id);
+        if (existing !== undefined) {
+            sendJson(response, 201, { artifact: artifactResource(existing) });
+            return;
+        }
+        if (Value.Check(createCollaborativeArtifactRequestSchema, body)) {
+            throw invalidRequest("This daemon cannot create that type of artifact yet.");
+        }
+        const source = await this.#artifactSource(ctx, body.source);
+        const files = await artifacts.stageFiles(ctx, body.files.map(artifactFileInput));
+        const { artifact } = await this.#withMutationId(
+            body.mutationId,
+            async () =>
+                await artifacts.create(ctx, {
+                    ...(body.id === undefined ? {} : { id: body.id }),
+                    type: body.type,
+                    title: body.title,
+                    files,
+                    ...(body.background == null ? {} : { background: body.background }),
+                    ...(body.cover === undefined ? {} : { cover: body.cover }),
+                    ...(body.summary === undefined ? {} : { summary: body.summary }),
+                    author: this.#artifactUser(ctx),
+                    ...(source === undefined ? {} : { source }),
+                }),
+        );
+        sendJson(response, 201, { artifact: artifactResource(artifact) });
+    }
+
     #artifactUser(ctx: Context): ArtifactAuthor {
         const userId = this.#team.enabled ? teamUser(ctx)?.id : undefined;
         return userId === undefined ? { kind: "user" } : { kind: "user", userId };
