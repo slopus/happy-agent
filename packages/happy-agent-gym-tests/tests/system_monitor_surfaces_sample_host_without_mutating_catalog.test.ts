@@ -112,6 +112,25 @@ describe("System Monitor Surfaces through the real daemon", () => {
         ).toHaveLength(1); // leave only
         expect(gym.errors).toEqual([]);
     });
+    it("reads the host without any Surface, from the same sampler, changing nothing", async () => {
+        const gym = await start(),
+            client = gym.client;
+        expect((await client.getHealth()).capabilities?.hostSystemMonitor).toBe(true);
+        const before = (await client.listSurfaces()).surfaces;
+        const cursor = (await client.getEvents()).latestCursor;
+        const host = await client.getHostSystemMonitor();
+        expectSnapshot(host);
+        // Reading the host makes no Surface and announces nothing.
+        expect((await client.listSurfaces()).surfaces).toEqual(before);
+        expect((await client.getEvents({ after: cursor, limit: 1000 })).events).toEqual([]);
+        const monitor = (await client.createSurface({ type: "system_monitor", name: "Host" }))
+            .surface;
+        const viaSurface = await client.getSystemMonitor(monitor.id);
+        expect(viaSurface.host).toEqual(host.host);
+        expect(viaSurface.history[0]!.sampledAt).toBe(host.history[0]!.sampledAt);
+        expect((await gym.http.request("POST", "/v0/system-monitor", {})).status).toBe(404);
+        expect(gym.errors).toEqual([]);
+    });
     it("returns not found for malformed, missing, and differently typed Surfaces and preserves the sampler after failures", async () => {
         const gym = await start(),
             client = gym.client;

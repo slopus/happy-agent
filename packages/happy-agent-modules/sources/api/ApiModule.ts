@@ -7200,7 +7200,14 @@ export class ApiModule implements AgentModule {
         url: URL,
     ): Promise<boolean> {
         const surfaces = this.#surfaces;
-        if (surfaces === undefined || !url.pathname.startsWith("/v0/surfaces")) return false;
+        if (surfaces === undefined) return false;
+        // The host is read the same way with no Surface, for clients showing it elsewhere.
+        if (url.pathname === "/v0/system-monitor") {
+            if (request.method !== "GET") return false;
+            sendJson(response, 200, await surfaces.hostSystemMonitor());
+            return true;
+        }
+        if (!url.pathname.startsWith("/v0/surfaces")) return false;
         try {
             if (url.pathname === "/v0/surfaces") {
                 if (request.method === "GET") {
@@ -11360,6 +11367,7 @@ export class ApiModule implements AgentModule {
                           collaborativeDocuments: true,
                           calendarSurfaces: true,
                           systemMonitorSurfaces: true,
+                          hostSystemMonitor: true,
                           surfaceEditing: true,
                           vaults: true,
                       }),

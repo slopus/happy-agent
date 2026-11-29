@@ -997,6 +997,10 @@ export class SurfacesModule implements AgentModule {
         await this.#surfaceOf(ctx, surfaceId, "system_monitor");
         return this.#systemMonitor.read();
     }
+    /** The daemon host's telemetry without a Surface, from the sampler every monitor shares. */
+    async hostSystemMonitor(): Promise<SystemMonitorSnapshot> {
+        return this.#systemMonitor.read();
+    }
     async getCalendarEvent(ctx: Context, surfaceId: string, id: string): Promise<CalendarEvent> {
         return ctx.inTx(async (tx) => {
             await this.#content(tx, surfaceId, "calendar");

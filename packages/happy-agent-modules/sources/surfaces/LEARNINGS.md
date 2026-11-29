@@ -305,6 +305,11 @@ Memory follows OS available accounting rather than counting reclaimable cache as
 When native accounting fails, the required memory totals use Node's total/free counters with
 cache null; this fallback can include reclaimable cache in used memory.
 
+Steve moved the monitor into the clients' settings, where no Surface exists to name.
+`GET /v0/system-monitor` reads the same shared sampler without one, under
+`capabilities.hostSystemMonitor`; every authenticated person may read it, as they may read every
+monitor Surface, and reading it creates or announces nothing.
+
 Steve asked for a live task list alongside the charts. That means the host's processes: the
 union of its top CPU and memory users, with whole-machine CPU percentages, resident memory,
 and start identities that reset reused PIDs. Every authenticated person and model may read
