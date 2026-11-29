@@ -37,7 +37,9 @@ System Monitor Surfaces are served at `/v0/surfaces/system-monitor/:surfaceId` w
 directly, including CPU, GPU, memory, disks, disk activity, bounded history, and a nullable live
 process list. Poll at `intervalMs` while visible. Missing readings are null or empty arrays;
 there are no telemetry events or content versions. Process CPU uses a whole-machine percentage,
-and process names never include arguments or environments.
+and process names never include arguments or environments. When health reports
+`capabilities.hostSystemMonitor`, `getHostSystemMonitor()` reads the same snapshot from
+`/v0/system-monitor` without a Surface, for showing the host outside the Surface catalog.
 
 Calendar Surfaces are served at `/v0/surfaces/calendar/:surfaceId` when health reports
 `capabilities.calendarSurfaces`. `listCalendarEvents(surfaceId, { from, to, timeZone })` reads at

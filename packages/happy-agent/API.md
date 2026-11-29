@@ -568,6 +568,11 @@ daemons report `capabilities.systemMonitorSurfaces: true` from health. Older dae
 reject `{ "type": "system_monitor" }` creation with `400`, and answer its read route with
 `404`. Clients leave an unknown Surface type unavailable and offer creation only when supported.
 
+Host System Monitor reads are additive and do not increment the protocol version. Supporting
+daemons report `capabilities.hostSystemMonitor: true` from health and serve
+`GET /v0/system-monitor`. Older compatible daemons omit the capability and answer the route with
+`404`; a client then reads through an existing System Monitor Surface or shows no telemetry.
+
 Chat Surfaces are additive and do not increment the protocol version. Supporting daemons report
 `capabilities.chatSurfaces: true` from health. Older daemons omit it, reject `{ "type": "chat" }`
 creation with `400`, and answer message routes with `404`; clients then offer no chat creation.
@@ -1686,7 +1691,8 @@ Fields:
   as artifacts, described under Collaborative artifacts. `artifactImages: true` advertises
   artifact pictures, described under Artifacts. `feedViews: true` advertises the Feed's
   Main and Team views, described under Feed. `systemMonitorSurfaces: true` advertises System
-  Monitor Surfaces.
+  Monitor Surfaces. `hostSystemMonitor: true` advertises `GET /v0/system-monitor`, described
+  under System Monitor Surfaces.
   `chatSurfaces: true` advertises chat Surfaces, described under Chat Surfaces.
   `vaults: true` advertises vault Surfaces and vault uploads, described under Vault Surfaces.
   `surfaceEditing: true` advertises renaming Surfaces and changing their images, described under
@@ -11917,6 +11923,14 @@ receive `create_system_monitor_surface`, accepting `name`, required explicit `cr
 and optional absolute `imagePath`. Authority checks at selection and execution, attribution,
 creator joins, image handling, durable replay, and permission boundaries match
 the Surface creation tools under Surface tools and events.
+
+#### `GET /v0/system-monitor`
+
+Returns `200` with the same snapshot as the Surface route, with no Surface: the machine running
+the daemon is read directly, for a client that shows it outside the Surface catalog, such as in
+its settings. Every authenticated person may read it, as they may read every System Monitor
+Surface. It takes no query parameters, reads the same shared sampler, and starts it lazily like
+the Surface route does.
 
 ### Chat Surfaces
 

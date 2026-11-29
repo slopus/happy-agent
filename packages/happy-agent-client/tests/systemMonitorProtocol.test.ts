@@ -125,4 +125,18 @@ describe("System Monitor protocol", () => {
         });
         expect(await client.getSystemMonitor("surface/id", { signal })).toEqual(snapshot);
     });
+    it("reads the host snapshot without a Surface", async () => {
+        const signal = new AbortController().signal;
+        const client = new HappyAgentClient({
+            endpoint: "http://agent.local",
+            token: "t",
+            fetch: async (input, init) => {
+                expect(input.toString()).toBe("http://agent.local/v0/system-monitor");
+                expect(init?.method).toBe("GET");
+                expect(init?.signal).toBe(signal);
+                return new Response(JSON.stringify(snapshot));
+            },
+        });
+        expect(await client.getHostSystemMonitor({ signal })).toEqual(snapshot);
+    });
 });

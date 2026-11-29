@@ -2470,6 +2470,18 @@ export class HappyAgentClient {
         });
     }
 
+    /**
+     * Current telemetry of the machine running the daemon, read without a System Monitor Surface.
+     * Daemons with `capabilities.hostSystemMonitor`.
+     */
+    async getHostSystemMonitor(options: RequestOptions = {}): Promise<SystemMonitorSnapshot> {
+        return await this.#json({
+            method: "GET",
+            path: "v0/system-monitor",
+            signal: options.signal,
+        });
+    }
+
     /** Occurrences overlapping `[from, to)`, expanded by the daemon in `timeZone`. */
     async listCalendarEvents(
         surfaceId: SurfaceId,
