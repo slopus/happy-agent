@@ -127,8 +127,8 @@ in place but nothing reads or writes them. The instructions keep the guidance th
 the user comes when something in Happy goes wrong. Clients find the built-in bot by `systemKey`,
 never by its name or username, which differ between installations.
 
-The bundled avatar was never changed: `assets/chief-of-staff.webp` is the only picture the daemon
-gives this bot. Any other picture beside its messages comes from a client.
+`assets/chief-of-staff.webp` is the bundled avatar the daemon gives a new Chief of Staff. It uses
+the same artwork as Happy Cluster; updating the bundle does not replace an existing bot's picture.
 
 ## Built-in bot seeding is permanent and instructions are resolved at runtime
 
