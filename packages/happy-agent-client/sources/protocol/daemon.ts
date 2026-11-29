@@ -214,6 +214,11 @@ export const healthResponseSchema = Type.Object({
             search: Type.Optional(Type.Boolean()),
             /** Passive legacy capability from older daemons; current daemons omit it. */
             chatUi: Type.Optional(Type.Unknown()),
+            /**
+             * True when the daemon sends `message.partial` while text streams; a client then
+             * waits for one to mend a missed delta instead of reading history at once.
+             */
+            messagePartials: Type.Optional(Type.Boolean()),
             /** True when the daemon serves `GET /v0/usage/daily`, under Usage. */
             dailyUsage: Type.Optional(Type.Boolean()),
             /**

@@ -801,6 +801,11 @@ Daily usage is additive and does not increment the protocol version. A daemon th
 `GET /v0/usage/daily` reports `capabilities.dailyUsage: true` from health. Older daemons omit it
 and answer the route with `404`; clients then show no activity grid.
 
+Message partials are additive and do not increment the protocol version. A daemon that sends
+`message.partial` while text streams reports `capabilities.messagePartials: true` from health.
+Older daemons omit it and never send the event; a client then recovers a missed delta from history
+promptly, as before. Clients that do not know the event skip it like any unknown type.
+
 By explicit product decision, three experiments are removed as a one-off exception to additive
 compatibility: Spaces (the sidebar document, stem cells, sidebar proposals, and Prioritizing),
 Stories with their stickers, and onboarding in Happy's conversation with its inline actions and
@@ -1715,6 +1720,7 @@ Fields:
   `feedSubjectFilter: true` advertises `subjects` on `GET /v0/feed` and
   `POST /v0/feed/read-all`, described under Feed. `dailyUsage: true` advertises
   `GET /v0/usage/daily`, described under Usage.
+  `messagePartials: true` advertises the `message.partial` event, described under Event types.
   `userEnvironment: true` advertises `PUT /v0/environment`, `deviceId` on agent sends, and the
   `user_environment.updated` event, described under User environment.
   `viewers: true` advertises `PUT /v0/viewers/streams/:streamId` and the `viewers.updated` event,
@@ -17191,10 +17197,13 @@ version rules. Snapshot-to-stream cursor and version-gap recovery rules remain u
     - `agentId` (ID string).
     - `runId` (ID string).
     - `message` (full message object) — the whole message as of now; not a diff.
+    - `seq` (positive integer, optional) — for a message that has streamed, the `seq` of the last
+      `message.delta` it holds. Absent on older daemons and on messages that never streamed.
 - `message.delta` — streaming text, the one event that is **not** a full object. Deltas are
-  the high-frequency path. Every delta identifies the absolute prior length of its target block,
-  so replay is idempotent and a missed append is detectable. A client that detects a gap or
-  conflict recovers the full message from the next `message.updated` or authoritative history.
+  the high-frequency path. Every delta of a message is numbered, so a client tells a lost delta
+  from a late or early `message.partial` by number, never by reading text. A client that misses
+  a delta recovers the message from the next `message.partial` or `message.updated`, or from
+  authoritative history.
     - `agentId` (ID string).
     - `runId` (ID string).
     - `messageId` (ID string) — the growing message.
@@ -17202,16 +17211,66 @@ version rules. Snapshot-to-stream cursor and version-gap recovery rules remain u
     - `offset` (non-negative integer) — the target block's text length immediately before this
       append, measured in UTF-16 code units.
     - `append` (string) — text to concatenate onto that block.
+    - `seq` (positive integer, optional) — the delta's number within its message: `1` for the
+      first delta after the message's `message.created`, one more for each delta after it. It
+      counts deltas; it is neither a time nor a text length. A delta merged from several carries
+      the last one's. Absent on older daemons.
+    - `firstSeq` (positive integer, optional) — for a delta merged from several consecutive deltas
+      of the same block, the first one's `seq`; its `offset` is the first one's and its `append`
+      their concatenation. Absent, it equals `seq`.
 
-    Delta application is exact:
+    Numbering restarts at `1` whenever `message.created` announces the message, including when a
+    `message.deleted` reset is followed by the message's re-creation. A new inference attempt,
+    such as the one after a daemon restart interrupts a stream, produces a new message ID and so
+    numbers from `1` too. Deltas reach a client in order among themselves; partials may arrive
+    before, between, or after the deltas they hold.
 
-    - when the current text length equals `offset`, append the complete `append`;
-    - when the complete `append` is already present starting at `offset`, ignore the replay;
-    - when the current text ends partway through an otherwise matching `append`, append only its
-      missing suffix;
-    - when the block is absent or not textual, the current text is shorter than `offset`, or text
-      after `offset` conflicts with `append`, stop applying deltas for that message and reconcile
-      it from authoritative history (or a later full `message.updated`).
+    A client keeps, per message, `applied` — the `seq` of the last delta its copy holds (`0` after
+    `message.created`) — and whether the copy is dirty:
+
+    - `seq <= applied`: a duplicate; ignore it, even when its offset would fit;
+    - otherwise, `firstSeq <= applied + 1`: apply it by offset — all of it when
+      `firstSeq == applied + 1`, only its part past the copy's end when the range overlaps — and
+      set `applied = seq`; a copy that was dirty is clean again;
+    - `firstSeq > applied + 1`, or an overlap whose offset and text cannot continue the copy: a
+      gap. The message is dirty: keep its text, hold this and every later delta (a bounded number,
+      oldest dropped first), and wait for a whole copy.
+
+    Without `seq` (an older daemon, or a copy read from history that names none), a client applies
+    deltas by offset alone: append when the text length equals `offset`, ignore an `append`
+    already present at `offset`, append only the missing suffix of a partly present one, and
+    otherwise treat the delta as a gap.
+
+    A dirty message is read from authoritative history when no whole copy has mended it 7 seconds
+    after it became dirty, when its run finishes first, or promptly when the daemon lacks
+    `capabilities.messagePartials`.
+
+- `message.partial` — the whole current copy of a message whose text is still streaming, so a
+  client that missed a delta mends its copy without reading history. While a message streams,
+  the daemon sends one at most every 5 seconds, and only after its text grew since the message's
+  last whole copy (`message.created`, `message.updated`, or an earlier partial). It is never the
+  final message.
+    - `agentId` (ID string).
+    - `runId` (ID string).
+    - `message` (full message object) — the same shape as `message.updated`.
+    - `seq` (non-negative integer) — the `seq` of the last delta it holds; `0` when it holds none.
+
+    A client replaces its copy wholesale with a partial whose `seq` is greater than `applied`, or,
+    while the copy is dirty, at least `applied`; it inserts the copy when it has none, or when no
+    `seq` is known yet. It then sets `applied` to the partial's `seq`, clears dirty, and applies
+    the held deltas after it under the rules above. A partial whose `seq` is at most `applied`
+    while the copy is clean is stale and ignored.
+
+    Whole copies always win over what streamed:
+
+    - `message.updated` replaces the copy wholesale whatever its `seq`, sets `applied` to it (or to
+      unknown when absent), clears dirty, and applies the held deltas after it. A delta or partial
+      it already holds is then a duplicate or stale;
+    - after `run.finished`, or the `finishedRun` of `run.boundary`, or a terminal run read from
+      history, the run's messages take no more deltas or partials;
+    - after `message.deleted`, the message takes no deltas or partials until a `message.created`
+      for it starts it again at `applied = 0`. A replayed `message.created` for a message the
+      client still holds changes nothing.
 
 - `message.deleted` — the message is gone from history; clients remove it from rendering.
   There is no REST operation behind this: deletion happens only when the daemon **resets a

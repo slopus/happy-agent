@@ -507,6 +507,16 @@ client never dials a socket itself or reads credentials from disk.
 state: exact and overlapping replays converge idempotently, while a gap or conflicting overlap
 returns `reconcile` so the caller can replace the message from authoritative history.
 
+`reduceMessageStream(stream, event, now)` follows one message through `message.created`,
+`message.delta`, `message.partial`, `message.updated`, `message.deleted`, and `run.finished` as a
+pure state machine. Each delta's `seq` (and `firstSeq` for a merged one) decides whether it is
+applied, a duplicate, or a gap; a gap keeps the text, holds later deltas, and waits for a whole
+copy, which then releases the held deltas after its own `seq`. Partials may arrive before,
+between, or after the deltas they hold. `messageStreamRereadDue` says when a dirty message has
+waited `MESSAGE_PARTIAL_GRACE_MS` (7 seconds) and must be read from history; against a daemon
+without `capabilities.messagePartials`, pass a short grace instead, since no partial will come.
+A message read from history is fed as a `message.updated` without `seq`.
+
 Protocol shapes live in `sources/protocol/`, one file per API chapter, with shared wire
 values declared as TypeBox schemas and their TypeScript types derived with `Static`.
 

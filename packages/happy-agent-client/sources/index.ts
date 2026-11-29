@@ -39,8 +39,15 @@ export type { HappyAgentUpdate, HappyAgentUpdatesOptions } from "./updates.js";
 export { endpointUrl } from "./endpointUrl.js";
 export type { QueryParameters, QueryValue } from "./endpointUrl.js";
 export { applyMessageDelta } from "./applyMessageDelta.js";
+export {
+    MESSAGE_PARTIAL_GRACE_MS,
+    MESSAGE_STREAM_BUFFER_LIMIT,
+    messageStreamRereadDue,
+    reduceMessageStream,
+} from "./reduceMessageStream.js";
 export { fuseSearchResults, SEARCH_FUSION_K } from "./fuseSearchResults.js";
 export type { MessageDeltaApplication } from "./applyMessageDelta.js";
+export type { MessageStream, MessageStreamEvent } from "./reduceMessageStream.js";
 export * from "./requestOptions.js";
 export * from "./happyLinks.js";
 export * from "./happyServerLinks.js";

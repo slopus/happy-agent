@@ -701,13 +701,19 @@ export interface MessageUpdatedPayload extends MutationEcho {
     agentId: Cuid2;
     runId: Cuid2;
     message: Message;
+    /**
+     * The `seq` of the last `message.delta` the message holds, when it has streamed. Absent on
+     * older daemons and on messages that never streamed.
+     */
+    seq?: number;
 }
 
 /**
  * Streaming text: the one event that is not a full object.
  *
- * A client that misses deltas recovers the full message from the next
- * `message.updated` or from history.
+ * Its `seq` decides whether a client accepts it; `blockIndex`, `offset`, and `append` say how to
+ * apply it. A client that misses deltas recovers the message from the next `message.partial` or
+ * `message.updated`, and from history only when neither arrives in time.
  */
 export const messageDeltaPayloadSchema = Type.Object({
     agentId: cuid2Schema,
@@ -719,10 +725,32 @@ export const messageDeltaPayloadSchema = Type.Object({
     offset: Type.Integer({ minimum: 0 }),
     /** Text to concatenate onto that block. */
     append: Type.String(),
+    /**
+     * This delta's number within its message: 1 for the first after `message.created`, one more
+     * for each after it. A delta merged from several carries the last one's. Absent on older
+     * daemons.
+     */
+    seq: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** The first merged delta's `seq`; absent, it equals `seq`. */
+    firstSeq: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 
 /** Streaming text with an absolute prior-text offset. */
 export type MessageDeltaPayload = Static<typeof messageDeltaPayloadSchema>;
+
+/**
+ * The whole current copy of a message whose text is still streaming, sent at most every
+ * 5 seconds and only after its text grew. It may arrive before, between, or after the deltas it
+ * holds, and is never the final message. Absent on daemons without
+ * `capabilities.messagePartials`.
+ */
+export interface MessagePartialPayload {
+    agentId: Cuid2;
+    runId: Cuid2;
+    message: Message;
+    /** The `seq` of the last `message.delta` it holds; `0` when it holds none. */
+    seq: number;
+}
 
 /**
  * The message is gone from history.
@@ -885,6 +913,7 @@ export type HappyAgentEvent =
     | EventEnvelope<"message.created", MessageCreatedPayload>
     | EventEnvelope<"message.updated", MessageUpdatedPayload>
     | EventEnvelope<"message.delta", MessageDeltaPayload>
+    | EventEnvelope<"message.partial", MessagePartialPayload>
     | EventEnvelope<"message.deleted", MessageDeletedPayload>
     | EventEnvelope<"config.updated", ConfigUpdatedPayload>
     | EventEnvelope<"connections.updated", ConnectionsUpdatedPayload>
