@@ -576,3 +576,22 @@ rich document carries `promptDocument`, and viewers accept an artifact target th
 while the artifact is not deleted. Health reports `collaborativeArtifacts` only when both the
 artifacts and Surfaces modules are installed, because one owns the catalog and the other the
 content.
+
+## Streaming text sends a whole copy every 5 seconds
+
+A client that missed one `message.delta` could only mark the message corrupted and read the whole
+session's history again, because the only whole copy of a streaming message came at the end of its
+block. While text streams, the API now also journals `message.partial`, the message as
+`message.updated` would carry it, after the delta that comes 5 seconds or more after its last whole
+copy (its creation, an update, or a partial), and health reports `capabilities.messagePartials`.
+The cadence runs on the provider events' `occurredAt`, not a timer: nothing is scheduled, nothing
+needs cancelling when a block resets or a run settles, a quiet stream sends nothing, and the cadence
+tests are deterministic. A trailing gap before a pause is closed by the block's own end. A partial
+is withheld when the blocks held here disagree with the offsets already announced, because clients
+trust it over their own copy and must be able to apply the next delta to it.
+
+Relays such as the cluster may deliver a partial before, between, or after the deltas it holds,
+and a text prefix cannot prove that no delta was lost. Every delta therefore carries `seq`,
+counted per streaming message from 1 and restarted with each `message.created`, and every partial
+and streamed `message.updated` carries the `seq` of the last delta it holds. Clients accept by
+number and use `offset` only to apply.

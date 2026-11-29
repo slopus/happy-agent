@@ -231,7 +231,7 @@ expect(response.text).toContain("not served by provider");
 Three vocabularies exist, and a scenario should assert against the one it means.
 
 **Durable events** are the API journal: `agent.created`, `run.started`, `run.boundary`,
-`run.finished`, `message.created`, `message.updated`, and `message.delta`.
+`run.finished`, `message.created`, `message.updated`, `message.delta`, and `message.partial`.
 
 ```ts
 const settled = await gym.waitForEvent(

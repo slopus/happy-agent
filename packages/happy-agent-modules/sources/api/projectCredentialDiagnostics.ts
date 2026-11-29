@@ -83,7 +83,12 @@ export function projectMessageDiagnostics(
 
 /** No per-recipient variants are retained: every reader projects the immutable original. */
 export function projectEventDiagnostics(event: ApiEvent, disclose: boolean): ApiEvent {
-    if (disclose || (event.type !== "message.created" && event.type !== "message.updated"))
+    if (
+        disclose ||
+        (event.type !== "message.created" &&
+            event.type !== "message.updated" &&
+            event.type !== "message.partial")
+    )
         return event;
     if (!apiValidator(messagePayloadSchema).Check(event.payload)) {
         return { ...event, payload: stripUnexpectedDiagnostics(event.payload) };

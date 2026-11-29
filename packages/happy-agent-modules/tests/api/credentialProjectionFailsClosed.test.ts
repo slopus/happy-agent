@@ -66,7 +66,7 @@ describe.each(invalidErrors)("invalid diagnostic: $name", ({ error }) => {
     }, 30_000);
 });
 
-it.each(["message.created", "message.updated"])(
+it.each(["message.created", "message.updated", "message.partial"])(
     "strips sensitive keys from an unexpected %s payload",
     (type) => {
         const event = {

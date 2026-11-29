@@ -346,6 +346,10 @@ import { jsonResponseBody } from "./impl/jsonResponseBody.js";
 import { finishApiResponse } from "./impl/finishApiResponse.js";
 import { viewerTargetReadable } from "./impl/viewerTargetReadable.js";
 import {
+    streamingMessagePartial,
+    type StreamingAssistantMessage,
+} from "./impl/streamingMessagePartial.js";
+import {
     createNodeBinaryWebSocket,
     createSseWriter,
     type BinaryWebSocket,
@@ -761,15 +765,7 @@ export class ApiModule implements AgentModule {
     /** Agents whose usage-driven metadata refresh is already scheduled. */
     readonly #pendingUsageMetadataAgents = new Set<string>();
     /** Per agent, the streamed assistant message being accumulated block by block. */
-    readonly #streamingAssistantBlocks = new Map<
-        string,
-        {
-            committed: Record<string, unknown>[];
-            current: Record<string, unknown>[];
-            messageId: string;
-            runId: string;
-        }
-    >();
+    readonly #streamingAssistantBlocks = new Map<string, StreamingAssistantMessage>();
     readonly #streamingDeltaOffsets = new Map<string, number[]>();
     readonly #journal = new MutationAwareApiEventJournal(this.#mutationIds);
     readonly #webSockets = new WebSocketServer({
@@ -4549,6 +4545,9 @@ export class ApiModule implements AgentModule {
                 current: [],
                 messageId,
                 runId,
+                createdAt: event.occurredAt,
+                announcedAt: event.occurredAt,
+                seq: 0,
             });
             this.#streamingDeltaOffsets.set(agentId, []);
             this.#journal.append(
@@ -4595,6 +4594,9 @@ export class ApiModule implements AgentModule {
                 const absoluteBlockIndex = committed.length + blockIndex;
                 const offsets = this.#streamingDeltaOffsets.get(agentId) ?? [];
                 const offset = offsets[absoluteBlockIndex] ?? 0;
+                // Each delta of the message is numbered, so a client tells a lost one from a
+                // late partial without reading text.
+                if (streaming !== undefined) streaming.seq += 1;
                 this.#journal.append(
                     "message.delta",
                     {
@@ -4604,6 +4606,7 @@ export class ApiModule implements AgentModule {
                         blockIndex: absoluteBlockIndex,
                         offset,
                         append,
+                        ...(streaming === undefined ? {} : { seq: streaming.seq }),
                     },
                     event.occurredAt,
                 );
@@ -4618,6 +4621,31 @@ export class ApiModule implements AgentModule {
                         index === blockIndex
                             ? { ...candidate, text: block["text"] + append }
                             : candidate,
+                    );
+                }
+                // Every few seconds of growth, the whole message lets a client that missed a
+                // delta mend its copy without reading history.
+                const partial =
+                    streaming === undefined || append === ""
+                        ? undefined
+                        : streamingMessagePartial(streaming, offsets, event.occurredAt);
+                if (streaming !== undefined && partial !== undefined) {
+                    streaming.announcedAt = event.occurredAt;
+                    this.#journal.append(
+                        "message.partial",
+                        {
+                            agentId,
+                            runId,
+                            message: {
+                                id: messageId,
+                                role: "agent",
+                                createdAt: streaming.createdAt,
+                                content: partial,
+                                metadata,
+                            },
+                            seq: streaming.seq,
+                        },
+                        event.occurredAt,
                     );
                 }
             }
@@ -4640,6 +4668,7 @@ export class ApiModule implements AgentModule {
         if (streaming !== undefined && streaming.messageId === messageId) {
             streaming.committed = earlier;
             streaming.current = [...content];
+            streaming.announcedAt = event.occurredAt;
             const offsets = this.#streamingDeltaOffsets.get(agentId) ?? [];
             for (const [index, block] of content.entries()) {
                 if (
@@ -4663,6 +4692,7 @@ export class ApiModule implements AgentModule {
                     content: [...earlier, ...content],
                     metadata,
                 },
+                ...(streaming?.messageId === messageId ? { seq: streaming.seq } : {}),
             },
             event.occurredAt,
         );
@@ -11373,6 +11403,7 @@ export class ApiModule implements AgentModule {
                       }),
                 ...(this.#nodeSearch === undefined ? {} : { search: true }),
                 dailyUsage: true,
+                messagePartials: true,
             },
             version: {
                 protocol: API_PROTOCOL_VERSION,
