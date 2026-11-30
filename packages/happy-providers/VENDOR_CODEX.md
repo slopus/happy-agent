@@ -409,9 +409,11 @@ The shared inference retry budget defaults to ten retries after the initial requ
 at 100. It can change live through Rig's provider-neutral inference setting. The idle timeout is
 five minutes. Retry precedence is deliberate: an exhausted account is terminal before anything
 else is considered; explicit fatal provider codes are terminal even when `x-should-retry` says
-`true`; `invalid_prompt`, `invalid_request_error`, `model_not_found`, and `permission_error` are
-retryable even when that header says `false`; for every other code, `x-should-retry` is
-authoritative. Without a directive, 408, 409, 429, 5xx responses, and common DNS, connection,
+`true`; an HTTP 400, 401, 403, or 404, whether on the response, a WebSocket error event, or the
+handshake, is terminal on its first attempt whatever its code or `x-should-retry` says, because
+the same request is refused the same way again; without such a status, `invalid_prompt`,
+`invalid_request_error`, `model_not_found`, and `permission_error` are retryable even when that
+header says `false`; for every other code, `x-should-retry` is authoritative. Without a directive, 408, 409, 429, 5xx responses, and common DNS, connection,
 socket, and timeout failures are retryable. Abort is always terminal. Bounded `retry-after-ms` or
 `retry-after` directives take precedence over exponential backoff starting at 200 milliseconds
 with jitter.

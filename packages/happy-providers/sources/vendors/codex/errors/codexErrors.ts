@@ -420,6 +420,13 @@ function shouldRetry(error: unknown, seen: Set<object>): boolean {
         )
     )
         return false;
+    // The request itself was refused, and sending it again is refused the same way. Only a
+    // response that carries no such status may still be retried for its provider code.
+    const rejectedStatus =
+        numericProperty(error, "status") ??
+        numericProperty(readWebSocketServerEvent(error), "status") ??
+        readCodexWebSocketHandshakeStatus(stringProperty(error, "message"));
+    if (rejectedStatus !== undefined && TERMINAL_STATUSES.has(rejectedStatus)) return false;
     if (
         providerCodes.some(
             (providerCode) =>
@@ -481,6 +488,8 @@ const RETRYABLE_NAMES = new Set([
     "APIConnectionTimeoutError",
     "TimeoutError",
 ]);
+
+const TERMINAL_STATUSES = new Set([400, 401, 403, 404]);
 
 const RETRYABLE_PROVIDER_CODES = new Set([
     "invalid_prompt",

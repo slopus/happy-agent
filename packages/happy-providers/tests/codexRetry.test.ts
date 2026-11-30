@@ -283,16 +283,16 @@ describe("Codex stream retries", () => {
         ["invalid_request_error", 400],
         ["model_not_found", 404],
         ["permission_error", 403],
-    ])("retries provider code %s instead of treating HTTP %i as terminal", (code, status) => {
+    ])("ends the turn on provider code %s with HTTP %i", (code, status) => {
         expect(
             isRetryableCodexStreamError(
                 Object.assign(new Error("The provider rejected the request."), {
                     code,
-                    headers: { "x-should-retry": "false" },
+                    headers: { "x-should-retry": "true" },
                     status,
                 }),
             ),
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it.each([
@@ -433,10 +433,10 @@ describe("Codex stream retries", () => {
         ).toBe(false);
         expect(
             isRetryableCodexStreamError({
-                status: 400,
-                headers: { "x-should-retry": "true" },
+                status: 409,
+                headers: { "x-should-retry": "false" },
             }),
-        ).toBe(true);
+        ).toBe(false);
         expect(
             isRetryableCodexStreamError({
                 code: "invalid_prompt",
