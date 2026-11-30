@@ -103,6 +103,8 @@ class CodexAppServer implements AcpAgentConnection {
     #nextId = 1;
     #notifications: Promise<void> = Promise.resolve();
     #stderr = "";
+    /** An API key to sign Codex in with, when the account has no Codex login of its own. */
+    readonly #apiKey: string | undefined;
     #models: Promise<readonly CodexModel[]> | undefined;
     readonly exited: Promise<Error>;
 
@@ -114,11 +116,20 @@ class CodexAppServer implements AcpAgentConnection {
     ) {
         this.#client = client;
         this.#onAccountUsage = onAccountUsage;
-        this.#child = spawnHidden(launch.command, [...(launch.args ?? [])], {
+        // Codex ignores OPENAI_API_KEY and reads only its stored login, so an API key is signed in
+        // over the app-server instead. The ephemeral store keeps that login in memory: it neither
+        // overwrites nor falls back to a login in the shared Codex home.
+        const { OPENAI_API_KEY: apiKey, ...env } = launch.env ?? {};
+        this.#apiKey = apiKey === undefined || apiKey === "" ? undefined : apiKey;
+        const args = [
+            ...(launch.args ?? []),
+            ...(this.#apiKey === undefined ? [] : ["-c", 'cli_auth_credentials_store="ephemeral"']),
+        ];
+        this.#child = spawnHidden(launch.command, args, {
             cwd,
             // A process group of its own, so stopping it reaches the commands it runs.
             detached: process.platform !== "win32",
-            env: { ...process.env, ...launch.env },
+            env: { ...process.env, ...env },
             stdio: ["pipe", "pipe", "pipe"],
         });
         this.#child.stderr.on("data", (chunk: Buffer) => {
@@ -148,6 +159,9 @@ class CodexAppServer implements AcpAgentConnection {
             capabilities: null,
         });
         this.#send({ method: "initialized" });
+        if (this.#apiKey !== undefined) {
+            await this.#request("account/login/start", { type: "apiKey", apiKey: this.#apiKey });
+        }
     }
 
     async newSession(params: acp.NewSessionRequest): Promise<acp.NewSessionResponse> {
