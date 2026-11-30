@@ -112,7 +112,9 @@ export function createCodexClient(options: {
                 : options.endpoint,
         defaultHeaders: {
             ...(accountId === undefined ? {} : { "chatgpt-account-id": accountId }),
-            originator: "codex_exec",
+            // OpenAI bills an API key request carrying Codex's originator as Codex usage, which
+            // an organization on the ChatGPT API Credits benefit refuses for every model.
+            ...(options.credential.name === "codex-session" ? { originator: "codex_exec" } : {}),
             "user-agent": options.userAgent,
             "session-id": options.sessionId,
             "thread-id": options.sessionId,

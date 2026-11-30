@@ -294,6 +294,13 @@ The compaction window ID changes after successful compaction.
 header or stream metadata and replayed only within the same logical user turn. It must be cleared
 before a later user turn, even when the physical WebSocket is retained.
 
+ChatGPT sign-in and Bedrock requests send `originator: codex_exec`, as Codex does. Requests made
+with a plain OpenAI API key deliberately omit it, on the Responses SSE and WebSocket transports and
+on image requests alike: OpenAI treats an API key request carrying that originator as Codex usage,
+and an organization enrolled in the monthly API Credits benefit with ChatGPT subscriptions refuses
+it for every model with `400 codex_byok_restricted_by_api_credit_promo`. The same request without
+the header succeeds. No other Codex header triggers the refusal.
+
 The golden fixtures contain this captured user agent:
 
 ```text

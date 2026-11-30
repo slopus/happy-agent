@@ -996,7 +996,9 @@ export class CodexSession extends BaseSession {
         return {
             Authorization: `Bearer ${token}`,
             ...(accountId === undefined ? {} : { "chatgpt-account-id": accountId }),
-            originator: "codex_exec",
+            // An API key request with Codex's originator is refused as Codex usage by some
+            // organizations; see createCodexClient.
+            ...(this.credential.name === "codex-session" ? { originator: "codex_exec" } : {}),
             "OpenAI-Beta": "responses_websockets=2026-02-06",
             "session-id": this.id,
             "thread-id": this.id,

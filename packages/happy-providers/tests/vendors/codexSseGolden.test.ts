@@ -102,7 +102,8 @@ describe("Codex SSE goldens", () => {
             expect(capturedHeaders?.["session-id"]).toBe("<SESSION_ID>");
             expect(capturedHeaders?.["thread-id"]).toBe("<SESSION_ID>");
             expect(capturedHeaders?.["x-codex-beta-features"]).toBe("remote_compaction_v2");
-            expect(capturedHeaders?.originator).toBe(golden.http.headers.originator);
+            // Deliberately unlike the capture: an API key request must not claim to be Codex.
+            expect(capturedHeaders?.originator).toBeUndefined();
             expect(capturedHeaders?.["user-agent"]).toBe(golden.http.headers["user-agent"]);
             expect(capturedHeaders?.["x-codex-turn-metadata"]).toBe(
                 captured!.client_metadata["x-codex-turn-metadata"],

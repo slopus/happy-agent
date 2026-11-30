@@ -187,7 +187,9 @@ async function requestImage(options: {
                     ? {}
                     : { "chatgpt-account-id": sessionCredential.credential.accountId }),
                 "content-type": "application/json",
-                originator: "codex_exec",
+                // An API key request with Codex's originator is refused as Codex usage by some
+                // organizations; see createCodexClient.
+                ...(sessionCredential === undefined ? {} : { originator: "codex_exec" }),
                 ...(options.userAgent === undefined ? {} : { "user-agent": options.userAgent }),
                 "x-codex-image-turn-id": options.turnId,
             },
