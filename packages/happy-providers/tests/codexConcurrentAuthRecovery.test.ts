@@ -252,7 +252,7 @@ describe("Codex terminal credential-recovery failures", () => {
         },
     );
 
-    it("names the OAuth code that refused renewal without its free text", async () => {
+    it("keeps the OAuth code and free text that refused renewal out of the terminal", async () => {
         const { authFile } = await fixture();
         const recovery = await recoverySession(authFile, async () =>
             Response.json(
@@ -264,9 +264,10 @@ describe("Codex terminal credential-recovery failures", () => {
             const events = await collectSessionEvents(recovery.session.run(testContext, request));
             expectSafeRecoveryTerminal(events, authFile);
             expect(events.at(-1)).toMatchObject({
-                providerError: { diagnostics: { status: 401, code: "refresh_token_reused" } },
+                providerError: { type: "authentication", diagnostics: { status: 401 } },
             });
-            expect(JSON.stringify(events.at(-1))).not.toContain("secret-free-text");
+            expect(JSON.stringify(events)).not.toContain("refresh_token_reused");
+            expect(JSON.stringify(events)).not.toContain("secret-free-text");
         } finally {
             await recovery.close();
         }

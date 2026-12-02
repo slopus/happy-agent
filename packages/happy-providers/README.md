@@ -188,7 +188,8 @@ when the refresh token itself was rejected (HTTP 401, `refresh_token_expired`,
 `refresh_token_reused`, `refresh_token_invalidated`, or HTTP 400 `invalid_grant`). After a
 permanent rejection, maintenance throws the same error without a request until the auth file
 changes, for example after a new sign-in. Unauthorized recovery during inference still refreshes
-on demand.
+on demand; when that refresh fails, the session's authentication terminal describes the 401 alone
+and never carries the OAuth code, because session events reach transcripts.
 
 Refresh HTTP work has a 30-second deadline and a 256 KiB response limit. Cancelling a maintenance
 caller stops its wait, but an exchange already in progress completes within that deadline so a

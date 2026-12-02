@@ -27,7 +27,6 @@ import { isBedrockCredential, type CodexProviderCredential } from "@/vendors/Ven
 import {
     classifyCodexError,
     classifyCodexProviderError,
-    CodexCredentialRefreshError,
     codexErrorMessage,
 } from "@/vendors/codex/errors/codexErrors.js";
 import { codexModelsShareConfiguration } from "@/vendors/codex/impl/codexModelsShareConfiguration.js";
@@ -790,21 +789,18 @@ export class CodexSession extends BaseSession {
                             this.credential,
                             unauthorizedRecoveryStep,
                         );
-                    } catch (refreshError) {
+                    } catch {
                         if (signal?.aborted) {
                             yield { type: "done", state: "cancelled" };
                         } else {
-                            const classified = classifyCodexProviderError(
+                            // The terminal describes the 401 only. The refresh exchange's OAuth
+                            // code stays on CodexCredentialRefreshError for maintenance; session
+                            // events reach transcripts and other people, so they never carry it.
+                            const diagnostics = classifyCodexProviderError(
                                 error,
                                 message,
                                 reportedAttempt + 1,
                             ).diagnostics;
-                            // The OAuth code says why renewal failed; the status stays the 401.
-                            const diagnostics =
-                                refreshError instanceof CodexCredentialRefreshError &&
-                                refreshError.code !== undefined
-                                    ? { ...classified, code: refreshError.code }
-                                    : classified;
                             yield {
                                 type: "done",
                                 state: "error",
