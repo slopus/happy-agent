@@ -172,6 +172,61 @@ describe("generateCodexImage", () => {
         }
     });
 
+    it("keeps renewal diagnostics out of image errors while allowing account fallback", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "rig-image-auth-refused-"));
+        const authFile = join(directory, "auth.json");
+        await writeFile(
+            authFile,
+            JSON.stringify({
+                tokens: {
+                    access_token: "stale",
+                    refresh_token: "refresh-token",
+                },
+            }),
+        );
+        const refresh = vi.fn(async () =>
+            Response.json(
+                { error: { code: "invalid_grant", message: "private-renewal-detail" } },
+                { status: 400 },
+            ),
+        );
+        vi.stubGlobal("fetch", refresh);
+        try {
+            const credential = await CodexSessionCredential.tryLoad({
+                authFile,
+                env: { CODEX_REFRESH_TOKEN_URL_OVERRIDE: "https://refresh.example/token" },
+            });
+            if (credential === null) expect.fail("Credential did not load.");
+            const request = vi.fn(async () =>
+                Response.json({ error: { message: "expired" } }, { status: 401 }),
+            );
+            const error = await generateCodexImage({
+                credential,
+                endpoint: "https://example.test/backend-api",
+                fetch: request,
+                request: { prompt: "A fox", turnId: "turn-renewal-refused" },
+            }).catch((caught: unknown) => caught);
+
+            if (!(error instanceof CodexImageGenerationError)) {
+                expect.fail("Expected an image authentication error.");
+            }
+            expect(error.message).toBe(
+                "Codex image generation authentication could not be recovered. Sign in again.",
+            );
+            expect(error.cause).toBeUndefined();
+            expect(`${String(error)} ${JSON.stringify(error)}`).not.toContain("invalid_grant");
+            expect(`${String(error)} ${JSON.stringify(error)}`).not.toContain(
+                "private-renewal-detail",
+            );
+            expect(error).toMatchObject({ fallbackEligible: true, status: 401 });
+            expect(request).toHaveBeenCalledTimes(2);
+            expect(refresh).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+            await rm(directory, { force: true, recursive: true });
+        }
+    });
+
     it("marks only definitive account refusals as eligible for provider fallback", async () => {
         const credential = await CodexApiKeyCredential.tryLoad({ apiKey: "test-key" });
         const refused = await generateCodexImage({
