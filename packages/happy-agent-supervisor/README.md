@@ -58,6 +58,15 @@ setup fails closed with exit 125 and a stderr JSON error with code
 also respects the environment guard. It must be removed only from the separately
 launched, user-requested setup process.
 
+Sandboxed commands run on one private desktop, `WinSta0\HappySandboxDesktop-1`, shared by every
+command of the sign-in session. Windows' dwm.exe never frees the state it builds for a desktop, even
+after the desktop is destroyed, so a desktop per command made window dragging lag after a few
+thousand commands. The first command starts a detached keeper (a copy of the supervisor under
+`<state>/.desktop-keeper`, run with `--hold-desktop`) that holds the desktop until sign-out. Commands
+can see each other's windows there; the person's own desktop stays separate, and files and network
+are still decided by each command's own token and account. Without a keeper a command falls back to
+a desktop of its own.
+
 Windows retains Codex's native restricted-token model. A folder granting write access to
 `Everyone` can satisfy that token's write check even outside the selected writable roots.
 This release does not include Codex TUI's additional world-writable-folder audit; use normal

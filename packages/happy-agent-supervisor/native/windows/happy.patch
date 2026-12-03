@@ -1339,19 +1339,354 @@ index 41b33b6..358d87f 100644
      }
  }
 diff --git a/codex-rs/windows-sandbox-rs/src/desktop.rs b/codex-rs/windows-sandbox-rs/src/desktop.rs
-index d8e7d19..7d55a5a 100644
+index d8e7d19..b83f27a 100644
 --- a/codex-rs/windows-sandbox-rs/src/desktop.rs
 +++ b/codex-rs/windows-sandbox-rs/src/desktop.rs
-@@ -63,7 +63,7 @@ use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_OWNER;
+@@ -8,6 +8,9 @@ use crate::setup::SetupRootOverrides;
+ use crate::setup::build_payload_deny_write_paths;
+ use crate::setup::build_payload_roots;
+ use crate::setup::gather_read_roots;
++use crate::setup::sandbox_dir;
++use crate::setup::OFFLINE_USERNAME;
++use crate::setup::ONLINE_USERNAME;
+ use crate::spawn_prep::LegacySessionSecurity;
+ use crate::token::get_current_token_for_restriction;
+ use crate::token::get_logon_sid_bytes;
+@@ -29,13 +32,18 @@ use std::path::PathBuf;
+ use std::ptr;
+ use std::sync::Mutex;
+ use std::sync::OnceLock;
++use std::time::Duration;
++use std::time::UNIX_EPOCH;
+ use windows_sys::Win32::Foundation::CloseHandle;
++use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
++use windows_sys::Win32::Foundation::PSID;
+ use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+ use windows_sys::Win32::Foundation::GetLastError;
+ use windows_sys::Win32::Foundation::HLOCAL;
+ use windows_sys::Win32::Foundation::LocalFree;
+ use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+ use windows_sys::Win32::Security::Authorization::EXPLICIT_ACCESS_W;
++use windows_sys::Win32::Security::Authorization::GetSecurityInfo;
+ use windows_sys::Win32::Security::Authorization::GRANT_ACCESS;
+ use windows_sys::Win32::Security::Authorization::SE_WINDOW_OBJECT;
+ use windows_sys::Win32::Security::Authorization::SetEntriesInAclW;
+@@ -44,6 +52,8 @@ use windows_sys::Win32::Security::Authorization::TRUSTEE_IS_SID;
+ use windows_sys::Win32::Security::Authorization::TRUSTEE_IS_UNKNOWN;
+ use windows_sys::Win32::Security::Authorization::TRUSTEE_W;
+ use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
++use windows_sys::Win32::Security::EqualSid;
++use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
+ use windows_sys::Win32::Security::PSECURITY_DESCRIPTOR;
+ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+ use windows_sys::Win32::System::StationsAndDesktops::CloseDesktop;
+@@ -62,8 +72,18 @@ use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_DAC;
+ use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_OWNER;
  use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITEOBJECTS;
  use windows_sys::Win32::System::StationsAndDesktops::OpenDesktopW;
++use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
++use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
++use windows_sys::Win32::System::Threading::CREATE_UNICODE_ENVIRONMENT;
++use windows_sys::Win32::System::Threading::CreateMutexW;
++use windows_sys::Win32::System::Threading::CreateProcessW;
++use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
++use windows_sys::Win32::System::Threading::OpenMutexW;
++use windows_sys::Win32::System::Threading::PROCESS_INFORMATION;
++use windows_sys::Win32::System::Threading::STARTUPINFOW;
++use windows_sys::Win32::System::Threading::Sleep;
  
 -const PRIVATE_DESKTOP_PREFIX: &str = "CodexSandboxDesktop-";
 +const PRIVATE_DESKTOP_PREFIX: &str = "HappySandboxDesktop-";
  
  const DESKTOP_ALL_ACCESS: u32 = DESKTOP_READOBJECTS
      | DESKTOP_CREATEWINDOW
-@@ -346,7 +346,7 @@ struct PrivateDesktop {
+@@ -338,6 +358,285 @@ pub(crate) fn shared_private_desktop_for_user(
+     Ok(name)
+ }
+ 
++// Happy: one shared sandbox desktop for the whole sign-in session.
++//
++// Every desktop ever created in WinSta0 leaves state behind in dwm.exe (light sets, magnifier
++// controls, visuals) that Windows never frees until dwm.exe restarts, even after the desktop
++// itself is destroyed. dwm then pays for all of it on every frame, so a desktop per command made
++// window dragging lag after a few thousand agent commands and Git scans
++// (google-antigravity/antigravity-cli#1188 shows the same bug). A fixed desktop name does not
++// help on its own: Windows destroys a desktop with its last handle, and creating the name again
++// is a new desktop that leaks again. So one desktop is created per session and the keeper
++// process (`happy_shared_desktop_hold`, the supervisor started with `--hold-desktop`) holds it
++// until sign-out; every sandboxed command, of every workspace and policy, opens that one.
++//
++// What sharing costs: processes on one desktop can see and message each other's windows and
++// install desktop hooks, so sandboxed commands are not separated from each other at the window
++// level. Files and network are unaffected: each command's own restricted token and sandbox
++// account decide those. The person's own desktop stays separate, as before.
++//
++// Anything that goes wrong falls back to Codex's per-policy desktop for this command, which works
++// but leaks: a missing keeper, a desktop of that name owned by someone else, missing accounts.
++const HAPPY_SHARED_DESKTOP_NAME: &str = "HappySandboxDesktop-1";
++const HAPPY_DESKTOP_KEEPER_MUTEX: &str = "Local\\HappySandboxDesktopKeeper";
++/// The supervisor argument that turns it into the keeper.
++pub const HAPPY_HOLD_DESKTOP_ARGUMENT: &str = "--hold-desktop";
++/// SYNCHRONIZE: enough to learn that the keeper's mutex exists.
++const MUTEX_SYNCHRONIZE: u32 = 0x0010_0000;
++static HAPPY_SHARED_DESKTOP: OnceLock<Mutex<Option<PrivateDesktop>>> = OnceLock::new();
++
++/// The desktop a sandboxed command runs on: the session's shared one, or Codex's per-policy one.
++pub(crate) fn happy_private_desktop_for_user(
++    sandbox_username: &str,
++    policy: &DesktopPolicy,
++    logs_base_dir: Option<&Path>,
++) -> Result<String> {
++    match happy_shared_desktop_for_command() {
++        Ok(name) => Ok(name),
++        Err(err) => {
++            logging::log_note(
++                &format!("shared desktop unavailable, this command gets its own: {err:#}"),
++                logs_base_dir,
++            );
++            shared_private_desktop_for_user(sandbox_username, policy, logs_base_dir)
++        }
++    }
++}
++
++/// Opens the shared desktop and keeps this process's handle until it exits, so the desktop
++/// outlives a keeper that dies while the command runs.
++fn happy_shared_desktop_for_command() -> Result<String> {
++    let mut held = HAPPY_SHARED_DESKTOP
++        .get_or_init(|| Mutex::new(None))
++        .lock()
++        .map_err(|_| anyhow::anyhow!("shared desktop handle was poisoned"))?;
++    if held.is_none() {
++        *held = Some(happy_shared_desktop_open_or_create()?);
++    }
++    Ok(HAPPY_SHARED_DESKTOP_NAME.to_owned())
++}
++
++/// Creates the shared desktop, or opens it when it exists. Only a desktop owned by the current
++/// user is accepted: `CreateDesktopW` returns an existing desktop of the name with whatever
++/// security it was created with, and only Happy creates this name for this user.
++fn happy_shared_desktop_open_or_create() -> Result<PrivateDesktop> {
++    let owner_user_sid = unsafe {
++        let token = get_current_token_for_restriction()?;
++        let sid = get_user_sid_bytes(token);
++        CloseHandle(token);
++        sid?
++    };
++    let owner = string_from_sid_bytes(&owner_user_sid).map_err(anyhow::Error::msg)?;
++    // The same rights Codex gives one account on its per-policy desktop, for both Happy accounts.
++    let mut sddl = format!("O:{owner}D:P(A;;0x{DESKTOP_ALL_ACCESS:x};;;{owner})");
++    for username in [OFFLINE_USERNAME, ONLINE_USERNAME] {
++        let sid = string_from_sid_bytes(&resolve_sid(username)?).map_err(anyhow::Error::msg)?;
++        sddl.push_str(&format!("(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{sid})"));
++    }
++    let sddl = to_wide(sddl);
++    let mut security_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
++    if unsafe {
++        ConvertStringSecurityDescriptorToSecurityDescriptorW(
++            sddl.as_ptr(),
++            /*stringsdrevision*/ 1,
++            &mut security_descriptor,
++            ptr::null_mut(),
++        )
++    } == 0
++    {
++        anyhow::bail!(
++            "ConvertStringSecurityDescriptorToSecurityDescriptorW failed: {}",
++            unsafe { GetLastError() }
++        );
++    }
++    let attributes = SECURITY_ATTRIBUTES {
++        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
++        lpSecurityDescriptor: security_descriptor,
++        bInheritHandle: 0,
++    };
++    let name_wide = to_wide(HAPPY_SHARED_DESKTOP_NAME);
++    let handle = unsafe {
++        CreateDesktopW(
++            name_wide.as_ptr(),
++            ptr::null(),
++            ptr::null_mut(),
++            /*dwflags*/ 0,
++            DESKTOP_ALL_ACCESS,
++            &attributes,
++        )
++    };
++    let error = unsafe { GetLastError() };
++    unsafe {
++        LocalFree(security_descriptor as HLOCAL);
++    }
++    if handle == 0 {
++        anyhow::bail!("CreateDesktopW failed for the shared desktop: {error}");
++    }
++    let desktop = PrivateDesktop {
++        handle,
++        name: HAPPY_SHARED_DESKTOP_NAME.to_owned(),
++    };
++    let mut owner_sid: PSID = ptr::null_mut();
++    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
++    let code = unsafe {
++        GetSecurityInfo(
++            handle,
++            SE_WINDOW_OBJECT,
++            OWNER_SECURITY_INFORMATION,
++            &mut owner_sid,
++            ptr::null_mut(),
++            ptr::null_mut(),
++            ptr::null_mut(),
++            &mut descriptor,
++        )
++    };
++    if code != ERROR_SUCCESS {
++        anyhow::bail!("GetSecurityInfo failed for the shared desktop: {code}");
++    }
++    // SAFETY: `owner_sid` points into `descriptor`, which is freed only after the comparison.
++    let owned = unsafe { EqualSid(owner_sid, owner_user_sid.as_ptr() as PSID) } != 0;
++    unsafe {
++        LocalFree(descriptor as HLOCAL);
++    }
++    if !owned {
++        anyhow::bail!("{HAPPY_SHARED_DESKTOP_NAME} exists but belongs to another account");
++    }
++    Ok(desktop)
++}
++
++/// The keeper's whole life: hold the shared desktop until the sign-in session ends. A second
++/// keeper finds the first one's mutex and exits at once.
++pub fn happy_shared_desktop_hold() -> Result<()> {
++    let mutex_name = to_wide(HAPPY_DESKTOP_KEEPER_MUTEX);
++    let mutex = unsafe { CreateMutexW(ptr::null(), /*binitialowner*/ 1, mutex_name.as_ptr()) };
++    let error = unsafe { GetLastError() };
++    if mutex == 0 {
++        anyhow::bail!("CreateMutexW failed for the desktop keeper: {error}");
++    }
++    if error == ERROR_ALREADY_EXISTS {
++        unsafe {
++            CloseHandle(mutex);
++        }
++        return Ok(());
++    }
++    let _desktop = happy_shared_desktop_open_or_create()?;
++    loop {
++        unsafe { Sleep(u32::MAX) };
++    }
++}
++
++/// Starts the keeper unless one is running, then waits briefly for the desktop it holds.
++///
++/// The keeper runs from a copy under the state directory, so it never locks the installed
++/// supervisor against an update. It is detached, has no console window, and leaves the caller's
++/// job when the job allows it; inside a job that does not, it ends with that job and the next
++/// command starts another (one more leaked desktop, nothing else).
++pub fn happy_shared_desktop_keeper_ensure(state_dir: &Path) -> Result<()> {
++    let result = keeper_ensure(state_dir);
++    if let Err(err) = &result {
++        logging::log_note(
++            &format!("desktop keeper unavailable: {err:#}"),
++            Some(&sandbox_dir(state_dir)),
++        );
++    }
++    result
++}
++
++fn keeper_ensure(state_dir: &Path) -> Result<()> {
++    let mutex_name = to_wide(HAPPY_DESKTOP_KEEPER_MUTEX);
++    let existing = unsafe { OpenMutexW(MUTEX_SYNCHRONIZE, 0, mutex_name.as_ptr()) };
++    if existing != 0 {
++        unsafe {
++            CloseHandle(existing);
++        }
++        return Ok(());
++    }
++    let keeper = keeper_executable(state_dir)?;
++    keeper_spawn(&keeper)?;
++    let desktop_name = to_wide(HAPPY_SHARED_DESKTOP_NAME);
++    for _ in 0..120 {
++        let handle =
++            unsafe { OpenDesktopW(desktop_name.as_ptr(), 0, 0, DESKTOP_READ_CONTROL) };
++        if handle != 0 {
++            unsafe {
++                CloseDesktop(handle);
++            }
++            return Ok(());
++        }
++        std::thread::sleep(Duration::from_millis(25));
++    }
++    anyhow::bail!("the desktop keeper did not open {HAPPY_SHARED_DESKTOP_NAME} within 3 seconds")
++}
++
++fn keeper_executable(state_dir: &Path) -> Result<PathBuf> {
++    let source = std::env::current_exe()?;
++    let metadata = std::fs::metadata(&source)?;
++    let modified = metadata
++        .modified()?
++        .duration_since(UNIX_EPOCH)
++        .map(|age| age.as_secs())
++        .unwrap_or_default();
++    let directory = state_dir.join(".desktop-keeper");
++    std::fs::create_dir_all(&directory)?;
++    let keeper = directory.join(format!(
++        "happy-desktop-keeper-{}-{modified:x}.exe",
++        metadata.len()
++    ));
++    if !keeper.exists() {
++        let staging = directory.join(format!("keeper-{}.tmp", std::process::id()));
++        std::fs::copy(&source, &staging)?;
++        if let Err(err) = std::fs::rename(&staging, &keeper) {
++            let _ = std::fs::remove_file(&staging);
++            // Another supervisor finished the same copy first.
++            if !keeper.exists() {
++                return Err(err.into());
++            }
++        }
++    }
++    Ok(keeper)
++}
++
++fn keeper_spawn(keeper: &Path) -> Result<()> {
++    let application = to_wide(keeper);
++    let directory = to_wide(keeper.parent().unwrap_or(keeper));
++    let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
++    let mut last_error = 0;
++    for flags in [base | CREATE_BREAKAWAY_FROM_JOB, base] {
++        let mut command_line = to_wide(format!(
++            "\"{}\" {HAPPY_HOLD_DESKTOP_ARGUMENT}",
++            keeper.display()
++        ));
++        let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
++        startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
++        let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
++        // No handle is inherited: a keeper holding the caller's stdout pipe open would keep
++        // the agent waiting for that command's output forever.
++        let started = unsafe {
++            CreateProcessW(
++                application.as_ptr(),
++                command_line.as_mut_ptr(),
++                ptr::null(),
++                ptr::null(),
++                /*binherithandles*/ 0,
++                flags,
++                ptr::null(),
++                directory.as_ptr(),
++                &startup,
++                &mut process,
++            )
++        };
++        if started != 0 {
++            unsafe {
++                CloseHandle(process.hThread);
++                CloseHandle(process.hProcess);
++            }
++            return Ok(());
++        }
++        last_error = unsafe { GetLastError() };
++    }
++    anyhow::bail!("CreateProcessW failed for the desktop keeper: {last_error}")
++}
++
+ struct PrivateDesktop {
+     handle: isize,
+     name: String,
+@@ -346,7 +645,7 @@ struct PrivateDesktop {
  impl PrivateDesktop {
      fn create(logs_base_dir: Option<&Path>) -> Result<Self> {
          let mut rng = SmallRng::from_entropy();
@@ -1402,9 +1737,16 @@ index 1b1766a..47948ee 100644
          );
          assert_eq!(
 diff --git a/codex-rs/windows-sandbox-rs/src/elevated/runner_client.rs b/codex-rs/windows-sandbox-rs/src/elevated/runner_client.rs
-index 697ad33..5c38dea 100644
+index 697ad33..5af7a78 100644
 --- a/codex-rs/windows-sandbox-rs/src/elevated/runner_client.rs
 +++ b/codex-rs/windows-sandbox-rs/src/elevated/runner_client.rs
+@@ -1,5 +1,5 @@
+ use crate::desktop::DesktopPolicy;
+-use crate::desktop::shared_private_desktop_for_user;
++use crate::desktop::happy_private_desktop_for_user;
+ use crate::identity::SandboxCreds;
+ use crate::ipc_framed::ErrorPayload;
+ use crate::ipc_framed::ErrorStage;
 @@ -214,7 +214,7 @@ fn connect_pipe_with_timeout(
      let (connect_result_tx, connect_result_rx) = mpsc::sync_channel(1);
      let mut connect_thread = Some(
@@ -1414,6 +1756,15 @@ index 697ad33..5c38dea 100644
              .spawn(move || {
                  let current_process = unsafe { GetCurrentProcess() };
                  let mut thread_handle = 0;
+@@ -324,7 +324,7 @@ pub(crate) fn spawn_runner_transport(
+     desktop_policy: Option<&DesktopPolicy>,
+ ) -> Result<RunnerTransport> {
+     spawn_request.private_desktop_name = desktop_policy
+-        .map(|policy| shared_private_desktop_for_user(&sandbox_creds.username, policy, log_dir))
++        .map(|policy| happy_private_desktop_for_user(&sandbox_creds.username, policy, log_dir))
+         .transpose()?;
+     let (pipe_in_name, pipe_out_name) = pipe_pair();
+     let h_pipe_in =
 @@ -336,7 +336,7 @@ pub(crate) fn spawn_runner_transport(
      let runner_cmdline = runner_exe
          .to_str()
@@ -2207,7 +2558,7 @@ index 6f3a66d..ab723fb 100644
      fn remove_sandbox_users_file_deletes_existing_file() {
          let codex_home = TempDir::new().expect("tempdir");
 diff --git a/codex-rs/windows-sandbox-rs/src/lib.rs b/codex-rs/windows-sandbox-rs/src/lib.rs
-index e83a42a..ee49c67 100644
+index e83a42a..ce207c7 100644
 --- a/codex-rs/windows-sandbox-rs/src/lib.rs
 +++ b/codex-rs/windows-sandbox-rs/src/lib.rs
 @@ -79,6 +79,8 @@ mod hide_users;
@@ -2219,7 +2570,16 @@ index e83a42a..ee49c67 100644
  mod logging;
  #[cfg(target_os = "windows")]
  mod no_reparse_dir;
-@@ -227,6 +229,12 @@ pub use identity::require_logon_sandbox_creds;
+@@ -205,6 +207,8 @@ pub use deny_read_state::sync_persistent_deny_read_acls;
+ #[cfg(target_os = "windows")]
+ pub use desktop::LaunchDesktop;
+ #[cfg(target_os = "windows")]
++pub use desktop::{happy_shared_desktop_hold, happy_shared_desktop_keeper_ensure, HAPPY_HOLD_DESKTOP_ARGUMENT};
++#[cfg(target_os = "windows")]
+ pub use dpapi::protect as dpapi_protect;
+ #[cfg(target_os = "windows")]
+ pub use dpapi::unprotect as dpapi_unprotect;
+@@ -227,6 +231,12 @@ pub use identity::require_logon_sandbox_creds;
  #[cfg(target_os = "windows")]
  pub use identity::sandbox_setup_is_complete;
  #[cfg(target_os = "windows")]
@@ -2232,7 +2592,7 @@ index e83a42a..ee49c67 100644
  pub use identity::sandbox_setup_is_complete_with_settings;
  #[cfg(target_os = "windows")]
  pub use ipc_framed::ErrorPayload;
-@@ -339,6 +345,8 @@ pub use setup::run_elevated_provisioning_setup_with_retained_handles;
+@@ -339,6 +349,8 @@ pub use setup::run_elevated_provisioning_setup_with_retained_handles;
  #[cfg(target_os = "windows")]
  pub use setup::run_elevated_setup;
  #[cfg(target_os = "windows")]

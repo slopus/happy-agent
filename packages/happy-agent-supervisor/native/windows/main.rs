@@ -177,6 +177,10 @@ async fn run() -> Result<i32> {
     let mut read_roots=vec![cwd.clone()];
     read_roots.extend(p.allowed_read_paths);
     read_roots.extend(write_roots.iter().cloned());
+    // Commands share one sandbox desktop that a keeper holds for the sign-in session; a new
+    // desktop per command leaks state in dwm.exe (see `happy_private_desktop_for_user` in the
+    // patched desktop.rs). A missing keeper only costs that leak, never the command.
+    let _ = codex_windows_sandbox::happy_shared_desktop_keeper_ensure(&state);
     let spawned=spawn_windows_sandbox_session_for_level(WindowsSandboxSessionRequest {
         permission_profile:&profile, workspace_roots:&roots, codex_home:&state,
         command, cwd:&cwd, env_map:env, windows_sandbox_level:WindowsSandboxLevel::Elevated,
@@ -190,6 +194,10 @@ async fn run() -> Result<i32> {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref()==Some(codex_windows_sandbox::HAPPY_HOLD_DESKTOP_ARGUMENT) {
+        // The detached desktop keeper: no console, no output, holds until sign-out.
+        std::process::exit(match codex_windows_sandbox::happy_shared_desktop_hold() {Ok(())=>0,Err(_)=>125});
+    }
     let arguments: Vec<String> = std::env::args().skip(1).take_while(|arg| arg != "--").collect();
     let json_setup = arguments.iter().any(|arg| arg == "--json") && arguments.iter().any(|arg| arg == "--setup");
     let json_status = arguments.iter().any(|arg| arg == "--json") && arguments.iter().any(|arg| arg == "--setup-status");
