@@ -74,7 +74,7 @@ describe("the collaborators an agent created stay out of the system prompt", () 
             expect(new Set(turns.map((turn) => turn.instructions)).size).toBe(1);
             // Listed once, whether it arrived with the collaborator's report or with this message.
             expect(systemTexts(last).filter(isCollaboratorsNotice)).toEqual([
-                `Collaborators you created: ${created}. Each reports back with only its final message when it finishes; you do not see its intermediate messages, and nothing waits for them.`,
+                `Collaborators you created: ${created}. Each reports back with only its final message when it finishes, and that report wakes you, even when you are idle; you do not see its intermediate messages.`,
             ]);
             expect(gym.errors).toEqual([]);
         },

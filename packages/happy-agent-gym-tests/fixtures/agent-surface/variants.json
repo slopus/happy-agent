@@ -744,9 +744,9 @@
         "get_mcp_prompt"
       ],
       "changed": [
-        "create_task.6778bf8de36b",
-        "create_agent.8b4ec6ac39f0",
-        "create_subtask.330773381de3"
+        "create_task.cf1dc7b89ceb",
+        "create_agent.f228cf4dd7ee",
+        "create_subtask.2935aea952f8"
       ],
       "removed": []
     },
@@ -769,9 +769,9 @@
         "view_image"
       ],
       "changed": [
-        "create_task.6778bf8de36b",
-        "create_agent.8b4ec6ac39f0",
-        "create_subtask.330773381de3",
+        "create_task.cf1dc7b89ceb",
+        "create_agent.f228cf4dd7ee",
+        "create_subtask.2935aea952f8",
         "claude_web_search.9989aa9ab6a5",
         "codex_web_search.0f216625d177"
       ],

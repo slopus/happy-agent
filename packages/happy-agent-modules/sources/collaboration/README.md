@@ -73,7 +73,8 @@ conversation, read from `childOf`:
 
 ```
 Collaborators you created: b7c1, b7c2. Each reports back with only its final message when it
-finishes; you do not see its intermediate messages, and nothing waits for them.
+finishes, and that report wakes you, even when you are idle; you do not see its intermediate
+messages.
 ```
 
 The history's own store remembers the list it was last told. A changed list is told again with the
