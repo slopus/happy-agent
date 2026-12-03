@@ -60,6 +60,7 @@ describe("Auto review reads the delegator's history for user authorization", () 
                                         model: "gym/model",
                                         effort: "medium",
                                         title: "Push",
+                                        textShort: "Do the delegated task.",
                                         text: "Push HEAD to main.",
                                     },
                                 },

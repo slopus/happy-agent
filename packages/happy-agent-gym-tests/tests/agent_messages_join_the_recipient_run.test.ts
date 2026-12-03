@@ -34,7 +34,7 @@ function senderTurn(request: GymInferenceRequest, targetAgentId: string): GymTur
         content: [
             {
                 arguments: {
-                    explanation: "Progress update",
+                    textShort: "Progress update",
                     text: "AGENT_UPDATE_TEXT",
                     toAgentId: targetAgentId,
                 },

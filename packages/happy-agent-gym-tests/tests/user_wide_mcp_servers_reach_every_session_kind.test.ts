@@ -155,6 +155,7 @@ describe("user-wide MCP servers", () => {
 
         await run(scout.agent.id, "create_subtask", {
             title: "Scout subtask",
+            textShort: "Do the delegated task.",
             text: `${ASK}subtask`,
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -163,6 +164,7 @@ describe("user-wide MCP servers", () => {
 
         await run(scout.agent.id, "create_agent", {
             title: "Scout helper",
+            textShort: "Do the delegated task.",
             text: `${ASK}collaborator`,
             provider: gym.selection.providerId,
             model: gym.selection.modelId,

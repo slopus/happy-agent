@@ -6,8 +6,8 @@ import {
 
 import type { CollaborationModule } from "../CollaborationModule.js";
 import {
-    collaborationCreateInputSchema,
     collaborationCreateResultSchema,
+    collaborationCreateToolInputSchema,
     type CollaborationCreateInput,
     type CollaborationCreator,
 } from "../CollaborationAgent.js";
@@ -31,7 +31,7 @@ export function createAgentTool(
         capabilities: ["Create, message, and coordinate coding subagents."],
         searchKeywords: ["spawn subagent", "delegate work", "parallel collaborator"],
         description: createAgentDescription(options, maxCollaborators, maxCollaborationDepth),
-        parameters: collaborationCreateInputSchema,
+        parameters: collaborationCreateToolInputSchema,
         returnType: collaborationCreateResultSchema,
         durable: true,
         shouldReviewInAutoMode: () => false,

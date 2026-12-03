@@ -50,7 +50,7 @@ async function harness() {
         } else {
             await call(fromAgentId, "send_agent_message", {
                 toAgentId: agentId,
-                explanation: `Asking to run ${name}`,
+                textShort: `Asking to run ${name}`,
                 text: `Please execute ${name}, request ${callId}.`,
             });
         }
@@ -75,6 +75,7 @@ async function harness() {
         }
         const result = await call(parentId, "create_subtask", {
             title,
+            textShort: "Do the delegated task.",
             text: `Work on ${title}.`,
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -96,6 +97,7 @@ describe("user-interactive subtasks", () => {
         const { gym, bot, call } = await harness();
         const result = await call(bot.agent.id, "create_subtask", {
             title: "Second model",
+            textShort: "Do the delegated task.",
             text: "Work on the second model.",
             model: "gym/model-2",
             effort: "high",
@@ -192,6 +194,7 @@ describe("user-interactive subtasks", () => {
         const sibling = await create(bot.agent.id, "Shared sibling");
         await call(bot.agent.id, "create_agent", {
             title: "Hidden researcher",
+            textShort: "Do the delegated task.",
             text: "Research internally",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -550,6 +553,7 @@ describe("user-interactive subtasks", () => {
         );
         const result = await call(bot.agent.id, "create_subtask", {
             title: "Invalid model",
+            textShort: "Do the delegated task.",
             text: "Never start",
             model: "unavailable-model",
             effort: "high",
@@ -616,7 +620,7 @@ describe("user-interactive subtasks", () => {
             (
                 await call(bot.agent.id, "send_agent_message", {
                     toAgentId: task.id,
-                    explanation: "Follow-up",
+                    textShort: "Follow-up",
                     text: "Not through the parent either",
                 })
             ).text,
@@ -657,6 +661,7 @@ describe("user-interactive subtasks", () => {
         ).toBe(true);
         const request = {
             title: "Not allowed",
+            textShort: "Do the delegated task.",
             text: "No third level",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

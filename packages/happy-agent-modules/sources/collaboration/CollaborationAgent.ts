@@ -7,8 +7,9 @@ import { Type, type Static } from "@sinclair/typebox";
 
 import { delegatedPermissionFlagSchemas } from "../impl/delegatedPermissionMode.js";
 import {
-    senderAgentExplanationArgumentSchema,
     senderAgentExplanationSchemaOf,
+    senderAgentTextShortMessageArgumentSchema,
+    senderAgentTextShortTaskArgumentSchema,
 } from "../impl/messageOrigin.js";
 
 /** IDs used by the collaboration tools and by Agent Base. */
@@ -41,6 +42,9 @@ export const collaborationMessageTextSchema = Type.String({
     maxLength: 50_000,
 });
 
+/** A short text as the module accepts it, before its lines are tidied and checked. */
+export const collaborationTextShortSchema = Type.String({ minLength: 1, maxLength: 250 });
+
 /**
  * Everything one call needs to put a collaborator to work: what it runs on, what to call it, and
  * the first thing it is asked to do.
@@ -66,6 +70,28 @@ export const collaborationCreateInputSchema = Type.Object(
         serviceTier: Type.Optional(collaborationServiceTierSchema),
         ...delegatedPermissionFlagSchemas,
         text: collaborationMessageTextSchema,
+        /** `text` in far fewer words, shown on the opening task; without it, the title is. */
+        textShort: Type.Optional(collaborationTextShortSchema),
+    },
+    { additionalProperties: false },
+);
+
+/** The create input's fields after its title, without its optional short text. */
+function collaborationCreateFields() {
+    const {
+        title: _title,
+        textShort: _textShort,
+        ...rest
+    } = collaborationCreateInputSchema.properties;
+    return rest;
+}
+
+/** What `create_agent` takes: a model always says its task in far fewer words. */
+export const collaborationCreateToolInputSchema = Type.Object(
+    {
+        title: collaborationCreateInputSchema.properties.title,
+        textShort: senderAgentTextShortTaskArgumentSchema,
+        ...collaborationCreateFields(),
     },
     { additionalProperties: false },
 );
@@ -131,28 +157,30 @@ export const collaborationCreateOptionsSchema = Type.Object(
 );
 
 /**
- * Send text to a collaborator this agent can already reach. The explanation is the line a person
- * reading the recipient's conversation sees in place of the message until they open it; code that
- * sends without one leaves that line to the sender's name alone.
+ * Send text to a collaborator this agent can already reach. `textShort` is what a person reading
+ * either conversation sees of the message until they open it; code that sends without one leaves
+ * the row to the sender's name alone.
  */
 export const collaborationSendInputSchema = Type.Object(
     {
         toAgentId: collaborationAgentIdSchema,
         text: collaborationMessageTextSchema,
+        /** @deprecated Give `textShort`, which also fills this line for older clients. */
         explanation: Type.Optional(senderAgentExplanationSchemaOf()),
+        textShort: Type.Optional(collaborationTextShortSchema),
     },
     { additionalProperties: false },
 );
 
 /**
- * What `send_agent_message` takes: a model always says in one line what its message is. The model
+ * What `send_agent_message` takes: a model always says its message in far fewer words. The model
  * fields switch a direct collaborator or subtask to another model with the message, the way a
  * person's message carries the model their composer shows; `model` and `effort` come together.
  */
 export const collaborationSendToolInputSchema = Type.Object(
     {
         toAgentId: collaborationAgentIdSchema,
-        explanation: senderAgentExplanationArgumentSchema,
+        textShort: senderAgentTextShortMessageArgumentSchema,
         text: collaborationMessageTextSchema,
         model: Type.Optional(
             Type.String({
@@ -192,6 +220,7 @@ export type CollaborationServiceTier = Static<typeof collaborationServiceTierSch
 export type CollaborationAgentSelection = Static<typeof collaborationAgentSelectionSchema>;
 export type CollaborationModelChoice = Static<typeof collaborationModelChoiceSchema>;
 export type CollaborationCreateInput = Static<typeof collaborationCreateInputSchema>;
+export type CollaborationCreateToolInput = Static<typeof collaborationCreateToolInputSchema>;
 export type CollaborationCreateOptions = Static<typeof collaborationCreateOptionsSchema>;
 export type CollaborationSendInput = Static<typeof collaborationSendInputSchema>;
 export type CollaborationSendToolInput = Static<typeof collaborationSendToolInputSchema>;

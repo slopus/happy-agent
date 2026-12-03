@@ -308,6 +308,7 @@ function delegate(callId: string, task: string): GymTurn {
                     model: "gym/model",
                     effort: "medium",
                     title: "Push",
+                    textShort: "Do the delegated task.",
                     text: task,
                 },
             },

@@ -43,6 +43,7 @@ describe("subagent replies and interruption", () => {
                                         model: "gym/model",
                                         provider: "gym",
                                         text: "Send progress to me, then keep working until interrupted.",
+                                        textShort: "Do the delegated task.",
                                         title: "Steering child",
                                     },
                                     callId: "steeringchild",
@@ -103,7 +104,7 @@ describe("subagent replies and interruption", () => {
                         {
                             arguments: {
                                 toAgentId: parentAgentId,
-                                explanation: "Progress update",
+                                textShort: "Progress update",
                                 text: "CHILD_EXPLICIT_PROGRESS",
                             },
                             callId: "childprogress",

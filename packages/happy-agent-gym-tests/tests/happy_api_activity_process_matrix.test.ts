@@ -314,6 +314,7 @@ function createChildTurn(): GymTurn {
                     model: "gym/model",
                     provider: "gym",
                     text: "Inspect the activity fixture.",
+                    textShort: "Do the delegated task.",
                     title: "Matrix collaborator",
                 },
                 callId: "matrixchild",

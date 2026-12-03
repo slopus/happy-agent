@@ -98,6 +98,7 @@ describe("agents learn when a workspace they created fails", () => {
 
         const created = await call(bot.agent.id, "create_subtask", {
             title: "Broken base",
+            textShort: "Do the delegated task.",
             text: "Work from a base that does not exist.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -143,6 +144,7 @@ describe("agents learn when a workspace they created fails", () => {
 
         const created = await call(bot.agent.id, "create_subtask", {
             title: "Nowhere",
+            textShort: "Do the delegated task.",
             text: "Work in a project that does not exist.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

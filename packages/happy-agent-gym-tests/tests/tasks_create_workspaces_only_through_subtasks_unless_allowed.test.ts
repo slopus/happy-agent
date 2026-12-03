@@ -85,6 +85,7 @@ describe("tasks create project workspaces through subtasks unless the installati
         // A workspace-bound subtask is the way in, and the subtask cannot open another one.
         const created = await call(task.agent.id, "create_subtask", {
             title: "Release notes",
+            textShort: "Do the delegated task.",
             text: "Draft the release notes.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

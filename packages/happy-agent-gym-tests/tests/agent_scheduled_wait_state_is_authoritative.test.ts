@@ -60,6 +60,7 @@ describe("authoritative scheduled wait state", () => {
                                     callId: "createwaitingchild",
                                     arguments: {
                                         title: "Waiting child",
+                                        textShort: "Do the delegated task.",
                                         text: "Wait until the given time.",
                                         model: "gym/model",
                                         effort: "medium",

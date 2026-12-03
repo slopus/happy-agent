@@ -61,6 +61,7 @@ describe("an admin bot deletes a bot for good", () => {
         )!;
         const created = await call(worker.agent.id, "create_subtask", {
             title: "Doomed subtask",
+            textShort: "Do the delegated task.",
             text: "Work inside the bot.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

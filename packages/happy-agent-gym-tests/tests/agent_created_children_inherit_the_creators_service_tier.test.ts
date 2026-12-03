@@ -76,6 +76,7 @@ describe("agent-created children inherit the creator's service tier", () => {
                     callId: `tier_${name}`,
                     arguments: {
                         title: "Tier helper",
+                        textShort: "Do the delegated task.",
                         text: "Report your result.",
                         model: childModel.id,
                         effort: childModel.defaultEffort,

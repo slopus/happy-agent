@@ -45,6 +45,7 @@ describe("finished subagent reporting", () => {
                                     model: "gym/model",
                                     provider: "gym",
                                     text: "Finish and report your exact answer.",
+                                    textShort: "Do the delegated task.",
                                     title: "Report delivery probe",
                                 },
                                 callId: "reportdeliverychild",

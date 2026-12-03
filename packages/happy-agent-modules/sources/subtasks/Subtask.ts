@@ -2,6 +2,7 @@ import { agentMetadataSchema, agentPermissionModeSchema } from "@slopus/happy-ag
 import { Type, type Static } from "@sinclair/typebox";
 
 import { delegatedPermissionFlagSchemas } from "../impl/delegatedPermissionMode.js";
+import { senderAgentTextShortTaskArgumentSchema } from "../impl/messageOrigin.js";
 
 export const subtaskIdSchema = Type.String({
     minLength: 2,
@@ -12,6 +13,8 @@ export const subtaskIdSchema = Type.String({
 export const createSubtaskInputSchema = Type.Object(
     {
         title: Type.String({ minLength: 1, maxLength: 256 }),
+        /** `text` in far fewer words, shown on the opening task; without it, the title is. */
+        textShort: Type.Optional(Type.String({ minLength: 1, maxLength: 250 })),
         text: Type.String({ minLength: 1, maxLength: 50_000 }),
         model: Type.String({ minLength: 1, maxLength: 256 }),
         effort: Type.Union([
@@ -43,6 +46,22 @@ export const createSubtaskInputSchema = Type.Object(
     { additionalProperties: false },
 );
 export type CreateSubtaskInput = Static<typeof createSubtaskInputSchema>;
+
+/** What `create_subtask` takes: a model always says the subtask's task in far fewer words. */
+export const createSubtaskToolInputSchema = Type.Object(
+    {
+        title: createSubtaskInputSchema.properties.title,
+        textShort: senderAgentTextShortTaskArgumentSchema,
+        ...subtaskCreateFields(),
+    },
+    { additionalProperties: false },
+);
+
+/** The create input's fields after its title, without its optional short text. */
+function subtaskCreateFields() {
+    const { title: _title, textShort: _textShort, ...rest } = createSubtaskInputSchema.properties;
+    return rest;
+}
 
 /**
  * A subtask whose conversation another module drives, such as one guest's chat with an exported

@@ -2,7 +2,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { defineAgentTool, type AgentPermissionMode } from "@slopus/happy-agent-base";
 import { formatNamedHappyLink } from "../../utils/formatNamedHappyLink.js";
 
-import { createSubtaskInputSchema, subtaskResultSchema } from "../Subtask.js";
+import { createSubtaskToolInputSchema, subtaskResultSchema } from "../Subtask.js";
 import type { CollaborationCreator } from "../../collaboration/index.js";
 import type { SubtasksModule } from "../SubtasksModule.js";
 import { getOrCreateDurably } from "../../impl/durableCommit.js";
@@ -36,7 +36,7 @@ export function createSubtaskTool(
             "Keep delegated work in the subtask. Ask its agent through send_agent_message for progress, findings, diffs, verification, or follow-up changes. Do not directly inspect or modify its files or run commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews.",
             `Choose a model and effort; harness and provider default to yours when they serve the model.\n\n${options}\n\nCall agent_options for the current list.`,
         ].join("\n\n"),
-        parameters: createSubtaskInputSchema,
+        parameters: createSubtaskToolInputSchema,
         returnType: subtaskResultSchema,
         durable: true,
         shouldReviewInAutoMode: () => false,

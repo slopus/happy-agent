@@ -35,6 +35,7 @@ describe("subtask creation tool", () => {
         expect(
             Value.Check(tool.parameters!, {
                 title: "Investigate the intermittent login redirect failure",
+                textShort: "Do the delegated task.",
                 text: "Find what causes the redirect failure.",
                 model: "test-model",
                 effort: "high",

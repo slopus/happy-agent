@@ -148,7 +148,7 @@ async function messageJoiningABusyRecipientAfterTheSendingRunSettled(
                     content: [
                         {
                             arguments: {
-                                explanation: "Update from the first run",
+                                textShort: "Update from the first run",
                                 text: "Sent from the first run.",
                                 toAgentId: targetAgentId,
                             },
@@ -221,7 +221,7 @@ describe("a message one agent sends another", () => {
                     content: [
                         {
                             arguments: {
-                                explanation: "Update from the first run",
+                                textShort: "Update from the first run",
                                 text: "Sent to an idle target.",
                                 toAgentId: targetAgentId,
                             },
@@ -289,6 +289,7 @@ describe("a message one agent sends another", () => {
                                     model: "gym/model",
                                     provider: "gym",
                                     text: "Report later.",
+                                    textShort: "Do the delegated task.",
                                     title: "Helper",
                                 },
                                 callId: "taggedrunspawnshelper",
@@ -366,6 +367,7 @@ describe("an agent another agent creates", () => {
                                 model: "gym/model",
                                 provider: "gym",
                                 text: "Finish at once.",
+                                textShort: "Do the delegated task.",
                                 title: "Helper",
                             },
                             callId: "taggedruncreateshelper",

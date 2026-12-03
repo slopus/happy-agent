@@ -133,6 +133,9 @@ export function messageResource(
             ...(message.senderAgentId === undefined
                 ? {}
                 : { senderAgentId: message.senderAgentId }),
+            ...(message.senderAgentTextShort === undefined
+                ? {}
+                : { senderAgentTextShort: message.senderAgentTextShort }),
             ...(message.senderAgentExplanation === undefined
                 ? {}
                 : { senderAgentExplanation: message.senderAgentExplanation }),

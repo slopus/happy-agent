@@ -108,6 +108,9 @@ export function senderAgentIdOf(metadata: AgentMessageMetadata | undefined): str
 }
 
 /**
+ * @deprecated Read {@link SENDER_AGENT_TEXT_SHORT_METADATA_KEY} when a message carries it; this one
+ * line stays for clients that do not, cut from the short text's first line.
+ *
  * The metadata key carrying the sending agent's one-line account of why it sent a message, so a
  * person reading the recipient's conversation sees what the message is before opening it. Like
  * the sender ID it is attribution only and authorizes nothing.
@@ -156,10 +159,94 @@ export function senderAgentExplanationFromTitle(title: string | undefined): stri
     return Value.Check(senderAgentExplanationSchema, line) ? line : undefined;
 }
 
-/** The explanation this message's metadata carries, or undefined when it carries none. */
+/**
+ * @deprecated Read {@link senderAgentTextShortOf} first; this is the line for clients without it.
+ *
+ * The explanation this message's metadata carries, or undefined when it carries none.
+ */
 export function senderAgentExplanationOf(
     metadata: AgentMessageMetadata | undefined,
 ): string | undefined {
     const value = ownMetadataValue(metadata, SENDER_AGENT_EXPLANATION_METADATA_KEY);
     return Value.Check(senderAgentExplanationSchema, value) ? value : undefined;
+}
+
+/**
+ * The metadata key carrying the message said in far fewer words by the agent that sent it: the
+ * same content at a much higher level, on at most four lines. A person reading either
+ * conversation follows the work between agents by it, with the whole message one action away.
+ * Like the sender ID it is attribution only and authorizes nothing.
+ */
+export const SENDER_AGENT_TEXT_SHORT_METADATA_KEY = "senderAgentTextShort";
+
+/** The longest short text an agent may give for one message. */
+export const MAX_SENDER_AGENT_TEXT_SHORT_LENGTH = 250;
+/** The most lines of one short text. */
+export const MAX_SENDER_AGENT_TEXT_SHORT_LINES = 4;
+
+/** Up to four nonblank lines, as the API carries them. */
+const senderAgentTextShortSchema = Type.String({
+    minLength: 1,
+    maxLength: MAX_SENDER_AGENT_TEXT_SHORT_LENGTH,
+    pattern: "^[^\\u0000\\r\\n]+(\\n[^\\u0000\\r\\n]+){0,3}$",
+});
+
+/**
+ * The `textShort` argument of `send_agent_message`: the message in far fewer words, in the
+ * sender's own voice. Blank lines and surrounding spaces are dropped before it is checked.
+ */
+export const senderAgentTextShortMessageArgumentSchema = Type.String({
+    minLength: 1,
+    maxLength: MAX_SENDER_AGENT_TEXT_SHORT_LENGTH,
+    description:
+        '`text` said in far fewer words, shown with the message to people reading either conversation: the same message at a much higher level, in your own voice and the active form, never a description of it. Write "Should the feed group messages by sender?", not "Asks whether the feed should group messages by sender". One or two short sentences or up to 4 "- " bullets, at most 250 characters. Refer to agents by their ID.',
+});
+
+/**
+ * The `textShort` argument of `create_agent` and `create_subtask`: the opening task in far fewer
+ * words, preferably the steps the new agent will take.
+ */
+export const senderAgentTextShortTaskArgumentSchema = Type.String({
+    minLength: 1,
+    maxLength: MAX_SENDER_AGENT_TEXT_SHORT_LENGTH,
+    description:
+        '`text` said in far fewer words, for people reading either conversation: the same instructions at a much higher level, never a description of them. Prefer the steps it will take, one "- " bullet per line in the imperative; at most 4 lines and 250 characters. The title already says what it is for: do not repeat it. Example: "- Add textShort to the create tools\\n- Show it under the row\\n- Push and report the branch".',
+});
+
+/**
+ * Stamp a short text on a message's metadata, with its first line, cut to fit, as the deprecated
+ * one-line explanation older clients show. Its lines are trimmed and blank ones dropped first;
+ * anything still over the limits is refused in words the sending model can act on.
+ */
+export function senderAgentTextShortMetadata(textShort: string): {
+    readonly [SENDER_AGENT_TEXT_SHORT_METADATA_KEY]: string;
+    readonly [SENDER_AGENT_EXPLANATION_METADATA_KEY]: string;
+} {
+    const lines = textShort
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+    const short = lines.join("\n");
+    if (!Value.Check(senderAgentTextShortSchema, short)) {
+        throw new Error(
+            `textShort must be one or two sentences or up to ${String(MAX_SENDER_AGENT_TEXT_SHORT_LINES)} "- " bullets, 1-${String(MAX_SENDER_AGENT_TEXT_SHORT_LENGTH)} characters.`,
+        );
+    }
+    const first = lines[0]!;
+    const explanation =
+        first.length <= MAX_SENDER_AGENT_EXPLANATION_LENGTH
+            ? first
+            : `${first.slice(0, MAX_SENDER_AGENT_EXPLANATION_LENGTH - 1).trimEnd()}\u2026`;
+    return Object.freeze({
+        [SENDER_AGENT_TEXT_SHORT_METADATA_KEY]: short,
+        [SENDER_AGENT_EXPLANATION_METADATA_KEY]: explanation,
+    });
+}
+
+/** The short text this message's metadata carries, or undefined when it carries none. */
+export function senderAgentTextShortOf(
+    metadata: AgentMessageMetadata | undefined,
+): string | undefined {
+    const value = ownMetadataValue(metadata, SENDER_AGENT_TEXT_SHORT_METADATA_KEY);
+    return Value.Check(senderAgentTextShortSchema, value) ? value : undefined;
 }

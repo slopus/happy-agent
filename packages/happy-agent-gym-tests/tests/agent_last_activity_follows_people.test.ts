@@ -50,7 +50,7 @@ async function harness() {
                         name: "send_agent_message",
                         arguments: {
                             toAgentId: target,
-                            explanation: "Asking for the next step",
+                            textShort: "Asking for the next step",
                             text: `Please do ${marker}.`,
                         },
                         callId: `relay_${marker}`,

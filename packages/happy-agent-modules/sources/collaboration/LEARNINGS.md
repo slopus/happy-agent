@@ -199,11 +199,17 @@ now requires a one-line `explanation`, recorded as `senderAgentExplanation` meta
 report, which this module writes rather than the model, carries a fixed explanation for finishing
 or stopping. Direct module callers may still send without one.
 
-The argument asks for 2–8 words saying what the message says, referring to agents by their ID,
-with one wording shared by every agent-messaging tool. A created collaborator's opening task,
-which no model explains, uses the creation's title when it fits on one explanation line, so
-`create_agent`, `create_subtask`, and workflow agents all open with a row that says what they are
-for.
+Two-to-eight-word explanations still left people unable to follow delegated work: "Message
+from Header redesign" told them nothing of what was asked, and descriptions such as "Asks whether
+the feed should group by sender" read as narration. `send_agent_message` now takes `textShort`
+instead: the message said in far fewer words, in the sender's own voice and the active form
+("Should the feed group messages by sender?"), up to 4 lines and 250 characters. `create_agent`
+and `create_subtask` require one too, preferably the steps the child will take, never repeating
+its title. It travels as `senderAgentTextShort` metadata and in the API; clients show it under
+the row with the whole message one action away. `senderAgentExplanation` is deprecated and
+filled from the short text's first line, cut to 120 characters, for older clients. Module
+callers may still send without one, and an opening task without one keeps its title as its
+explanation. `send_bot_message` and `send_task_message` keep the one-line `explanation`.
 
 ## A collaborator runs in its creator's permission mode
 

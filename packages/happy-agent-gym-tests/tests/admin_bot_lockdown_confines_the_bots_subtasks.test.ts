@@ -117,6 +117,7 @@ describe("an admin bot locks down another bot", () => {
         // The locked bot keeps creating subtasks in its own folder, but not in a project.
         const created = await call(worker.agent.id, "create_subtask", {
             title: "Locked subtask",
+            textShort: "Do the delegated task.",
             text: "Work inside the bot.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -133,6 +134,7 @@ describe("an admin bot locks down another bot", () => {
         }, "the root project to be ready");
         const inProject = await call(worker.agent.id, "create_subtask", {
             title: "Escaping subtask",
+            textShort: "Do the delegated task.",
             text: "Work in the project.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -159,13 +161,13 @@ describe("an admin bot locks down another bot", () => {
         // Outside the bot's tree, messages do not go; inside it, they do.
         const outside = await call(subtaskId, "send_agent_message", {
             toAgentId: gym.defaultSessionId,
-            explanation: "Leak attempt",
+            textShort: "Leak attempt",
             text: "LOCKED_SUBTASK_LEAK",
         });
         expect(outside.text).toContain("message only the bot's own agents");
         const inside = await call(subtaskId, "send_agent_message", {
             toAgentId: worker.agent.id,
-            explanation: "Report",
+            textShort: "Report",
             text: "LOCKED_SUBTASK_REPORT",
         });
         expect(inside.text).not.toContain("only the bot's own agents");

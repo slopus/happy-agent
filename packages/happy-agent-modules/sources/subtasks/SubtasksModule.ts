@@ -308,6 +308,7 @@ export class SubtasksModule implements AgentModule {
         const {
             title: _title,
             text: _text,
+            textShort: _textShort,
             read_only: _readOnly,
             full_mode: _fullMode,
             ...choice

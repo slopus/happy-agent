@@ -27,6 +27,7 @@ it("discovers copied skills after a workspace subtask finishes provisioning", as
                             callId: "create-copied-skill-task",
                             arguments: {
                                 title: "Inspect copied skills",
+                                textShort: "Do the delegated task.",
                                 text: "Inspect the copied workspace.",
                                 model: "gym/model",
                                 effort: "high",

@@ -14,6 +14,9 @@ export {
     senderAgentExplanationOf,
     senderAgentIdMetadata,
     senderAgentIdOf,
+    SENDER_AGENT_TEXT_SHORT_METADATA_KEY,
+    senderAgentTextShortMetadata,
+    senderAgentTextShortOf,
 } from "./impl/messageOrigin.js";
 export { getManagedProjectsDirectory } from "./impl/managedProjectsDirectory.js";
 export { getManagedWorkspacesDirectory } from "./impl/managedWorkspacesDirectory.js";

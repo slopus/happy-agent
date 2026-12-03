@@ -24,6 +24,7 @@ it("reports own recorded input plus output for finished helpers, zero measuremen
                                 callId: `helper_${index}`,
                                 arguments: {
                                     title,
+                                    textShort: "Do the delegated task.",
                                     text: title,
                                     provider: "gym",
                                     model: "gym/model",

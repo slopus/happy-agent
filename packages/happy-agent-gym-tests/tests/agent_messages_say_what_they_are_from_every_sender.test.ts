@@ -86,6 +86,7 @@ describe("a message one agent sends another", () => {
         )!;
         const subtask = await call("create_subtask", {
             title: "Parser review",
+            textShort: "- Review the parser change\n- Report what breaks",
             text: "Review the parser change.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -94,6 +95,7 @@ describe("a message one agent sends another", () => {
         const subtaskId = /Created subtask ([a-z0-9]+)/.exec(subtask.text)![1]!;
         await call("create_agent", {
             title: "CSV quoting check",
+            textShort: "Check how the CSV writer quotes fields.",
             text: "Check how the CSV writer quotes fields.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,
@@ -111,12 +113,22 @@ describe("a message one agent sends another", () => {
             [peer.agent.id]: "Incident report request",
             [task.agent.id]: "Billing export check",
             [opened.agent.id]: "Fix login redirect",
-            [subtaskId]: "Parser review",
-            [collaborator.id]: "CSV quoting check",
+            [subtaskId]: "- Review the parser change",
+            [collaborator.id]: "Check how the CSV writer quotes fields.",
         };
         for (const [agentId, explanation] of Object.entries(expected)) {
             expect(await received(agentId), agentId).toMatchObject({
                 senderAgentExplanation: explanation,
+            });
+        }
+
+        const short = {
+            [subtaskId]: "- Review the parser change\n- Report what breaks",
+            [collaborator.id]: "Check how the CSV writer quotes fields.",
+        };
+        for (const [agentId, textShort] of Object.entries(short)) {
+            expect(await received(agentId), agentId).toMatchObject({
+                senderAgentTextShort: textShort,
             });
         }
 

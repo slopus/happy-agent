@@ -110,6 +110,7 @@ describe("tasks over the API", () => {
 
         const created = await call(task.agent.id, "create_subtask", {
             title: "Release notes",
+            textShort: "Do the delegated task.",
             text: "Draft the release notes.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

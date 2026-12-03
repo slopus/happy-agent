@@ -61,6 +61,7 @@ describe("a manual compaction's mutation echo", () => {
                                     model: "gym/model",
                                     provider: "gym",
                                     text: "Finish at once.",
+                                    textShort: "Do the delegated task.",
                                     title: "Helper",
                                 },
                                 callId: "queuedturnspawn",

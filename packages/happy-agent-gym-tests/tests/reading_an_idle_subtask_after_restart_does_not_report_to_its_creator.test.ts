@@ -36,6 +36,7 @@ describe("idle subtasks after a daemon restart", () => {
                                     model: "gym/model",
                                     provider: "gym",
                                     text: "Finish and report your exact answer.",
+                                    textShort: "Do the delegated task.",
                                     title: "Idle subtask probe",
                                 },
                                 callId: "idlesubtaskcreate",

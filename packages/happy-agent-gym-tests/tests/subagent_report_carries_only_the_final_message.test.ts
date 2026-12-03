@@ -67,6 +67,7 @@ async function reportScenario(finish: GymTurn): Promise<{ gym: AgentGym; parentA
                                 model: "gym/model",
                                 provider: "gym",
                                 text: "Check the step and report.",
+                                textShort: "Do the delegated task.",
                                 title: "Final report probe",
                             },
                             callId: "finalreportchild",

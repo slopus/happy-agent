@@ -55,6 +55,7 @@ async function harness() {
     }
     const created = await call(bot.agent.id, "create_subtask", {
         title: "Model switch",
+        textShort: "Do the delegated task.",
         text: "Start on the second model.",
         model: "gym/model-2",
         effort: "high",
@@ -105,7 +106,7 @@ describe("coordinators switching their subtasks' models", () => {
 
         const result = await call(bot.agent.id, "send_agent_message", {
             toAgentId: subtaskId,
-            explanation: "Continue on the first model",
+            textShort: "Continue on the first model",
             text: "Continue the work on the first model.",
             model: "gym/model",
             effort: "medium",
@@ -133,7 +134,7 @@ describe("coordinators switching their subtasks' models", () => {
 
         const refused = await call(subtaskId, "send_agent_message", {
             toAgentId: bot.agent.id,
-            explanation: "Switch my coordinator",
+            textShort: "Switch my coordinator",
             text: "Run on the second model.",
             model: "gym/model-2",
             effort: "high",

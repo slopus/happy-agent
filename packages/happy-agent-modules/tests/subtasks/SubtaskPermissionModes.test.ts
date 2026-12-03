@@ -14,6 +14,7 @@ import { moduleDatabase } from "../support/moduleDatabase.js";
 
 const input: CreateSubtaskInput = {
     title: "Patch login",
+    textShort: "Do the delegated task.",
     text: "Fix the redirect loop.",
     model: "test-model",
     effort: "high",

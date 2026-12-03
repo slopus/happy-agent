@@ -40,6 +40,7 @@ describe("the collaborators an agent created stay out of the system prompt", () 
                                 name: tool,
                                 arguments: {
                                     title: "Collaborator",
+                                    textShort: "Do the delegated task.",
                                     text: "Collaborator hello.",
                                     model: gym.selection.modelId,
                                     provider: gym.selection.providerId,

@@ -112,6 +112,7 @@ it("keeps the switched account through a child report, the next composer send, a
                         model: modelId,
                         provider: "gym",
                         effort: "high",
+                        textShort: "Do the delegated task.",
                         text: "Report when ready.",
                     },
                 },

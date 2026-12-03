@@ -37,6 +37,7 @@ import {
 import {
     senderAgentExplanationFromTitle,
     senderAgentExplanationMetadata,
+    senderAgentTextShortMetadata,
     senderAgentIdMetadata,
 } from "../impl/messageOrigin.js";
 import { mutationIdMetadata, mutationIdOf } from "../impl/mutationEcho.js";
@@ -214,6 +215,7 @@ export class CollaborationModule implements AgentModule {
         const {
             title: _title,
             text: _text,
+            textShort: _textShort,
             read_only: _readOnly,
             full_mode: _fullMode,
             ...choice
@@ -414,8 +416,11 @@ export class CollaborationModule implements AgentModule {
             "send",
             selection,
             mutationId,
-            // The opening assignment's row says what the collaborator was created to do.
-            senderAgentExplanationFromTitle(input.title),
+            // The opening assignment's row says what the collaborator was asked to do: its short
+            // text when the creator gave one, else what it was created for.
+            input.textShort === undefined
+                ? { explanation: senderAgentExplanationFromTitle(input.title) }
+                : { textShort: input.textShort },
         );
         return { agentId };
     }
@@ -460,7 +465,9 @@ export class CollaborationModule implements AgentModule {
             "steer",
             selection,
             await this.#history.runMutationId(ctx, actingAgentId),
-            input.explanation,
+            input.textShort === undefined
+                ? { explanation: input.explanation }
+                : { textShort: input.textShort },
         );
     }
 
@@ -584,7 +591,7 @@ export class CollaborationModule implements AgentModule {
             if (parent !== null) {
                 lines.push(
                     reportsToCreator(scope.agent.metadata)
-                        ? `You were created by agent ${parent}. When you stop working, only your final message is reported to it automatically; nothing you wrote earlier, including text between tool calls, reaches it. Make that final message complete: the whole result, what you verified, and anything still open. Use send_agent_message only when it must hear something before then.`
+                        ? `You were created by agent ${parent}. When you stop working, only your final message is reported to it automatically; nothing you wrote earlier, including text between tool calls, reaches it. Make that final message complete: the whole result, what you verified, and anything still open. Start it with one or two sentences on the outcome: people following the work read those first. Use send_agent_message only when it must hear something before then.`
                         : `You were created by agent ${parent}. What you say is not reported to it automatically; use send_agent_message when it needs to hear from you.`,
                 );
             }
@@ -856,8 +863,15 @@ export class CollaborationModule implements AgentModule {
         delivery: "send" | "steer",
         selection: OpeningSelection | undefined,
         mutationId: string | undefined,
-        explanation?: string,
+        said: { readonly textShort?: string; readonly explanation?: string | undefined } = {},
     ): Promise<void> {
+        // Checked before anything is written, so a short text over its limits refuses the call.
+        const saidMetadata =
+            said.textShort !== undefined
+                ? senderAgentTextShortMetadata(said.textShort)
+                : said.explanation === undefined
+                  ? {}
+                  : senderAgentExplanationMetadata(said.explanation);
         const agents = this.#requireAgents();
         const run = async (work: (workCtx: Context) => Promise<void>): Promise<void> =>
             agentDatabase(ctx) === undefined ? await work(ctx) : await ctx.inTx(work);
@@ -905,9 +919,7 @@ export class CollaborationModule implements AgentModule {
                 metadata: {
                     collaboration: { fromAgentId, toAgentId },
                     ...senderAgentIdMetadata(fromAgentId),
-                    ...(explanation === undefined
-                        ? {}
-                        : senderAgentExplanationMetadata(explanation)),
+                    ...saidMetadata,
                     ...(mode === undefined ? {} : { mode }),
                     ...mutationIdMetadata(mutationId),
                 },

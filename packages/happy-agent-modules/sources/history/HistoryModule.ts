@@ -46,6 +46,7 @@ import {
     isGuestOriginMetadata,
     isUserOriginMetadata,
     senderAgentExplanationOf,
+    senderAgentTextShortOf,
     senderAgentIdOf,
 } from "../impl/messageOrigin.js";
 import { requireDurableCommit } from "../impl/durableCommit.js";
@@ -2989,6 +2990,8 @@ export class HistoryModule implements AgentModule {
             const sender = fromUser ? undefined : senderAgentIdOf(accepted.metadata);
             const senderExplanation =
                 sender === undefined ? undefined : senderAgentExplanationOf(accepted.metadata);
+            const senderTextShort =
+                sender === undefined ? undefined : senderAgentTextShortOf(accepted.metadata);
             // A message from another agent may carry the reasoning that agent exposed. It is
             // recorded as thinking, the way this module records any other reasoning; reasoning
             // that is only an opaque provider payload has nothing to show and is left out.
@@ -3029,6 +3032,7 @@ export class HistoryModule implements AgentModule {
                 ...(senderExplanation === undefined
                     ? {}
                     : { senderAgentExplanation: senderExplanation }),
+                ...(senderTextShort === undefined ? {} : { senderAgentTextShort: senderTextShort }),
                 ...(accepted.metadata?.hideFromUser === undefined
                     ? {}
                     : { hideFromUser: accepted.metadata.hideFromUser }),

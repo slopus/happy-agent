@@ -160,6 +160,7 @@ describe("bot and task folders", () => {
         const other = (await gym.client.createBot({ name: "Other" })).bot;
         const created = await run(scout.agent.id, "create_subtask", {
             title: "Scout subtask",
+            textShort: "Do the delegated task.",
             text: "Wait for instructions.",
             model: gym.selection.modelId,
             effort: gym.selection.effort,

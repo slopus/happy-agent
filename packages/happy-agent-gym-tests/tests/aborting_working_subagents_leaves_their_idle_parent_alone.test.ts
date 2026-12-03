@@ -141,6 +141,7 @@ function createAgent(callId: string, text: string) {
             model: "gym/model",
             provider: "gym",
             text,
+            textShort: "Do the delegated task.",
             title: callId,
         },
         callId,

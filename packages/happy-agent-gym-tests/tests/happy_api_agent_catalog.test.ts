@@ -328,6 +328,7 @@ describe("the public agent catalog API", () => {
                                       effort: "medium",
                                       model: "gym/model",
                                       text: "Do one small child task.",
+                                      textShort: "Do the delegated task.",
                                       title: "Catalog subagent",
                                   },
                                   name: "create_agent",

@@ -50,11 +50,11 @@ export function sendMessageTool(
         shouldReviewInAutoMode: () => false,
         autoReview: "never",
         execute: async (ctx, input: CollaborationSendToolInput, call) => {
-            const { toAgentId, explanation, text } = input;
+            const { toAgentId, textShort, text } = input;
             await collaboration.sendMessage(
                 ctx,
                 actingAgentId,
-                { toAgentId, explanation, text },
+                { toAgentId, textShort, text },
                 call.id,
                 switchOf(input),
                 creator,

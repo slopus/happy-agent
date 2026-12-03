@@ -284,6 +284,7 @@ function toolCall(id: string) {
 
 const TASK = {
     title: "Reviewer",
+    textShort: "- Review the parser change",
     model: "gpt-5.6-sol",
     effort: "high",
     text: "Review the parser change.",
@@ -371,14 +372,14 @@ describe("collaboration", () => {
         expect(tool.transactional).toBe(true);
         expect(
             await tool.shouldReviewInAutoMode(
-                { toAgentId: "child", explanation: "Follow-up", text: "Follow up" },
+                { toAgentId: "child", textShort: "Follow-up", text: "Follow up" },
                 ctx,
             ),
         ).toBe(false);
         await expect(
             tool.execute(
                 ctx,
-                { toAgentId: "child", explanation: "Follow-up", text: "Follow up" },
+                { toAgentId: "child", textShort: "Follow-up", text: "Follow up" },
                 toolCall("message"),
             ),
         ).rejects.toThrow("archived");
@@ -552,12 +553,38 @@ describe("collaboration", () => {
         });
     });
 
+    it("shows an opening task's short text, with its first line for older clients", async () => {
+        const collection = new Collection();
+        const { module, ctx } = await started(collection);
+        await module.createAgent(
+            ctx,
+            "parent",
+            { ...TASK, textShort: "  - Fix the CSV parser\n\n- Report the branch  " },
+            "child",
+        );
+
+        expect(collection.delivered[0]!.options.metadata).toMatchObject({
+            senderAgentId: "parent",
+            senderAgentTextShort: "- Fix the CSV parser\n- Report the branch",
+            senderAgentExplanation: "- Fix the CSV parser",
+        });
+        await expect(
+            module.createAgent(ctx, "parent", { ...TASK, textShort: "a\nb\nc\nd\ne" }, "second"),
+        ).rejects.toThrow(/textShort/);
+    });
+
     it("explains an opening task with the collaborator's title when it fits on one line", async () => {
         const collection = new Collection();
         const { module, ctx } = await started(collection);
-        await module.createAgent(ctx, "parent", { ...TASK, title: "  CSV parser fix  " }, "child");
-        await module.createAgent(ctx, "parent", { ...TASK, title: "x".repeat(121) }, "second");
-        await module.createAgent(ctx, "parent", { ...TASK, title: "Two\nlines" }, "third");
+        const { textShort: _textShort, ...untold } = TASK;
+        await module.createAgent(
+            ctx,
+            "parent",
+            { ...untold, title: "  CSV parser fix  " },
+            "child",
+        );
+        await module.createAgent(ctx, "parent", { ...untold, title: "x".repeat(121) }, "second");
+        await module.createAgent(ctx, "parent", { ...untold, title: "Two\nlines" }, "third");
 
         expect(collection.delivered[0]!.options.metadata).toMatchObject({
             senderAgentId: "parent",
@@ -2007,7 +2034,7 @@ describe("collaboration", () => {
         expect(create.shouldReviewInAutoMode(TASK, ctx)).toBe(false);
         expect(
             send.shouldReviewInAutoMode(
-                { toAgentId: "child", explanation: "Greeting", text: "Hi." },
+                { toAgentId: "child", textShort: "Greeting", text: "Hi." },
                 ctx,
             ),
         ).toBe(false);
@@ -2039,7 +2066,7 @@ describe("collaboration", () => {
         await expect(
             send.execute(
                 ctx,
-                { toAgentId: "created", explanation: "Follow-up", text: "Follow up." },
+                { toAgentId: "created", textShort: "Follow-up", text: "Follow up." },
                 toolCall("message"),
             ),
         ).resolves.toBeUndefined();
@@ -2561,7 +2588,7 @@ describe("collaborator permission modes", () => {
         expect(
             Value.Check(collaborationSendToolInputSchema, {
                 toAgentId: "child",
-                explanation: "Widen it",
+                textShort: "Widen it",
                 text: "Carry on.",
                 full_mode: true,
             }),
@@ -2631,7 +2658,7 @@ describe("switching a direct child's model with a message", () => {
         await module.sendMessage(
             ctx,
             "parent",
-            { toAgentId: "child", text: "Take another look on Opus.", explanation: "Second look" },
+            { toAgentId: "child", text: "Take another look on Opus.", textShort: "Second look" },
             "m1",
             { model: "opus-5", effort: "high", provider: "claude" },
             CREATOR,
@@ -2793,7 +2820,7 @@ describe("switching a direct child's model with a message", () => {
         const send = sendMessageTool(module, "parent", true, CREATOR);
         const input = {
             toAgentId: "child",
-            explanation: "Switching to Opus",
+            textShort: "Switching to Opus",
             text: "Continue on Opus.",
             model: "opus-5",
             effort: "high",
@@ -2806,7 +2833,7 @@ describe("switching a direct child's model with a message", () => {
         await expect(
             send.execute(
                 ctx,
-                { toAgentId: "child", explanation: "Think harder", text: "Go.", effort: "high" },
+                { toAgentId: "child", textShort: "Think harder", text: "Go.", effort: "high" },
                 toolCall("partial"),
             ),
         ).rejects.toThrow("give both model and effort");
