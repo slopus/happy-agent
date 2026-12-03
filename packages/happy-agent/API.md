@@ -839,6 +839,13 @@ with `400`. A client that meets such a daemon filters the pages it already holds
 paging until it fills a screen, and closes a filtered view's entries with `POST /v0/feed/seen`
 instead of read-all.
 
+Feed highlights are additive and do not increment the protocol version. A daemon that has them
+reports `capabilities.feedHighlights: true` from health, accepts `highlights=true` on
+`GET /v0/feed`, adds `preview` and `highlight` to feed items, adds `highlightsUnread` to the feed,
+seen, and read-all responses and to `feed.unread.updated`, and emits `feed.highlights.updated`.
+Clients detect them through the capability alone. Older compatible daemons omit all of these and
+ignore the query parameter; a client then offers no Highlights and shows no count for them.
+
 Drain intent is additive and does not increment the protocol version. A daemon that supports it
 accepts the optional `POST /v0/drain` body and includes `drain` in the drain response, health, the
 `hello` frame, and the `daemon.draining` event, as described under Daemon lifecycle. Older
@@ -1718,7 +1725,8 @@ Fields:
   `media: true` advertises the routes under `/v0/media` and `id` on `media` items, described
   under Media.
   `feedSubjectFilter: true` advertises `subjects` on `GET /v0/feed` and
-  `POST /v0/feed/read-all`, described under Feed. `dailyUsage: true` advertises
+  `POST /v0/feed/read-all`, described under Feed. `feedHighlights: true` advertises the Feed's
+  highlights, described under Feed. `dailyUsage: true` advertises
   `GET /v0/usage/daily`, described under Usage.
   `messagePartials: true` advertises the `message.partial` event, described under Event types.
   `userEnvironment: true` advertises `PUT /v0/environment`, `deviceId` on agent sends, and the
@@ -15739,6 +15747,23 @@ and route live entries by their `view`. A daemon that has views reports
 `capabilities.feedViews: true` from health; clients detect them through that capability alone.
 Without `view`, every route reads and closes entries of both views together, as it always did.
 
+**Highlights.** A person's highlights are the rich previews of the work they follow. An entry is a
+**rich preview** when it is about an artifact and its newest folded change left the artifact with a
+`cover` or a `summary` (see "Covers and summaries" in Artifacts); the daemon decides this whenever
+the entry takes in a change and keeps it on the entry as `preview`. An entry is a **highlight** for
+its reader when it is a rich preview and its `cluster` is `task:<taskId>` for a task the reader
+follows: in team mode, a task they are a member of (see `taskMemberships`) that is not archived; in
+standalone mode, every task that is not archived. A change's home cluster is its task's whenever
+the artifact was made in the task, by the task's own agent or by any subtask or subagent under it,
+so everything made in a followed task counts. Following is decided whenever the feed is read, not
+when an entry is written: joining or leaving a task, or archiving or unarchiving it, changes the
+reader's highlights at once without changing any entry, and the daemon then emits
+`feed.highlights.updated` to each reader whose highlights changed. Clients read highlights with
+`highlights=true` on `GET /v0/feed`, show `highlightsUnread` as the Feed's count, and place live
+entries by their `highlight`; on `feed.highlights.updated` a client showing highlights reads them
+again from the top. A daemon with highlights reports `capabilities.feedHighlights: true` from
+health.
+
 **Moved Surfaces.** When todo, document, and calendar Surfaces became artifacts with the same IDs
 (see [Moving Surfaces to artifacts](#moving-surfaces-to-artifacts)), the Feed moved with them in
 the same upgrade: every retained change and entry about such a Surface became one about the
@@ -15814,6 +15839,11 @@ event. Subscriptions to and mutes of a moved Surface's cluster no longer apply t
   of the person's own changes carry the time they were written.
 - `view` — `"main"` or `"team"`, the view the entry belongs to; see Views. Absent on daemons
   without views. The set may grow; a client treats a value it does not know as `"main"`.
+- `preview` — whether the entry is a rich preview: about an artifact whose newest folded change
+  left it with a cover or a summary; see Highlights. Absent on daemons without highlights.
+- `highlight` — whether the entry was among the reader's highlights when this copy was written:
+  `preview`, and its `cluster` names a task the reader follows. A later `feed.highlights.updated`
+  may change it for copies already held without a new copy. Absent on daemons without highlights.
 
 **Peek entries.** Peeking and the history it reads have no person attached, so a peek entry is the
 feed item without `id`, `version`, `seenAt`, and `view`: `cursor`, `subject`, `cluster`, `created`,
@@ -15861,13 +15891,16 @@ Query parameters:
 - `view` — optional; `main` or `team`. Only entries of that view are listed (see Views), and
   `subjects`, `before`, `limit`, and `hasMore` work within it. Omitted, entries of both views are
   listed. Daemons with `capabilities.feedViews`.
+- `highlights` — optional; `true` lists only the caller's highlights (see Highlights), and
+  `subjects`, `view`, `before`, `limit`, and `hasMore` work within them; `false` or omitted lists
+  every entry. Daemons with `capabilities.feedHighlights`.
 
 A malformed `before` or `limit`, a `subjects` list naming more than 32 types or a type longer
-than 64 characters, or a `view` other than `main` or `team` is `400 invalid_request`.
+than 64 characters, a `view` other than `main` or `team`, or a `highlights` other than `true` or
+`false` is `400 invalid_request`.
 
-**Highlights.** Clients offer a Highlights view of the Feed: entries about artifacts and tasks,
-read with `subjects=artifact,task`. Live `feed.*` events are not filtered; a client showing a
-filtered view leaves out entries whose subject type is outside it.
+**Filtered lists.** Live `feed.*` events are not filtered; a client showing a filtered list leaves
+out entries whose subject type, view, or `highlight` puts them outside it.
 
 Response — `200`:
 
@@ -15878,6 +15911,7 @@ Response — `200`:
     ],
     "unread": 3,
     "unreadByView": { "main": 2, "team": 1 },
+    "highlightsUnread": 1,
     "filteredUnread": 1,
     "hasMore": true,
     "cursor": "01991f3a-6d2f-7000-8000-3a0b2c4d5e6f"
@@ -15890,8 +15924,11 @@ Response — `200`:
 - `unreadByView` — how many of the caller's open entries belong to each view, whatever the query
   filters; `main` and `team` add up to `unread`. Absent on daemons without views. The set of views
   may grow; a client ignores one it does not know.
+- `highlightsUnread` — how many of the caller's open entries are highlights, whatever the query
+  filters: the Feed's count for clients that show highlights. Absent on daemons without
+  highlights.
 - `filteredUnread` — with `subjects`, how many of the caller's entries about those types are open,
-  within `view` when one is given; absent without `subjects`.
+  within `view` and among the highlights when those are asked for; absent without `subjects`.
 - `hasMore` — whether older entries exist beyond this page.
 - `cursor` — the event cursor captured before reading. Follow the `feed.*` events from it. An entry
   that takes in a change while a client pages moves to the top, so a client merges entries by
@@ -15925,7 +15962,8 @@ Subjects the caller has no open entry for, including unknown subjects and types,
 and are not an error. Unknown fields and malformed values are `400 invalid_request`.
 
 Response — `200`: `{ "items": [ /* the entries this request closed */ ], "unread": 2,
-"unreadByView": { "main": 1, "team": 1 } }`. `unreadByView` is absent on daemons without views. Each
+"unreadByView": { "main": 1, "team": 1 }, "highlightsUnread": 0 }`. `unreadByView` is absent on
+daemons without views and `highlightsUnread` on daemons without highlights. Each
 closed entry emits `feed.item.updated`, then `feed.unread.updated` follows once, all after
 commit and echoing `mutationId`. A request that closes nothing emits nothing.
 
@@ -15938,15 +15976,15 @@ Request: `{}`, or `{ "through": "...", "subjects": ["artifact", "task"], "view":
 Optional `through` is an entry `cursor`: only open entries whose `cursor` is not newer close, so
 entries that arrived after the client last drew the feed stay open. Optional `subjects` is a JSON
 array of up to 32 subject types, each 1–64 characters: only open entries about those types close,
-so "Mark all read" in a filtered view such as Highlights closes only what that view shows. An
+so "Mark all read" in a list filtered by type closes only what that list shows. An
 unknown type closes nothing. Daemons with `capabilities.feedSubjectFilter`; older daemons refuse
 `subjects` with `400`. Optional `view`, `main` or `team`, closes only open entries of that view,
 combined with `subjects` and `through` when they are given. Daemons with `capabilities.feedViews`;
 older daemons refuse `view` with `400`.
 
-Response — `200`: `{ "unread": 0, "unreadByView": { "main": 0, "team": 0 } }`, the caller's
-remaining open entries of every subject type and view, with `unreadByView` as on
-`GET /v0/feed`. Each closed entry emits
+Response — `200`: `{ "unread": 0, "unreadByView": { "main": 0, "team": 0 }, "highlightsUnread": 0 }`,
+the caller's remaining open entries of every subject type and view, with `unreadByView` and
+`highlightsUnread` as on `GET /v0/feed`. Each closed entry emits
 `feed.item.updated`, then `feed.unread.updated` follows once, all after commit and echoing
 `mutationId`. A request that closes nothing emits nothing.
 
@@ -17423,11 +17461,16 @@ text reaches clients through that subject's own events, never through the Feed.
     - `item` (full feed item object).
 - `feed.item.removed` — an entry was removed because its subject was permanently deleted.
     - `itemId` (the entry's `id`).
-- `feed.unread.updated` — the person's count of open entries changed. It follows the item events
-  of the same change.
+- `feed.unread.updated` — the person's count of open entries, or of open highlights, changed. It
+  follows the item events of the same change.
     - `unread` (non-negative integer).
     - `unreadByView` (`{ "main", "team" }` non-negative integers adding up to `unread`; absent on
       daemons without Feed views).
+    - `highlightsUnread` (non-negative integer; absent on daemons without highlights).
+- `feed.highlights.updated` — the person's highlights changed without any entry changing: they
+  joined or left a task, or a task they are a member of was archived or unarchived. A client
+  showing highlights reads them again from the top. Daemons with `capabilities.feedHighlights`.
+    - `highlightsUnread` (non-negative integer: the person's open highlights now).
 
 The set grows with the product; clients skip event types they do not recognize.
 
