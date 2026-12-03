@@ -465,7 +465,7 @@ the sender's later run, or with nothing once the sender had settled; a helper's 
 the helper settles, always lost it. Every module that sends a message on an agent's behalf now
 stamps the sending run's mutation on it when it is sent, read from History's `runMutationId` and
 written with `impl/mutationEcho.ts`: collaboration messages and reports, messages to bots and
-tasks, goal continuations, and scheduled messages, which keep it with the schedule until due. A
+tasks, and scheduled messages, which keep it with the schedule until due. A
 helper keeps its parent's retry and its report keeps it too. A created agent's `agent.created`
 echoes the mutation recorded in its metadata at creation. Acceptance never consults the sender's
 live run.

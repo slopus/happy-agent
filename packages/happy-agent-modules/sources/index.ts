@@ -140,48 +140,6 @@ export {
 } from "./events/index.js";
 export { createUuidV7Factory } from "./events/index.js";
 
-// Goal: long-running work the agent keeps pursuing until it is complete or blocked.
-export {
-    GoalModule,
-    FAILED_TURNS_BEFORE_BLOCKED,
-    GOAL_OUTPUT_CHARACTERS,
-} from "./goal/GoalModule.js";
-export {
-    goalEventSchema,
-    goalContextSchema,
-    goalEventListenerSchema,
-    type GoalEvent,
-    type GoalEventListener,
-    type GoalUnsubscribe,
-} from "./goal/GoalEvent.js";
-export { createGoalTool } from "./goal/tools/create_goal.js";
-export { clearGoalTool } from "./goal/tools/clear_goal.js";
-export { getGoalTool } from "./goal/tools/get_goal.js";
-export { updateGoalTool } from "./goal/tools/update_goal.js";
-export {
-    goalAgentIdSchema,
-    goalObjectiveSchema,
-    goalOperationIdSchema,
-    goalStatusSchema,
-    goalTimestampSchema,
-    MAX_GOAL_AGENT_ID_LENGTH,
-    MAX_GOAL_OBJECTIVE_CHARS,
-    MAX_GOAL_OPERATION_ID_LENGTH,
-    MAX_GOAL_OUTPUT_CHARACTERS,
-    sessionGoalSchema,
-    type GoalAgentId,
-    type GoalOperationId,
-    type GoalStatus,
-    type SessionGoal,
-} from "./goal/SessionGoal.js";
-export {
-    createGoalContinuationPrompt,
-    goalContinuationPromptSchema,
-    MAX_GOAL_CONTINUATION_PROMPT_CHARS,
-    type GoalContinuationPrompt,
-} from "./goal/impl/createGoalContinuationPrompt.js";
-export { formatGoalForModel } from "./goal/impl/formatGoalForModel.js";
-
 // System prompt: the instructions each model is written for, chosen by the model in force.
 export {
     SystemPromptModule,

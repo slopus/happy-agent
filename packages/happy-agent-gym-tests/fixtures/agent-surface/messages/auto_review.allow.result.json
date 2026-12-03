@@ -11,7 +11,7 @@
   {
     "content": [
       {
-        "arguments": "{\"title\":\"Collaborator\",\"text\":\"Collaborator hello.\",\"model\":\"anthropic/opus-5-5\",\"provider\":\"claude\",\"effort\":\"medium\"}",
+        "arguments": "{\"title\":\"Collaborator\",\"textShort\":\"Say hello.\",\"text\":\"Collaborator hello.\",\"model\":\"anthropic/opus-5-5\",\"provider\":\"claude\",\"effort\":\"medium\"}",
         "callId": "surface_create_agent",
         "name": "create_agent",
         "type": "tool_call"

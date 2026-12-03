@@ -64,7 +64,6 @@ import { chatUiMigrations } from "../chatUi/ChatUiMigrations.js";
 import { CleanupModule } from "../cleanup/index.js";
 import { GeminiModule } from "../gemini/index.js";
 import { GitModule } from "../git/index.js";
-import { GoalModule } from "../goal/index.js";
 import { HappyModule } from "../happy/index.js";
 import { HappyTeamsModule } from "../happyTeams/index.js";
 import { HistoryModule } from "../history/index.js";
@@ -193,7 +192,6 @@ export interface HappyAgentRuntimeModules {
     readonly events: EventsModule;
     readonly files: ProjectFilesModule;
     readonly gemini: GeminiModule;
-    readonly goal: GoalModule;
     readonly happy: HappyModule;
     readonly happyTeams: HappyTeamsModule;
     readonly history: HistoryModule;
@@ -727,7 +725,6 @@ export async function startHappyAgentRuntime(
             surfaces,
             runners,
         );
-        const goal = new GoalModule(history);
         const exportedBots = new ExportedBotsModule(
             config,
             bots,
@@ -888,7 +885,6 @@ export async function startHappyAgentRuntime(
             events,
             files,
             gemini,
-            goal,
             happy,
             happyTeams,
             history,
@@ -953,7 +949,6 @@ export async function startHappyAgentRuntime(
             permissions,
             autoModule,
             presence,
-            goal,
             usage,
             providerUsage,
             events,

@@ -42,13 +42,6 @@
           }
         ]
       },
-      "explanation": {
-        "description": "2–8 words saying what this message says, shown to the user; refer to agents by their ID. Example: \"Why the CSV tests fail\" or \"Asking for the deploy logs\".",
-        "maxLength": 120,
-        "minLength": 1,
-        "pattern": "^[^\\u0000\\r\\n]+$",
-        "type": "string"
-      },
       "harness": {
         "maxLength": 256,
         "minLength": 1,
@@ -74,6 +67,12 @@
         "minLength": 1,
         "type": "string"
       },
+      "textShort": {
+        "description": "`text` said in far fewer words, shown with the message to people reading either conversation: the same message at a much higher level, in your own voice and the active form, never a description of it. Write \"Should the feed group messages by sender?\", not \"Asks whether the feed should group messages by sender\". One or two short sentences or up to 4 \"- \" bullets, at most 250 characters. Refer to agents by their ID.",
+        "maxLength": 250,
+        "minLength": 1,
+        "type": "string"
+      },
       "toAgentId": {
         "maxLength": 32,
         "minLength": 2,
@@ -83,7 +82,7 @@
     },
     "required": [
       "toAgentId",
-      "explanation",
+      "textShort",
       "text"
     ],
     "type": "object"
