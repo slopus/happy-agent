@@ -43,6 +43,7 @@ import type { Message, Run } from "./messages.js";
 import type { ProviderCliUpdatedPayload } from "./providerClis.js";
 import type { ProviderSignInUpdatedPayload } from "./providerSignIn.js";
 import type {
+    FeedHighlightsUpdatedPayload,
     FeedItemCreatedPayload,
     FeedItemRemovedPayload,
     FeedItemUpdatedPayload,
@@ -929,6 +930,7 @@ export type HappyAgentEvent =
     | EventEnvelope<"feed.item.updated", FeedItemUpdatedPayload>
     | EventEnvelope<"feed.item.removed", FeedItemRemovedPayload>
     | EventEnvelope<"feed.unread.updated", FeedUnreadUpdatedPayload>
+    | EventEnvelope<"feed.highlights.updated", FeedHighlightsUpdatedPayload>
     | EventEnvelope<"provider_cli.updated", ProviderCliUpdatedPayload>
     | EventEnvelope<"provider_sign_in.updated", ProviderSignInUpdatedPayload>;
 

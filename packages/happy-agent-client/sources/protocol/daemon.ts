@@ -199,6 +199,11 @@ export const healthResponseSchema = Type.Object({
              */
             feedViews: Type.Optional(Type.Boolean()),
             /**
+             * True when the Feed has highlights: `highlights` on `GET /v0/feed`, `preview` and
+             * `highlight` on items, `highlightsUnread`, and `feed.highlights.updated`, under Feed.
+             */
+            feedHighlights: Type.Optional(Type.Boolean()),
+            /**
              * True when todo lists, rich documents, and calendars are `todo`, `rich_document`,
              * and `calendar` artifacts, under Collaborative artifacts.
              */

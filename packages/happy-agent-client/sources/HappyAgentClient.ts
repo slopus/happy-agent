@@ -1573,6 +1573,7 @@ export class HappyAgentClient {
                 limit: query.limit,
                 subjects: query.subjects?.join(","),
                 view: query.view,
+                highlights: query.highlights,
             },
             signal: options.signal,
         });

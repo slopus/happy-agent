@@ -128,6 +128,17 @@ export const feedItemSchema = Type.Object({
     seenAt: Nullable(timestampSchema),
     /** The view the entry belongs to; absent on daemons without Feed views. */
     view: Type.Optional(feedViewSchema),
+    /**
+     * Whether the entry is about an artifact whose newest folded change left it with a cover or
+     * a summary. Absent on daemons without `capabilities.feedHighlights`.
+     */
+    preview: Type.Optional(Type.Boolean()),
+    /**
+     * Whether the entry was among the reader's highlights when this copy was written: `preview`,
+     * and its cluster names a task the reader follows. `feed.highlights.updated` may change it for
+     * copies already held. Absent on daemons without `capabilities.feedHighlights`.
+     */
+    highlight: Type.Optional(Type.Boolean()),
 });
 export type FeedItem = Static<typeof feedItemSchema>;
 
@@ -175,6 +186,11 @@ export const feedQuerySchema = Type.Object(
         subjects: Type.Optional(Type.Array(feedSubjectTypeSchema, { maxItems: 32 })),
         /** List only entries of this view. Daemons with `capabilities.feedViews`. */
         view: Type.Optional(feedViewFilterSchema),
+        /**
+         * List only the reader's highlights: rich previews made in tasks they follow. Daemons with
+         * `capabilities.feedHighlights`.
+         */
+        highlights: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
 );
@@ -189,8 +205,13 @@ export const feedResponseSchema = Type.Object({
     /** Open entries per view, whatever the query filters; absent on daemons without views. */
     unreadByView: Type.Optional(feedUnreadByViewSchema),
     /**
-     * With `subjects`, how many open entries are about those types, within `view` when one is
-     * given; absent without a filter.
+     * Open highlights, whatever the query filters; absent on daemons without
+     * `capabilities.feedHighlights`.
+     */
+    highlightsUnread: Type.Optional(Type.Integer({ minimum: 0 })),
+    /**
+     * With `subjects`, how many open entries are about those types, within `view` and among the
+     * highlights when those are asked for; absent without a filter.
      */
     filteredUnread: Type.Optional(Type.Integer({ minimum: 0 })),
     /** Whether older entries exist beyond this page. */
@@ -226,6 +247,7 @@ export const feedSeenResponseSchema = Type.Object({
     items: Type.Array(feedItemSchema),
     unread: Type.Integer({ minimum: 0 }),
     unreadByView: Type.Optional(feedUnreadByViewSchema),
+    highlightsUnread: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type FeedSeenResponse = Static<typeof feedSeenResponseSchema>;
 
@@ -252,6 +274,8 @@ export const feedUnreadSchema = Type.Object({
     unread: Type.Integer({ minimum: 0 }),
     /** Open entries per view; absent on daemons without Feed views. */
     unreadByView: Type.Optional(feedUnreadByViewSchema),
+    /** Open highlights; absent on daemons without `capabilities.feedHighlights`. */
+    highlightsUnread: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type FeedUnread = Static<typeof feedUnreadSchema>;
 
@@ -314,3 +338,12 @@ export const feedUnreadUpdatedPayloadSchema = Type.Object({
     mutationId: Type.Optional(mutationIdSchema),
 });
 export type FeedUnreadUpdatedPayload = Static<typeof feedUnreadUpdatedPayloadSchema>;
+
+/**
+ * `feed.highlights.updated`: the reader's highlights changed without any entry changing — they
+ * joined or left a task, or a task they are in was archived or unarchived. Read them again.
+ */
+export const feedHighlightsUpdatedPayloadSchema = Type.Object({
+    highlightsUnread: Type.Integer({ minimum: 0 }),
+});
+export type FeedHighlightsUpdatedPayload = Static<typeof feedHighlightsUpdatedPayloadSchema>;

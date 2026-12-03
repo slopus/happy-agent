@@ -5,6 +5,7 @@ import {
     HappyAgentClient,
     desktopBootstrapResponseSchema,
     feedClustersResponseSchema,
+    feedHighlightsUpdatedPayloadSchema,
     feedItemCreatedPayloadSchema,
     feedItemRemovedPayloadSchema,
     feedItemSchema,
@@ -207,6 +208,33 @@ describe("feed protocol", () => {
                 body: JSON.stringify({ through: itemCursor }),
             },
         ]);
+    });
+
+    it("reads the highlights and their count", async () => {
+        const { client, requests } = recordingClient({
+            items: [{ ...item, preview: true, highlight: true }],
+            unread: 4,
+            highlightsUnread: 1,
+            hasMore: false,
+            cursor,
+        });
+        const page = await client.getFeed({ highlights: true, limit: 20 });
+        expect(page.highlightsUnread).toBe(1);
+        expect(requests.map(({ url }) => url)).toEqual([
+            "http://agent.local/v0/feed?limit=20&highlights=true",
+        ]);
+        expect(Value.Check(feedResponseSchema, page)).toBe(true);
+        expect(Value.Check(feedItemSchema, { ...item, preview: false, highlight: false })).toBe(
+            true,
+        );
+        expect(Value.Check(feedItemSchema, { ...item, highlight: "yes" })).toBe(false);
+        expect(Value.Check(feedHighlightsUpdatedPayloadSchema, { highlightsUnread: 2 })).toBe(true);
+        expect(Value.Check(feedHighlightsUpdatedPayloadSchema, { highlightsUnread: -1 })).toBe(
+            false,
+        );
+        expect(
+            Value.Check(feedUnreadUpdatedPayloadSchema, { unread: 3, highlightsUnread: 1 }),
+        ).toBe(true);
     });
 
     it("filters a page and read-all to subject types", async () => {
