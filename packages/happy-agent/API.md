@@ -8454,11 +8454,21 @@ history, send acceptances, pending state, and events all speak it.
 - `providerId` — the provider that produced the message, when it came from inference.
 - `modelId` — the model that produced the message, when it came from inference.
 - `senderAgentId` — the agent that sent a system-generated message, when one identified itself.
-- `senderAgentExplanation` — that agent's one-line account of what the message is, at most 120
-  characters, for a client to show beside the sender until the message is opened. Present only
-  with `senderAgentId`, and only when the sender gave one: `send_agent_message` always does, and
-  a collaborator's automatic settlement report says whether it finished with an answer or stopped.
-  The field is additive and does not increment the protocol version.
+- `senderAgentTextShort` — the message said in far fewer words by the agent that sent it: the
+  same content at a much higher level, such as the steps a new collaborator or subtask will take,
+  or a question in the sender's own voice. At most 250 characters on at most 4 lines separated by
+  `\n`; a line that starts with `- ` is a bullet. Clients show it with the sender, line by line,
+  with the whole message one action away. Present only with `senderAgentId`, and only when the
+  sender gave one: `send_agent_message` always does, as does the opening task of a collaborator
+  or subtask created with `textShort`. The field is additive and does not increment the protocol
+  version.
+- `senderAgentExplanation` — deprecated; read `senderAgentTextShort` when present. That agent's
+  one-line account of what the message is, at most 120 characters, for a client to show beside
+  the sender until the message is opened. Present only with `senderAgentId`, and only when the
+  sender gave one. With `senderAgentTextShort`, it is that text's first line cut to 120
+  characters, so older clients still show a line; a collaborator's automatic settlement report
+  carries only this field, saying whether it finished with an answer or stopped. The field is
+  additive and does not increment the protocol version.
 - `userId` — the installation-local Happy CUID2 of the person who wrote a user message: the
   authenticated member who submitted it in team mode, or, in either mode, the guest who wrote it
   to an exported bot. The daemon derives it from authentication or from the export; clients

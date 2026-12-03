@@ -453,8 +453,21 @@ export const messageMetadataSchema = Type.Object({
     /** The agent that sent this system-generated message, when one identified itself. */
     senderAgentId: Type.Optional(cuid2Schema),
     /**
-     * That agent's one-line account of what the message is, for a client to show beside the
-     * sender until the message is opened. Present only when the sender gave one.
+     * The message said in far fewer words by the agent that sent it, at most 4 lines and 250
+     * characters, for a client to show with the sender, line by line. Present only when the sender
+     * gave one.
+     */
+    senderAgentTextShort: Type.Optional(
+        Type.String({
+            minLength: 1,
+            maxLength: 250,
+            pattern: "^[^\\u0000\\r\\n]+(\\n[^\\u0000\\r\\n]+){0,3}$",
+        }),
+    ),
+    /**
+     * @deprecated Read `senderAgentTextShort` when present. That agent's one-line account of what
+     * the message is, at most 120 characters; with `senderAgentTextShort` it is that text's first
+     * line, cut to fit. Present only when the sender gave one.
      */
     senderAgentExplanation: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
     /**
