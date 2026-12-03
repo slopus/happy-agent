@@ -1,0 +1,1 @@
+{"name":"list_timers","description":"List your pending timers, soonest first: each one's ID, when it fires next in the user's time, how long until then, and whether it repeats.","input_schema":{"additionalProperties":false,"type":"object","properties":{}}}

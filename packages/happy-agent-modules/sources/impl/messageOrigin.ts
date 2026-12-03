@@ -8,7 +8,7 @@ import { Value } from "@sinclair/typebox/value";
  *
  * The reviewer's entire trust model rests on one distinction: a message the human actually typed
  * versus a message an agent, a tool, or the environment produced that merely wears the user role.
- * Provider input shapes only have "user" and "assistant" roles, so scheduled wake-ups, collaboration
+ * Provider input shapes only have "user" and "assistant" roles, so timer notices, collaboration
  * hand-offs, and surfaced shell commands all arrive as `role: "user"`. If trust were inferred from
  * the *absence* of a marker, any of those synthetic messages — including one an agent writes for
  * itself — would be read as the user authorizing an action. That is
@@ -75,9 +75,9 @@ function ownMetadataValue(metadata: AgentMessageMetadata | undefined, key: strin
 }
 
 /**
- * The metadata key naming the specific agent that sent a system-generated message: a message
- * an agent sends itself names that agent, a collaboration delivery names the sending collaborator. This is attribution, never authorization — a sender ID grants nothing, and the
- * permission reviewer must not read it as trust.
+ * The metadata key naming the specific agent that sent a system-generated message, such as the
+ * collaborator a collaboration delivery comes from. This is attribution, never authorization — a
+ * sender ID grants nothing, and the permission reviewer must not read it as trust.
  */
 export const SENDER_AGENT_ID_METADATA_KEY = "senderAgentId";
 

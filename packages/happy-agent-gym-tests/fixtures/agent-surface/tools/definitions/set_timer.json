@@ -1,0 +1,92 @@
+{
+  "autoReview": "never",
+  "capabilities": [
+    "Wait, and set durable timers that wake the agent later."
+  ],
+  "defer": true,
+  "description": "Set a timer for yourself. When it fires, a notice wakes you: it starts a turn if you are idle, joins your turn if you are working, and ends a `wait`. Give `in` in seconds, minutes, hours, or days, as fields or as text such as '30m' or '1h 30m', up to 24 hours. With `repeats: true` it fires again every `in`, at least 1 minute apart, until you cancel it. Timers survive a restart. Returns the timer ID, when it fires next in the user's time, and how long until then.",
+  "durable": true,
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "in": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "days": {
+                "maximum": 8640000000000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "hours": {
+                "maximum": 8640000000000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "minutes": {
+                "maximum": 8640000000000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "seconds": {
+                "maximum": 8640000000000000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "repeats": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "in"
+    ],
+    "type": "object"
+  },
+  "name": "set_timer",
+  "returnType": {
+    "additionalProperties": false,
+    "properties": {
+      "nextAt": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
+      "nextIn": {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "timerId": {
+        "maxLength": 32,
+        "minLength": 2,
+        "pattern": "^[a-z][a-z0-9]*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "timerId",
+      "nextAt",
+      "nextIn"
+    ],
+    "type": "object"
+  },
+  "searchKeywords": [
+    "timer",
+    "reminder",
+    "wake me later",
+    "periodic check",
+    "repeat"
+  ]
+}

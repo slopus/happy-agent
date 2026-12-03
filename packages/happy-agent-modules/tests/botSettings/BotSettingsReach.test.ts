@@ -8,15 +8,9 @@ import {
     DEFAULT_BOT_SETTINGS,
 } from "../../sources/botSettings/index.js";
 import { HistoryModule } from "../../sources/history/index.js";
-import { SchedulingModule } from "../../sources/scheduling/SchedulingModule.js";
 import { SubtaskInputError, SubtasksModule } from "../../sources/subtasks/index.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
 import { resolveModuleHooks } from "../support/moduleHooks.js";
-import {
-    advance,
-    TestAgents,
-    useSchedulingClock,
-} from "../scheduling/support/schedulingHarness.js";
 import { governedTree } from "./support.js";
 
 const RESTRICTED = { ...DEFAULT_BOT_SETTINGS, crossWorkspace: false };
@@ -24,61 +18,6 @@ const RESTRICTED = { ...DEFAULT_BOT_SETTINGS, crossWorkspace: false };
 describe("bot settings reach", () => {
     afterEach(() => {
         vi.useRealTimers();
-    });
-
-    it("refuses a scheduled message outside the bot, when scheduled and again when due", async () => {
-        useSchedulingClock();
-        const botSettings = new BotSettingsModule();
-        const module = new SchedulingModule(botSettings);
-        const database = moduleDatabase(
-            [...botSettingsMigrations, ...module.migrations],
-            "bot-settings-scheduling",
-        );
-        await database.ready;
-        const agents = new TestAgents({ botagent: null, childagent: "botagent", stranger: null });
-        botSettings.beforeStart(database.context, agents.ref);
-        await resolveModuleHooks(database.context, module, agents.ref);
-        const ctx = database.context;
-        try {
-            // Promised while the bot still allowed reach beyond it.
-            await module.schedule(ctx, "childagent", {
-                id: "promisedearlier",
-                targetAgentId: "stranger",
-                message: "Status update",
-                in: { minutes: 5 },
-            });
-            await botSettings.write(ctx, "botagent", RESTRICTED);
-
-            await expect(
-                module.schedule(ctx, "childagent", {
-                    id: "promisedlater",
-                    targetAgentId: "stranger",
-                    message: "Another update",
-                    in: { minutes: 1 },
-                }),
-            ).rejects.toThrow(
-                "This bot's settings let its agents schedule messages only for the bot's own agents.",
-            );
-            await module.schedule(ctx, "childagent", {
-                id: "insidebot",
-                targetAgentId: "botagent",
-                message: "Check in",
-                in: { minutes: 5 },
-            });
-
-            await advance(5 * 60_000);
-            expect(agents.delivered.map((message) => message.agentId)).toEqual(["botagent"]);
-            await expect(
-                module.getSchedule(ctx, "childagent", "promisedearlier"),
-            ).resolves.toMatchObject({
-                status: "undelivered",
-                failure:
-                    "This bot's settings let its agents schedule messages only for the bot's own agents.",
-            });
-        } finally {
-            module.stop();
-            database.close();
-        }
     });
 
     it("lets a restricted bot's agents read only the history of the bot's own agents", async () => {

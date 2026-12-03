@@ -1,0 +1,56 @@
+{
+  "autoReview": "never",
+  "capabilities": [
+    "Wait, and set durable timers that wake the agent later."
+  ],
+  "defer": true,
+  "description": "List your pending timers, soonest first: each one's ID, when it fires next in the user's time, how long until then, and whether it repeats.",
+  "durable": true,
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "name": "list_timers",
+  "reloadable": true,
+  "returnType": {
+    "items": {
+      "additionalProperties": false,
+      "properties": {
+        "nextAt": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "nextIn": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "repeats": {
+          "type": "boolean"
+        },
+        "timerId": {
+          "maxLength": 32,
+          "minLength": 2,
+          "pattern": "^[a-z][a-z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timerId",
+        "nextAt",
+        "nextIn",
+        "repeats"
+      ],
+      "type": "object"
+    },
+    "maxItems": 50,
+    "type": "array"
+  },
+  "searchKeywords": [
+    "pending timers",
+    "my reminders",
+    "when do I wake"
+  ]
+}

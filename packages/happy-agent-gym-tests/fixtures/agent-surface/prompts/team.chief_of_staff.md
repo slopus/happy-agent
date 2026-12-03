@@ -195,7 +195,7 @@ Tool capabilities:
 - Switch a direct subtask to another model, effort, or provider.
 - Export bots to Telegram or other chat services and choose who may talk to them.
 - Run, inspect, pause, resume, and cancel multi-agent workflows.
-- Wait and schedule durable messages for future delivery.
+- Wait, and set durable timers that wake the agent later.
 - Ask the user structured questions and manage pending requests.
 - Discover and use configured MCP servers, resources, prompts, and tools.
 - Configure Happy Agent MCP servers and reload them without restarting the daemon.

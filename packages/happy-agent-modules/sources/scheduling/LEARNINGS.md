@@ -39,17 +39,49 @@ have kept reporting its interval until something next used the agent. Scheduling
 every agent holding a `waiting` row through `agentsToRestoreTransact`, from the active-wait index,
 so recovery still runs at start for exactly those agents.
 
-## A bot's reach is checked when a message is scheduled and again when it is due
+## Timers replaced scheduled messages and goals
 
-A scheduled message is a promise to reach another agent later, so it is a way around a bot that
-keeps its agents inside its own tree. Checking only at scheduling time would let a message promised
-before the bot was restricted go out after it. The bot settings module is asked both when the
-message is scheduled, which refuses it to the sender at once, and when it falls due, which leaves
-it undelivered with the refusal as its failure. Messages to the sender itself and inside the bot's
-tree are unaffected.
+A coordinator that loops forever (start subtasks, react to their reports, start the next round)
+needs nothing to drive it: a subtask's or collaborator's final report is steered into its creator
+and wakes it even when idle. Goals kept such an agent moving by resending a continuation after
+every turn, with no backoff, which spammed the chat every few seconds, so goals were removed.
+Scheduled messages could address any agent and carried text, which made them a second messaging
+channel with its own bot-reach checks; what an agent actually needs is a periodic safety check
+on itself. Both gave way to timers: only for the agent that sets them, with no message text and
+no absolute `at` form, and therefore available to subtasks too. Pending scheduled messages were
+dropped with their table when timers arrived; nothing converts them.
 
-## A scheduled message keeps the mutation of the run that scheduled it
+## A timer's notice is steered and accepted in the firing transaction
 
-A scheduled message is delivered after the scheduling run has settled, so it once started a run
-that echoed nothing. The schedule now records the `mutationId` its scheduling run answered, from
-History's `runMutationId`, and the delivered message carries it, so the run it starts echoes it.
+Sending would queue the notice behind a busy turn and leave a `wait` holding that turn open, so
+the notice is steered: an idle agent starts a turn, a busy one reads it now, and a wait ends. The
+steer joins the same transaction that marks the timer fired or moves a repeating timer on, so the
+agent is woken and the timer advanced, or neither, and no firing is lost or doubled across a
+crash. A repeating timer counts its next period from when it actually fired, so downtime produces
+one firing rather than a burst of catch-up firings.
+
+## A timer's notice carries no mutation
+
+Scheduled messages kept the `mutationId` of the run that scheduled them, from History's
+`runMutationId`, so the run each one started echoed that client request, and the first timers
+carried it the same way. The user decided against it: a timer is not a client request. The agent
+set it for itself, and its firings, even the first, answer nobody. Notices carry no `mutationId`,
+the runs they start echo none, and Scheduling does not take History.
+
+## A due alarm is never dropped
+
+A timer whose alarm is lost goes quiet until the next restart, with `list_timers` showing
+`nextIn: "0s"`. Review of the first timers found three ways to lose one, each now covered by a
+test:
+
+- An alarm that goes off while the same timer is still firing used to be ignored. A one-minute
+  repeating timer whose firing takes over a minute, as when the clock jumps, arms its next alarm
+  already due inside that firing. Such an alarm fires again as soon as the current firing ends.
+- A failed firing re-read the row to arm its retry, so a database failure during that re-read left
+  no retry. The retry is armed from the timer's ID alone, and the retry itself reads the row.
+- Recovery paged on `due_at > last.dueAt`, which skips every timer sharing the last due
+  millisecond of a full page. It pages on `(due_at, id)`.
+
+Recovery runs in `afterStart`, not `beforeStart`: a timer that came due during downtime fires as
+soon as it is armed, and the agent collection refuses every operation until every module's
+`beforeStart` has finished, so firing that early was refused and waited a minute for its retry.

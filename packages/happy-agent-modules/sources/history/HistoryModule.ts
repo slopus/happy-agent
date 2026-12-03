@@ -2916,7 +2916,7 @@ export class HistoryModule implements AgentModule {
          * actual system-role message stays `role: "system"`. For user-role messages, provenance
          * metadata records who sent it while that metadata still exists: only a message positively
          * stamped as an end-user submission is recorded as `role: "user"`; everything else — a
-         * scheduled wake-up, a collaboration delivery, an unstamped message — is recorded as
+         * collaboration delivery, an unstamped message — is recorded as
          * `role: "agent"`, naming the specific sender when the metadata named one. This fails
          * closed: a forgetful path under-attributes rather than a synthetic message impersonating
          * the person.

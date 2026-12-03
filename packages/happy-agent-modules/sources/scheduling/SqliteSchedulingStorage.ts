@@ -9,17 +9,19 @@ import { Value } from "@sinclair/typebox/value";
 import type { Context } from "@steve.kite/stdlib";
 
 import {
-    schedulingSchedulePageQuerySchema,
-    schedulingScheduledMessageSchema,
+    MAX_SCHEDULING_TIMERS_PER_AGENT,
+    schedulingTimerSchema,
     schedulingWaitRecordSchema,
     schedulingWaitingRecordSchema,
-    type SchedulingSchedulePage,
-    type SchedulingSchedulePageQuery,
-    type SchedulingScheduledMessage,
+    type SchedulingTimer,
     type SchedulingWaitRecord,
     type SchedulingWaitingRecord,
 } from "./Scheduling.js";
-import { schedulingPendingQuerySchema, type SchedulingStore } from "./SchedulingStore.js";
+import {
+    schedulingPendingQuerySchema,
+    type SchedulingPendingQuery,
+    type SchedulingStore,
+} from "./SchedulingStore.js";
 
 /** Tables owned by SchedulingModule. Keys are intentionally append-only module migrations. */
 export const schedulingMigrations: readonly AgentModuleMigration[] = [
@@ -122,6 +124,34 @@ export const schedulingMigrations: readonly AgentModuleMigration[] = [
             );
         },
     ],
+    [
+        // Scheduled messages gave way to timers an agent sets for itself. Messages still pending
+        // are dropped with their table rather than turned into timers.
+        "006-timers-replace-scheduled-messages",
+        async (_ctx, database) => {
+            await agentDatabaseRun(database, sql`DROP TABLE IF EXISTS happy_scheduling_schedules`);
+            await agentDatabaseRun(
+                database,
+                sql`CREATE TABLE IF NOT EXISTS happy_scheduling_timers (
+                    id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL,
+                    due_at BIGINT NOT NULL,
+                    status TEXT NOT NULL,
+                    timer_json TEXT NOT NULL
+                )`,
+            );
+            await agentDatabaseRun(
+                database,
+                sql`CREATE INDEX IF NOT EXISTS happy_scheduling_timers_agent
+                    ON happy_scheduling_timers(agent_id, status, due_at, id)`,
+            );
+            await agentDatabaseRun(
+                database,
+                sql`CREATE INDEX IF NOT EXISTS happy_scheduling_timers_due
+                    ON happy_scheduling_timers(status, due_at, id)`,
+            );
+        },
+    ],
 ];
 
 export function createSqliteSchedulingStorage<
@@ -185,96 +215,87 @@ export function createSqliteSchedulingStorage<
         );
         return rows.map(({ agent_id }) => agent_id);
     };
-    const readSchedule = async (
-        ctx: Context,
-        id: string,
-    ): Promise<SchedulingScheduledMessage | undefined> => {
-        const rows = await agentDatabaseRows<ScheduleRow>(
+    const readTimer = async (ctx: Context, id: string): Promise<SchedulingTimer | undefined> => {
+        const rows = await agentDatabaseRows<TimerRow>(
             dbFor(ctx),
-            sql`SELECT schedule_json FROM happy_scheduling_schedules WHERE id = ${id} LIMIT 1`,
+            sql`SELECT timer_json FROM happy_scheduling_timers WHERE id = ${id} LIMIT 1`,
         );
-        return rows[0] === undefined ? undefined : scheduleOf(rows[0]);
+        return rows[0] === undefined ? undefined : timerOf(rows[0]);
     };
-    const writeSchedule = async (
-        ctx: Context,
-        schedule: SchedulingScheduledMessage,
-    ): Promise<void> => {
+    const writeTimer = async (ctx: Context, timer: SchedulingTimer): Promise<void> => {
         await agentDatabaseRun(
             dbFor(ctx),
-            sql`INSERT INTO happy_scheduling_schedules
-                (id, sender_agent_id, target_agent_id, due_at, status, schedule_json)
+            sql`INSERT INTO happy_scheduling_timers (id, agent_id, due_at, status, timer_json)
                 VALUES (
-                    ${schedule.id}, ${schedule.senderAgentId}, ${schedule.targetAgentId},
-                    ${schedule.dueAt}, ${schedule.status}, ${JSON.stringify(schedule)}
+                    ${timer.id}, ${timer.agentId}, ${timer.dueAt}, ${timer.status},
+                    ${JSON.stringify(timer)}
                 )
                 ON CONFLICT(id) DO UPDATE SET
-                    sender_agent_id = excluded.sender_agent_id,
-                    target_agent_id = excluded.target_agent_id,
+                    agent_id = excluded.agent_id,
                     due_at = excluded.due_at,
                     status = excluded.status,
-                    schedule_json = excluded.schedule_json`,
+                    timer_json = excluded.timer_json`,
         );
     };
-    const listSchedules = async (
-        ctx: Context,
-        query: SchedulingSchedulePageQuery,
-    ): Promise<SchedulingSchedulePage> => {
-        if (!Value.Check(schedulingSchedulePageQuerySchema, query)) {
-            throw new Error("Scheduling schedule page query is invalid.");
-        }
-        const limit = query.limit ?? 50;
-        const offset = cursorOffset(query.cursor);
-        const status = query.status === undefined ? sql`` : sql` AND status = ${query.status}`;
-        const sender =
-            query.senderAgentId === undefined
-                ? sql``
-                : sql` AND sender_agent_id = ${query.senderAgentId}`;
-        const target =
-            query.targetAgentId === undefined
-                ? sql``
-                : sql` AND target_agent_id = ${query.targetAgentId}`;
-        const rows = await agentDatabaseRows<ScheduleRow>(
+    const listAgentTimers = async (ctx: Context, agentId: string): Promise<SchedulingTimer[]> => {
+        const rows = await agentDatabaseRows<TimerRow>(
             dbFor(ctx),
-            sql`SELECT schedule_json FROM happy_scheduling_schedules
-                WHERE 1 = 1${status}${sender}${target}
+            sql`SELECT timer_json FROM happy_scheduling_timers
+                WHERE agent_id = ${agentId} AND status = 'pending'
                 ORDER BY due_at, id
-                LIMIT ${limit + 1} OFFSET ${offset}`,
+                LIMIT ${MAX_SCHEDULING_TIMERS_PER_AGENT + 1}`,
         );
-        const schedules = rows.slice(0, limit).map(scheduleOf);
-        return {
-            schedules,
-            limit,
-            ...(offset > 0 ? { previousCursor: String(Math.max(0, offset - limit)) } : {}),
-            ...(rows.length > limit ? { nextCursor: String(offset + schedules.length) } : {}),
-        };
+        return rows.map(timerOf);
     };
-    const listPendingSchedules = async (
+    const listPendingTimers = async (
         ctx: Context,
-        query: { readonly limit: number; readonly afterDueAt?: number },
-    ): Promise<SchedulingScheduledMessage[]> => {
+        query: SchedulingPendingQuery,
+    ): Promise<SchedulingTimer[]> => {
         if (!Value.Check(schedulingPendingQuerySchema, query)) {
             throw new Error("Scheduling pending query is invalid.");
         }
         const after =
-            query.afterDueAt === undefined ? sql`` : sql` AND due_at > ${query.afterDueAt}`;
-        const rows = await agentDatabaseRows<ScheduleRow>(
+            query.after === undefined
+                ? sql``
+                : sql` AND (due_at > ${query.after.dueAt}
+                    OR (due_at = ${query.after.dueAt} AND id > ${query.after.id}))`;
+        const rows = await agentDatabaseRows<TimerRow>(
             dbFor(ctx),
-            sql`SELECT schedule_json FROM happy_scheduling_schedules
+            sql`SELECT timer_json FROM happy_scheduling_timers
                 WHERE status = 'pending'${after}
                 ORDER BY due_at, id
                 LIMIT ${query.limit}`,
         );
-        return rows.map(scheduleOf);
+        return rows.map(timerOf);
+    };
+    const deleteSettledTimers = async (
+        ctx: Context,
+        agentId: string,
+        dueBefore: number,
+    ): Promise<void> => {
+        await agentDatabaseRun(
+            dbFor(ctx),
+            sql`DELETE FROM happy_scheduling_timers
+                WHERE agent_id = ${agentId} AND status != 'pending' AND due_at < ${dueBefore}`,
+        );
+    };
+    const deleteAgentTimers = async (ctx: Context, agentId: string): Promise<void> => {
+        await agentDatabaseRun(
+            dbFor(ctx),
+            sql`DELETE FROM happy_scheduling_timers WHERE agent_id = ${agentId}`,
+        );
     };
     return {
         readWait,
         writeWait,
         readActiveWait,
         listWaitingAgents,
-        readSchedule,
-        writeSchedule,
-        listSchedules,
-        listPendingSchedules,
+        readTimer,
+        writeTimer,
+        listAgentTimers,
+        listPendingTimers,
+        deleteSettledTimers,
+        deleteAgentTimers,
     };
 }
 
@@ -282,16 +303,16 @@ interface WaitRow {
     readonly record_json: string;
 }
 
-interface ScheduleRow {
-    readonly schedule_json: string;
+interface TimerRow {
+    readonly timer_json: string;
 }
 
-function scheduleOf(row: ScheduleRow): SchedulingScheduledMessage {
-    const schedule = parse(row.schedule_json, "scheduled message");
-    if (!Value.Check(schedulingScheduledMessageSchema, schedule)) {
-        throw new Error("Scheduling database returned an invalid scheduled message.");
+function timerOf(row: TimerRow): SchedulingTimer {
+    const timer = parse(row.timer_json, "timer");
+    if (!Value.Check(schedulingTimerSchema, timer)) {
+        throw new Error("Scheduling database returned an invalid timer.");
     }
-    return schedule as SchedulingScheduledMessage;
+    return timer as SchedulingTimer;
 }
 
 function parse(value: unknown, label: string): unknown {
@@ -301,12 +322,4 @@ function parse(value: unknown, label: string): unknown {
     } catch {
         throw new Error(`Scheduling ${label} contains invalid JSON.`);
     }
-}
-
-function cursorOffset(cursor: string | undefined): number {
-    if (cursor === undefined) return 0;
-    if (!/^(0|[1-9][0-9]*)$/.test(cursor)) throw new Error("Scheduling cursor is invalid.");
-    const offset = Number(cursor);
-    if (!Number.isSafeInteger(offset)) throw new Error("Scheduling cursor is too large.");
-    return offset;
 }

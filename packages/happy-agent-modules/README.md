@@ -156,7 +156,7 @@ its public methods, and its storage and event contracts.
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | [Tasks](sources/tasks/README.md)                  | Persistent owned conversations with dedicated folders, created by bots and rooting their own subtasks.           |
 | [Artifacts](sources/artifacts/README.md)          | A global, versioned catalog of published Markdown and HTML bundles, images, image series, videos, and documents. |
-| [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and messages it asks to be delivered to itself later.                           |
+| [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and timers that wake it later, once or repeatedly.                              |
 | [Workflows](sources/workflows/README.md)          | Run a sandboxed Python script that orchestrates agents, and inspect, wait for, resume or cancel it.              |
 | [Usage](sources/usage/README.md)                  | Advisory token and timing accounting for one agent and its tree, which never fails a turn.                       |
 | [Provider usage](sources/providerUsage/README.md) | Memory-only vendor quota readings for every configured provider, measured in band, polled hourly, and pushed.    |

@@ -140,11 +140,25 @@ function notice(sentences: readonly (string | undefined)[]): SessionSystemMessag
 /** `Their local time is now Tuesday 2026-11-10 18:30.`, or nothing without a zone. */
 function localTime(timeZone: string | undefined, at: number): string | undefined {
     if (timeZone === undefined) return undefined;
-    const local = new Date(at + offsetMinutes(timeZone, at) * 60_000);
+    return `Their local time is now ${wallClock(timeZone, at)}.`;
+}
+
+/**
+ * A moment as the person reads it, with the offset that makes it absolute:
+ * `Tuesday 2026-11-10 18:30 (UTC+1)`, or in UTC without a zone: `Tuesday 2026-11-10 17:30 (UTC)`.
+ */
+export function zonedTime(timeZone: string | undefined, at: number): string {
+    return `${wallClock(timeZone, at)} (${timeZone === undefined ? "UTC" : utcOffset(timeZone, at)})`;
+}
+
+/** `Tuesday 2026-11-10 18:30` in the zone, or in UTC without one. */
+function wallClock(timeZone: string | undefined, at: number): string {
+    const offset = timeZone === undefined ? 0 : offsetMinutes(timeZone, at);
+    const local = new Date(at + offset * 60_000);
     const day = DAYS[(local.getUTCDay() + 6) % 7];
     const date = local.toISOString().slice(0, 10);
     const time = local.toISOString().slice(11, 16);
-    return `Their local time is now ${day} ${date} ${time}.`;
+    return `${day} ${date} ${time}`;
 }
 
 /** `UTC+9`, `UTC+5:30`, `UTC-3:30`, or `UTC` for the zone at that moment. */

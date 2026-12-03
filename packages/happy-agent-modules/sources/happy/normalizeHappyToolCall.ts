@@ -108,8 +108,8 @@ const displayArgumentsSchema = Type.Object(
         pattern: Type.Optional(Type.String()),
         presenceId: Type.Optional(Type.String()),
         query: Type.Optional(Type.String()),
+        repeats: Type.Optional(Type.Boolean()),
         requestId: Type.Optional(nonEmptyString),
-        scheduleId: Type.Optional(nonEmptyString),
         secretId: Type.Optional(nonEmptyString),
         server: Type.Optional(nonEmptyString),
         session_id: Type.Optional(Type.Number()),
@@ -119,6 +119,7 @@ const displayArgumentsSchema = Type.Object(
         task_id: Type.Optional(nonEmptyString),
         task_ids: Type.Optional(Type.Array(nonEmptyString)),
         taskId: Type.Optional(nonEmptyString),
+        timerId: Type.Optional(nonEmptyString),
         title: Type.Optional(Type.String()),
         toAgentId: Type.Optional(nonEmptyString),
         tool: Type.Optional(Type.String()),
@@ -453,12 +454,12 @@ function workspaceAndServiceDescription(
             return "Waiting";
         case "wait_until":
             return namedDescription("Waiting until", formatScalar(args.at));
-        case "schedule_message":
-            return targetDescription("Scheduling a message for", args.agent_id ?? nested?.agent_id);
-        case "list_scheduled_messages":
-            return "Listing scheduled messages";
-        case "cancel_scheduled_message":
-            return targetDescription("Cancelling scheduled message", args.scheduleId);
+        case "set_timer":
+            return args.repeats === true ? "Setting a repeating timer" : "Setting a timer";
+        case "list_timers":
+            return "Listing timers";
+        case "cancel_timer":
+            return targetDescription("Cancelling timer", args.timerId);
         case "request_user_input":
             return "Waiting for your answer";
         case "cancel_ask":

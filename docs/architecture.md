@@ -324,7 +324,7 @@ entirely. See [Hiding providers](configuration.md#hiding-providers) and the
   Bedrock provider picks the Claude or Codex surface based on the model ID
   prefix.
 - **Common tools** belong to Happy Agent itself and are identical for every model:
-  scheduling (`wait`, `wait_until`, `schedule_message`), agent-tree usage,
+  scheduling (`wait`, `wait_until`, `set_timer`, `list_timers`, `cancel_timer`), agent-tree usage,
   provider usage, plugin tools, and user-input cancellation. They are assembled
   in exactly one place, so a model added later picks them up with no
   per-provider work.

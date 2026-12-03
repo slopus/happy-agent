@@ -133,8 +133,8 @@ That is an explicitly supported goal. The short version:
 - **One permission model everywhere.** No provider, tool name, or clever
   command phrasing widens what you may do. Escalation is per-action, reviewed,
   and scoped to that one execution.
-- **Durability is the default.** Sessions, transcripts, scheduled messages,
-  and waits survive daemon restarts. Design your work around resuming, not
+- **Durability is the default.** Sessions, transcripts, timers, and waits
+  survive daemon restarts. Design your work around resuming, not
   around finishing in one breath.
 - **A denial is an answer.** When a permission review refuses an action, do
   not pursue the same outcome by another route; take a materially safer

@@ -1,17 +1,13 @@
 import { Type, type Static } from "@sinclair/typebox";
 
 export const MAX_SCHEDULING_TIMESTAMP = 8_640_000_000_000_000;
-export const MAX_SCHEDULING_MESSAGE_LENGTH = 50_000;
-export const MAX_SCHEDULING_FAILURE_LENGTH = 2_000;
 export const MAX_SCHEDULING_DURATION_TEXT_LENGTH = 256;
-export const MAX_SCHEDULING_PAGE_SIZE = 100;
-export const MAX_SCHEDULING_CURSOR_LENGTH = 512;
+/** How many timers one agent may have pending at once. */
+export const MAX_SCHEDULING_TIMERS_PER_AGENT = 50;
 
 /**
- * Scheduling identities are cuid2s because a scheduled message is delivered into the recipient's
- * inbox under its own ID. Agent Base accepts a message once per identity, so the delivery of a
- * given scheduled message is idempotent by construction: a redelivery after a crash is recognised
- * as the same message rather than queued a second time.
+ * Scheduling identities are cuid2-shaped. A timer takes the identity of the durable tool call that
+ * set it, so a call replayed after a crash finds the timer it already set.
  */
 export const schedulingIdSchema = Type.String({
     minLength: 2,
@@ -20,7 +16,7 @@ export const schedulingIdSchema = Type.String({
 });
 export const schedulingAgentIdSchema = schedulingIdSchema;
 export const schedulingWaitIdSchema = schedulingIdSchema;
-export const schedulingMessageIdSchema = schedulingIdSchema;
+export const schedulingTimerIdSchema = schedulingIdSchema;
 export const schedulingEventIdSchema = schedulingIdSchema;
 
 export const schedulingTimestampSchema = Type.Integer({
@@ -161,122 +157,88 @@ export const schedulingWaitResultSchema = Type.Object(
     { additionalProperties: false },
 );
 
-export const schedulingScheduleStatusSchema = Type.Union([
+/**
+ * A timer is `pending` until it fires or is cancelled. A repeating timer stays `pending` and moves
+ * its due time forward each time it fires; only a one-shot timer becomes `fired`.
+ */
+export const schedulingTimerStatusSchema = Type.Union([
     Type.Literal("pending"),
-    Type.Literal("delivered"),
-    Type.Literal("undelivered"),
+    Type.Literal("fired"),
     Type.Literal("cancelled"),
 ]);
 
-export const schedulingScheduledMessageSchema = Type.Object(
+export const schedulingTimerSchema = Type.Object(
     {
-        id: schedulingMessageIdSchema,
-        senderAgentId: schedulingAgentIdSchema,
-        targetAgentId: schedulingAgentIdSchema,
-        message: Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_MESSAGE_LENGTH }),
+        id: schedulingTimerIdSchema,
+        agentId: schedulingAgentIdSchema,
+        /** How long after it is set, or after it last fired, the timer is due. */
+        intervalMs: Type.Integer({ minimum: 0, maximum: MAX_SCHEDULING_TIMESTAMP }),
+        repeats: Type.Boolean(),
         dueAt: schedulingTimestampSchema,
-        status: schedulingScheduleStatusSchema,
+        status: schedulingTimerStatusSchema,
         createdAt: schedulingTimestampSchema,
         updatedAt: schedulingTimestampSchema,
-        deliveredAt: Type.Optional(schedulingTimestampSchema),
-        failure: Type.Optional(
-            Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_FAILURE_LENGTH }),
-        ),
-        /** The client mutation the scheduling run answered, echoed by the run the message starts. */
-        mutationId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+        lastFiredAt: Type.Optional(schedulingTimestampSchema),
     },
     { additionalProperties: false },
 );
 
-export const schedulingScheduleInputSchema = Type.Union([
-    Type.Object(
-        {
-            id: Type.Optional(schedulingMessageIdSchema),
-            targetAgentId: Type.Optional(schedulingAgentIdSchema),
-            message: Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_MESSAGE_LENGTH }),
-            in: schedulingDurationSchema,
-        },
-        { additionalProperties: false },
-    ),
-    Type.Object(
-        {
-            id: Type.Optional(schedulingMessageIdSchema),
-            targetAgentId: Type.Optional(schedulingAgentIdSchema),
-            message: Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_MESSAGE_LENGTH }),
-            at: schedulingInstantSchema,
-        },
-        { additionalProperties: false },
-    ),
-]);
-
-/** The model addresses a recipient by Agent ID and never supplies a durable record identity. */
-export const schedulingScheduleToolInputSchema = Type.Union([
-    Type.Object(
-        {
-            agent_id: schedulingAgentIdSchema,
-            message: Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_MESSAGE_LENGTH }),
-            in: schedulingDurationSchema,
-        },
-        { additionalProperties: false },
-    ),
-    Type.Object(
-        {
-            agent_id: schedulingAgentIdSchema,
-            message: Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_MESSAGE_LENGTH }),
-            at: schedulingInstantSchema,
-        },
-        { additionalProperties: false },
-    ),
-]);
-
-export const schedulingCancelInputSchema = Type.Object(
-    { scheduleId: schedulingMessageIdSchema },
-    { additionalProperties: false },
-);
-
-export const schedulingSchedulePageQuerySchema = Type.Object(
+export const schedulingTimerInputSchema = Type.Object(
     {
-        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_SCHEDULING_PAGE_SIZE })),
-        cursor: Type.Optional(
-            Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_CURSOR_LENGTH }),
-        ),
-        status: Type.Optional(schedulingScheduleStatusSchema),
-        senderAgentId: Type.Optional(schedulingAgentIdSchema),
-        targetAgentId: Type.Optional(schedulingAgentIdSchema),
+        id: Type.Optional(schedulingTimerIdSchema),
+        in: schedulingDurationSchema,
+        repeats: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
 );
 
-export const schedulingScheduleToolPageQuerySchema = Type.Object(
+/** The model never supplies the timer identity, which comes from the durable tool call. */
+export const schedulingTimerToolInputSchema = Type.Omit(schedulingTimerInputSchema, ["id"]);
+
+export const schedulingCancelTimerInputSchema = Type.Object(
+    { timerId: schedulingTimerIdSchema },
+    { additionalProperties: false },
+);
+
+/**
+ * A pending timer as its agent reads it: when it fires next, in the person's local time, and how
+ * long that is from now.
+ */
+export const schedulingTimerViewSchema = Type.Object(
     {
-        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_SCHEDULING_PAGE_SIZE })),
-        cursor: Type.Optional(
-            Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_CURSOR_LENGTH }),
-        ),
-        status: Type.Optional(schedulingScheduleStatusSchema),
+        timerId: schedulingTimerIdSchema,
+        nextAt: Type.String({ minLength: 1, maxLength: 128 }),
+        nextIn: Type.String({ minLength: 1, maxLength: 64 }),
     },
     { additionalProperties: false },
 );
 
-export const schedulingSchedulePageSchema = Type.Object(
+export const schedulingTimerListEntrySchema = Type.Object(
     {
-        schedules: Type.Array(schedulingScheduledMessageSchema, {
-            maxItems: MAX_SCHEDULING_PAGE_SIZE,
-        }),
-        limit: Type.Integer({ minimum: 1, maximum: MAX_SCHEDULING_PAGE_SIZE }),
-        nextCursor: Type.Optional(
-            Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_CURSOR_LENGTH }),
-        ),
-        previousCursor: Type.Optional(
-            Type.String({ minLength: 1, maxLength: MAX_SCHEDULING_CURSOR_LENGTH }),
-        ),
+        timerId: schedulingTimerIdSchema,
+        nextAt: Type.String({ minLength: 1, maxLength: 128 }),
+        nextIn: Type.String({ minLength: 1, maxLength: 64 }),
+        repeats: Type.Boolean(),
+    },
+    { additionalProperties: false },
+);
+
+export const schedulingTimerListSchema = Type.Array(schedulingTimerListEntrySchema, {
+    maxItems: MAX_SCHEDULING_TIMERS_PER_AGENT,
+});
+
+/** What cancelling a timer found: whether it was still pending, and how it stands now. */
+export const schedulingTimerCancellationSchema = Type.Object(
+    {
+        timerId: schedulingTimerIdSchema,
+        status: schedulingTimerStatusSchema,
+        cancelled: Type.Boolean(),
     },
     { additionalProperties: false },
 );
 
 export type SchedulingAgentId = Static<typeof schedulingAgentIdSchema>;
 export type SchedulingWaitId = Static<typeof schedulingWaitIdSchema>;
-export type SchedulingMessageId = Static<typeof schedulingMessageIdSchema>;
 export type SchedulingEventId = Static<typeof schedulingEventIdSchema>;
 export type SchedulingDuration = Static<typeof schedulingDurationSchema>;
 export type SchedulingInstant = Static<typeof schedulingInstantSchema>;
@@ -291,11 +253,13 @@ export type SchedulingWaitRecord = Static<typeof schedulingWaitRecordSchema>;
 export type SchedulingWaitingRecord = Static<typeof schedulingWaitingRecordSchema>;
 export type SchedulingSuspendedRecord = Static<typeof schedulingSuspendedRecordSchema>;
 export type SchedulingWaitResult = Static<typeof schedulingWaitResultSchema>;
-export type SchedulingScheduleStatus = Static<typeof schedulingScheduleStatusSchema>;
-export type SchedulingScheduledMessage = Static<typeof schedulingScheduledMessageSchema>;
-export type SchedulingScheduleInput = Static<typeof schedulingScheduleInputSchema>;
-export type SchedulingScheduleToolInput = Static<typeof schedulingScheduleToolInputSchema>;
-export type SchedulingCancelInput = Static<typeof schedulingCancelInputSchema>;
-export type SchedulingSchedulePageQuery = Static<typeof schedulingSchedulePageQuerySchema>;
-export type SchedulingScheduleToolPageQuery = Static<typeof schedulingScheduleToolPageQuerySchema>;
-export type SchedulingSchedulePage = Static<typeof schedulingSchedulePageSchema>;
+export type SchedulingTimerId = Static<typeof schedulingTimerIdSchema>;
+export type SchedulingTimerStatus = Static<typeof schedulingTimerStatusSchema>;
+export type SchedulingTimer = Static<typeof schedulingTimerSchema>;
+export type SchedulingTimerInput = Static<typeof schedulingTimerInputSchema>;
+export type SchedulingTimerToolInput = Static<typeof schedulingTimerToolInputSchema>;
+export type SchedulingCancelTimerInput = Static<typeof schedulingCancelTimerInputSchema>;
+export type SchedulingTimerView = Static<typeof schedulingTimerViewSchema>;
+export type SchedulingTimerListEntry = Static<typeof schedulingTimerListEntrySchema>;
+export type SchedulingTimerList = Static<typeof schedulingTimerListSchema>;
+export type SchedulingTimerCancellation = Static<typeof schedulingTimerCancellationSchema>;

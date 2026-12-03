@@ -10,33 +10,28 @@ import {
     type AnyAgentTool,
 } from "@slopus/happy-agent-base";
 import type { SessionToolResultMessage } from "@slopus/happy-providers";
-import { type TSchema } from "@sinclair/typebox";
+import { Type, type TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { afterCommit, detach, shutdown, type Context } from "@steve.kite/stdlib";
 
-import type { BotSettingsModule } from "../botSettings/index.js";
-import type { HistoryModule } from "../history/index.js";
-import { senderAgentIdMetadata } from "../impl/messageOrigin.js";
-import { mutationIdMetadata } from "../impl/mutationEcho.js";
+import type { UserEnvironmentModule } from "../userEnvironment/index.js";
 import {
-    MAX_SCHEDULING_FAILURE_LENGTH,
-    MAX_SCHEDULING_MESSAGE_LENGTH,
-    MAX_SCHEDULING_PAGE_SIZE,
+    MAX_SCHEDULING_TIMERS_PER_AGENT,
     schedulingAgentIdSchema,
-    schedulingCancelInputSchema,
-    schedulingMessageIdSchema,
-    schedulingScheduleInputSchema,
-    schedulingSchedulePageQuerySchema,
+    schedulingCancelTimerInputSchema,
+    schedulingTimerIdSchema,
+    schedulingTimerInputSchema,
     schedulingTimestampSchema,
     schedulingWaitIdSchema,
     schedulingWaitInputSchema,
     schedulingWaitUntilInputSchema,
-    type SchedulingCancelInput,
-    type SchedulingScheduleInput,
-    type SchedulingSchedulePage,
-    type SchedulingSchedulePageQuery,
-    type SchedulingScheduledMessage,
+    type SchedulingCancelTimerInput,
     type SchedulingSuspendedRecord,
+    type SchedulingTimer,
+    type SchedulingTimerCancellation,
+    type SchedulingTimerInput,
+    type SchedulingTimerListEntry,
+    type SchedulingTimerView,
     type SchedulingWaitInput,
     type SchedulingWaitRecord,
     type SchedulingWaitResult,
@@ -52,8 +47,8 @@ import {
     type SchedulingUnsubscribe,
 } from "./SchedulingEvent.js";
 import {
-    assertSchedulingPage,
-    assertSchedulingScheduledMessage,
+    assertSchedulingPendingTimers,
+    assertSchedulingTimer,
     assertSchedulingWaitRecord,
     assertSchedulingWaitResult,
     MAX_SCHEDULING_RECOVERY_BATCH,
@@ -64,38 +59,49 @@ import {
     type SchedulingSuspensionOutcome,
 } from "./SchedulingSuspensions.js";
 import { SchedulingAlarm } from "./SchedulingAlarm.js";
-import { cancellationText, schedulePageText, scheduleText, waitText } from "./schedulingFormat.js";
-import { durationMilliseconds, humanDuration, instantMilliseconds } from "./schedulingTime.js";
+import {
+    timerCancellationText,
+    timerFiredText,
+    utcTimeText,
+    waitText,
+} from "./schedulingFormat.js";
+import {
+    countdownText,
+    durationMilliseconds,
+    humanDuration,
+    instantMilliseconds,
+} from "./schedulingTime.js";
 import { createSqliteSchedulingStorage, schedulingMigrations } from "./SqliteSchedulingStorage.js";
-import { cancelScheduledMessageTool } from "./tools/cancel_scheduled_message.js";
-import { listScheduledMessagesTool } from "./tools/list_scheduled_messages.js";
-import { scheduleMessageTool } from "./tools/schedule_message.js";
+import { cancelTimerTool } from "./tools/cancel_timer.js";
+import { listTimersTool } from "./tools/list_timers.js";
+import { setTimerTool } from "./tools/set_timer.js";
 import { waitTool } from "./tools/wait.js";
 import { waitUntilTool } from "./tools/wait_until.js";
 
 const DAY = 24 * 60 * 60 * 1_000;
 
+/** An agent's metadata once it has been archived. */
+const archivedAgentMetadataSchema = Type.Object({ archivedAt: Type.Number() });
+
 /** The longest a single `wait` or `wait_until` may hold an agent. */
 export const MAX_SCHEDULING_WAIT_DURATION = DAY;
-/** The furthest ahead a message may be scheduled. */
+/** The longest a timer may run before it fires, and the longest a repeating timer's period. */
 export const MAX_SCHEDULING_HORIZON = DAY;
-/** How many scheduled messages one page returns when the caller does not ask for fewer. */
-export const SCHEDULING_PAGE_SIZE = 50;
-/** The character budget every model-facing scheduling result is trimmed to fit. */
-export const SCHEDULING_OUTPUT_CHARACTERS = 8_000;
-
-/** Why a governed agent's message for an agent outside its bot does not go. */
-const OUTSIDE_BOT_REFUSAL =
-    "This bot's settings let its agents schedule messages only for the bot's own agents.";
+/** The shortest period a repeating timer may have. */
+export const MIN_SCHEDULING_REPEAT = 60_000;
+/** How long a fired or cancelled timer is kept before the agent's next timer forgets it. */
+const SETTLED_TIMER_RETENTION = DAY;
+/** How long a timer whose firing failed waits before it tries again. */
+const FIRE_RETRY_DELAY = 60_000;
 
 /**
- * Waiting, and messages that arrive later.
+ * Waiting, and timers an agent sets for itself.
  *
- * Scheduling keeps its own time. Nothing outside it holds the alarms, decides when a message is
- * due, or performs the delivery: the module writes a durable row, arms its own timer, and when
- * that timer fires it puts the message in the recipient's inbox itself through the agent
- * collection. A restart re-arms every pending row from the table, which is the only place the
- * work is really recorded — the timers are just this process's memory of it.
+ * Scheduling keeps its own time. Nothing outside it holds the alarms, decides when a timer is
+ * due, or wakes the agent: the module writes a durable row, arms its own alarm, and when that
+ * alarm goes off it steers a notice into the agent itself through the agent collection. A restart
+ * re-arms every pending row from the table, which is the only place the work is really recorded —
+ * the alarms are just this process's memory of it.
  *
  * A wait is the same idea seen from the other side. The row says what is being waited for and
  * until when; the suspension holding the tool call is ephemeral. Any message into the agent's
@@ -113,31 +119,30 @@ export class SchedulingModule implements AgentModule {
     readonly #transactionalListeners = new Set<SchedulingEventListener>();
     readonly #postCommitListeners = new Set<SchedulingEventListener>();
 
-    /** Live alarms for pending messages, and the deliveries currently in flight. */
+    /**
+     * Live alarms for pending timers, the timers currently firing, and those whose alarm went off
+     * again while they were, which fire once the current firing is over.
+     */
     readonly #alarms = new Map<string, SchedulingAlarm>();
-    readonly #delivering = new Set<string>();
+    readonly #firing = new Set<string>();
+    readonly #refiring = new Set<string>();
 
-    readonly #botSettings: BotSettingsModule | undefined;
-    readonly #history: HistoryModule | undefined;
+    readonly #userEnvironment: UserEnvironmentModule | undefined;
     #agents: AgentSystemRef | undefined;
     #ownCtx: Context | undefined;
 
     /**
-     * @param botSettings Whether a bot keeps the agents it governs from scheduling messages for
-     * agents outside its own tree. It is checked when a message is scheduled and again when it is
-     * due, so a bot restricted in between does not deliver what it promised before.
-     * @param history The mutation the scheduling run answers, kept with the schedule and carried
-     * on the message when it is due. Without it, scheduled messages carry none.
+     * @param userEnvironment The person's time zone, in which a timer's times are written.
+     * Without it, they are written in UTC.
      */
-    constructor(botSettings?: BotSettingsModule, history?: HistoryModule) {
-        this.#botSettings = botSettings;
-        this.#history = history;
+    constructor(userEnvironment?: UserEnvironmentModule) {
+        this.#userEnvironment = userEnvironment;
     }
 
     /**
-     * Take the agent collection, then re-arm everything the last process left pending.
+     * Take the agent collection.
      *
-     * Delivery outlives the call that scheduled it, and settling a wait outlives the call that
+     * A timer fires long after the call that set it, and settling a wait outlives the call that
      * ended it, so both run on a context of the module's own derived here rather than on a tool
      * call's, which may be gone by then.
      */
@@ -146,7 +151,7 @@ export class SchedulingModule implements AgentModule {
         agents: AgentSystemRef,
     ): Promise<AgentModuleHooks> => {
         this.#agents = agents;
-        // Detaching drops the database along with the caller's lifetime, and delivery and wait
+        // Detaching drops the database along with the caller's lifetime, and firing and wait
         // settlement need it for the rest of the process's life, so it is carried onto the
         // module's own context.
         const database = agentDatabase(ctx);
@@ -154,27 +159,48 @@ export class SchedulingModule implements AgentModule {
             throw new Error("Scheduling was started without an agent database.");
         }
         this.#ownCtx = withAgentDatabase(detach(ctx).named("scheduling"), database);
-        await this.#recoverPending(ctx);
         return this.#hooks;
     };
 
     readonly #hooks: AgentModuleHooks = {
-        tools: async (ctx: Context, scope: AgentModuleScope): Promise<readonly AnyAgentTool[]> => {
+        // Re-arm everything the last process left pending. A timer that came due while the daemon
+        // was down fires as soon as it is armed, and firing asks the agent collection about its
+        // agent, which admits nothing until every module's beforeStart has finished.
+        afterStart: async (ctx: Context): Promise<void> => {
+            await this.#recoverPending(ctx);
+        },
+        // A timer only ever wakes the agent that set it, so every agent, subtask or not, has them.
+        tools: (_ctx: Context, scope: AgentModuleScope): readonly AnyAgentTool[] => {
             this.#assertAgentId(scope.agent.id, "tool agent");
-            const tools: AnyAgentTool[] = [
+            return [
                 waitTool(this, scope.agent.id),
                 waitUntilTool(this, scope.agent.id),
+                setTimerTool(this, scope.agent.id),
+                listTimersTool(this, scope.agent.id),
+                cancelTimerTool(this, scope.agent.id),
             ];
-            // A subagent answers whoever created it and then stops; a message it scheduled would
-            // arrive for an agent that is no longer anyone's correspondent.
-            if ((await this.#requireAgents().parentOf(ctx, scope.agent.id)) === null) {
-                tools.push(
-                    scheduleMessageTool(this, scope.agent.id),
-                    listScheduledMessagesTool(this, scope.agent.id),
-                    cancelScheduledMessageTool(this, scope.agent.id),
-                );
-            }
-            return tools;
+        },
+        // An archived agent is done working, so nothing it set may wake it again.
+        agentArchivedTransact: async (
+            ctx: Context,
+            _scope: AgentModuleSystemScope,
+            agent: AgentModuleAgentLifecycle,
+        ): Promise<void> => {
+            if (!Value.Check(schedulingAgentIdSchema, agent.id)) return;
+            await ctx.inTx(async (txCtx) => {
+                await this.#cancelAgentTimers(txCtx, agent.id);
+            });
+        },
+        // An erased agent leaves nothing behind, including the timers it set.
+        agentErasedTransact: async (
+            ctx: Context,
+            _scope: AgentModuleSystemScope,
+            agent: AgentModuleAgentLifecycle,
+        ): Promise<void> => {
+            if (!Value.Check(schedulingAgentIdSchema, agent.id)) return;
+            await ctx.inTx(async (txCtx) => {
+                await this.#store.deleteAgentTimers(txCtx, agent.id);
+            });
         },
         // An agent left holding a waiting row is restored as the collection starts, even when it
         // owes no work: an orphaned row must stop reporting its interval then, not whenever
@@ -289,161 +315,140 @@ export class SchedulingModule implements AgentModule {
         this.#suspensions.interrupt(agentId);
     }
 
-    /** Promise a message to any agent whose ID the sender knows, including itself. */
-    async schedule(
+    /**
+     * Set a timer for an agent itself: it fires `in` from now, and a repeating one fires again
+     * every `in` after that until it is cancelled.
+     */
+    async setTimer(
         ctx: Context,
         agentId: string,
-        input: SchedulingScheduleInput,
-    ): Promise<SchedulingScheduledMessage> {
+        input: SchedulingTimerInput,
+    ): Promise<SchedulingTimer> {
         this.#assertAgentId(agentId, "acting agent");
-        this.#assertInput(schedulingScheduleInputSchema, input, "schedule message");
-        if (input.message.length > MAX_SCHEDULING_MESSAGE_LENGTH) {
+        this.#assertInput(schedulingTimerInputSchema, input, "timer");
+        const intervalMs = durationMilliseconds(input.in);
+        const repeats = input.repeats ?? false;
+        if (intervalMs > MAX_SCHEDULING_HORIZON) {
             throw new Error(
-                `A scheduled message cannot exceed ${MAX_SCHEDULING_MESSAGE_LENGTH} characters.`,
+                `That is longer than the ${humanDuration(MAX_SCHEDULING_HORIZON)} limit.`,
             );
         }
-        const targetAgentId = input.targetAgentId ?? agentId;
-        this.#assertAgentId(targetAgentId, "target agent");
-        if (!(await this.#mayReach(ctx, agentId, targetAgentId))) {
-            throw new Error(OUTSIDE_BOT_REFUSAL);
+        if (repeats && intervalMs < MIN_SCHEDULING_REPEAT) {
+            throw new Error(
+                `A repeating timer needs at least ${humanDuration(MIN_SCHEDULING_REPEAT)}.`,
+            );
         }
-        const mutationId = await this.#history?.runMutationId(ctx, agentId);
-        const schedule = await ctx.inTx(async (txCtx) => {
+        const timer = await ctx.inTx(async (txCtx) => {
             const id = input.id ?? this.#newId();
-            const existing = await this.#readSchedule(txCtx, id);
+            const existing = await this.#readTimer(txCtx, id);
             if (existing !== undefined) {
                 // The same durable tool call, running a second time after a restart.
                 if (
-                    existing.senderAgentId !== agentId ||
-                    existing.targetAgentId !== targetAgentId ||
-                    existing.message !== input.message
+                    existing.agentId !== agentId ||
+                    existing.intervalMs !== intervalMs ||
+                    existing.repeats !== repeats
                 ) {
-                    throw new Error(`Scheduled message "${id}" already exists.`);
+                    throw new Error(`Timer "${id}" already exists.`);
                 }
                 return existing;
             }
             const now = this.#now();
-            const dueAt =
-                "in" in input
-                    ? this.#dueFromDuration(
-                          now,
-                          durationMilliseconds(input.in),
-                          MAX_SCHEDULING_HORIZON,
-                      )
-                    : this.#dueFromInstant(
-                          now,
-                          instantMilliseconds(input.at),
-                          MAX_SCHEDULING_HORIZON,
-                      );
-            const created: SchedulingScheduledMessage = {
+            await this.#store.deleteSettledTimers(txCtx, agentId, now - SETTLED_TIMER_RETENTION);
+            const pending = await this.#readPendingTimers(txCtx, agentId);
+            if (pending.length >= MAX_SCHEDULING_TIMERS_PER_AGENT) {
+                throw new Error(
+                    `You already have ${MAX_SCHEDULING_TIMERS_PER_AGENT} timers. Cancel one first.`,
+                );
+            }
+            const created: SchedulingTimer = {
                 id,
-                senderAgentId: agentId,
-                targetAgentId,
-                message: input.message,
-                dueAt,
+                agentId,
+                intervalMs,
+                repeats,
+                dueAt: this.#dueAt(now + intervalMs),
                 status: "pending",
                 createdAt: now,
                 updatedAt: now,
-                ...mutationIdMetadata(mutationId),
             };
-            await this.#writeSchedule(txCtx, created);
+            await this.#writeTimer(txCtx, created);
             await this.#announce(
                 txCtx,
-                this.#event({
-                    type: "message_scheduled",
-                    agentId,
-                    schedule: created,
-                }),
+                this.#event({ type: "timer_set", agentId, timer: created }),
             );
             afterCommit(txCtx, () => {
                 this.#arm(created);
             });
             return created;
         });
-        return structuredClone(schedule);
+        return structuredClone(timer);
     }
 
-    /** Withdraw a message the sender promised, if it has not already left. */
-    async cancelSchedule(
+    /** Cancel one of an agent's own timers. One that already fired or was cancelled stays so. */
+    async cancelTimer(
         ctx: Context,
         agentId: string,
-        input: SchedulingCancelInput,
-    ): Promise<SchedulingScheduledMessage> {
+        input: SchedulingCancelTimerInput,
+    ): Promise<SchedulingTimerCancellation> {
         this.#assertAgentId(agentId, "acting agent");
-        this.#assertInput(schedulingCancelInputSchema, input, "schedule cancellation");
+        this.#assertInput(schedulingCancelTimerInputSchema, input, "timer cancellation");
         return await ctx.inTx(async (txCtx) => {
-            const before = await this.#readRequiredSchedule(txCtx, input.scheduleId);
-            if (before.senderAgentId !== agentId) {
-                throw new Error(`Scheduled message "${input.scheduleId}" does not exist.`);
+            const before = await this.#readTimer(txCtx, input.timerId);
+            if (before === undefined || before.agentId !== agentId) {
+                throw new Error(`Timer "${input.timerId}" does not exist.`);
             }
-            if (before.status !== "pending") return structuredClone(before);
-            const cancelled: SchedulingScheduledMessage = {
-                ...before,
-                status: "cancelled",
-                updatedAt: this.#now(),
-            };
-            await this.#writeSchedule(txCtx, cancelled);
-            await this.#announce(
-                txCtx,
-                this.#event({
-                    type: "scheduled_message_cancelled",
-                    agentId,
-                    schedule: cancelled,
-                }),
-            );
-            afterCommit(txCtx, () => {
-                this.#disarm(cancelled.id);
-            });
-            return structuredClone(cancelled);
+            if (before.status !== "pending") {
+                return { timerId: before.id, status: before.status, cancelled: false };
+            }
+            await this.#cancel(txCtx, before);
+            return { timerId: before.id, status: "cancelled", cancelled: true };
         });
     }
 
-    /** One bounded page of the messages this agent promised, in due order. */
-    async listSchedulePage(
+    /** An agent's pending timers, soonest first. */
+    async listTimers(ctx: Context, agentId: string): Promise<readonly SchedulingTimer[]> {
+        this.#assertAgentId(agentId, "acting agent");
+        return await ctx.inTx(async (txCtx) =>
+            structuredClone(await this.#readPendingTimers(txCtx, agentId)),
+        );
+    }
+
+    /** One of an agent's own timers, whatever became of it, while it is still kept. */
+    async getTimer(
         ctx: Context,
         agentId: string,
-        query: SchedulingSchedulePageQuery = {},
-    ): Promise<SchedulingSchedulePage> {
+        timerId: string,
+    ): Promise<SchedulingTimer | undefined> {
         this.#assertAgentId(agentId, "acting agent");
-        this.#assertInput(schedulingSchedulePageQuerySchema, query, "schedule page query");
-        const limit = Math.min(query.limit ?? SCHEDULING_PAGE_SIZE, SCHEDULING_PAGE_SIZE);
+        this.#assertId(timerId, "timer");
         return await ctx.inTx(async (txCtx) => {
-            const page = await this.#store.listSchedules(txCtx, {
-                ...query,
-                limit,
-                senderAgentId: agentId,
-            });
-            assertSchedulingPage(page, limit);
-            for (const schedule of page.schedules) {
-                assertSchedulingScheduledMessage(schedule);
-                if (schedule.senderAgentId !== agentId) {
-                    throw new Error("Scheduling returned a message belonging to another agent.");
-                }
-            }
-            return structuredClone(page);
+            const timer = await this.#readTimer(txCtx, timerId);
+            return timer?.agentId === agentId ? structuredClone(timer) : undefined;
         });
     }
 
-    /** One scheduled message, readable by the agent that sent it and the agent it is for. */
-    async getSchedule(
-        ctx: Context,
-        agentId: string,
-        scheduleId: string,
-    ): Promise<SchedulingScheduledMessage | undefined> {
-        this.#assertAgentId(agentId, "acting agent");
-        this.#assertId(scheduleId, "schedule");
-        return await ctx.inTx(async (txCtx) => {
-            const schedule = await this.#readSchedule(txCtx, scheduleId);
-            if (schedule === undefined) return undefined;
-            if (schedule.senderAgentId !== agentId && schedule.targetAgentId !== agentId) {
-                return undefined;
-            }
-            return structuredClone(schedule);
-        });
+    /** When a pending timer fires next, in the person's local time, and how long that is from now. */
+    async timerView(ctx: Context, timer: SchedulingTimer): Promise<SchedulingTimerView> {
+        assertSchedulingTimer(timer);
+        return {
+            timerId: timer.id,
+            nextAt: await this.#timeText(ctx, timer.agentId, timer.dueAt),
+            nextIn: countdownText(timer.dueAt - this.#now()),
+        };
+    }
+
+    /** An agent's pending timers as it reads them, soonest first. */
+    async listTimerViews(ctx: Context, agentId: string): Promise<SchedulingTimerListEntry[]> {
+        const timers = await this.listTimers(ctx, agentId);
+        const views: SchedulingTimerListEntry[] = [];
+        for (const timer of timers) {
+            views.push({ ...(await this.timerView(ctx, timer)), repeats: timer.repeats });
+        }
+        return views;
     }
 
     /** Drop every live alarm and wake every suspended wait, for a process that is shutting down. */
     stop(): void {
+        this.#refiring.clear();
         for (const id of [...this.#alarms.keys()]) this.#disarm(id);
         this.#suspensions.interruptAll();
     }
@@ -453,19 +458,8 @@ export class SchedulingModule implements AgentModule {
         return waitText(result);
     }
 
-    formatScheduleForModel(schedule: SchedulingScheduledMessage): string {
-        assertSchedulingScheduledMessage(schedule);
-        return scheduleText(schedule);
-    }
-
-    formatCancellationForModel(schedule: SchedulingScheduledMessage): string {
-        assertSchedulingScheduledMessage(schedule);
-        return cancellationText(schedule);
-    }
-
-    formatSchedulePageForModel(page: SchedulingSchedulePage): string {
-        assertSchedulingPage(page, MAX_SCHEDULING_PAGE_SIZE);
-        return schedulePageText(page, SCHEDULING_OUTPUT_CHARACTERS).text;
+    formatCancellationForModel(result: SchedulingTimerCancellation): string {
+        return timerCancellationText(result);
     }
 
     /**
@@ -624,140 +618,161 @@ export class SchedulingModule implements AgentModule {
         }
     }
 
-    /** Re-arm every message the previous process left pending, oldest due time first. */
+    /** Re-arm every timer the previous process left pending, oldest due time first. */
     async #recoverPending(ctx: Context): Promise<void> {
-        let afterDueAt: number | undefined;
+        // Paged on due time and ID together, since many timers may share one due millisecond.
+        let after: { readonly dueAt: number; readonly id: string } | undefined;
         for (;;) {
             const pending = await ctx.inTx(
                 async (txCtx) =>
-                    await this.#store.listPendingSchedules(txCtx, {
+                    await this.#store.listPendingTimers(txCtx, {
                         limit: MAX_SCHEDULING_RECOVERY_BATCH,
-                        ...(afterDueAt === undefined ? {} : { afterDueAt }),
+                        ...(after === undefined ? {} : { after }),
                     }),
             );
-            for (const schedule of pending) {
-                assertSchedulingScheduledMessage(schedule);
-                this.#arm(schedule);
+            for (const timer of pending) {
+                assertSchedulingTimer(timer);
+                this.#arm(timer);
             }
             const last = pending.at(-1);
             if (last === undefined || pending.length < MAX_SCHEDULING_RECOVERY_BATCH) return;
-            // Paging by due time skips the remainder of a shared millisecond rather than looping
-            // on it forever; those few are re-armed by the next start.
-            afterDueAt = last.dueAt;
+            after = { dueAt: last.dueAt, id: last.id };
         }
     }
 
-    /** Hold one alarm per pending message, replacing any alarm already held for it. */
-    #arm(schedule: SchedulingScheduledMessage): void {
-        this.#disarm(schedule.id);
-        if (schedule.status !== "pending") return;
+    /** Hold one alarm per pending timer, replacing any alarm already held for it. */
+    #arm(timer: SchedulingTimer): void {
+        if (timer.status !== "pending") {
+            this.#disarm(timer.id);
+            return;
+        }
+        this.#armAt(timer.id, timer.dueAt);
+    }
+
+    /** Try a timer at a moment, whatever its row says; firing reads the row and decides. */
+    #armAt(timerId: string, dueAt: number): void {
+        this.#disarm(timerId);
         this.#alarms.set(
-            schedule.id,
-            new SchedulingAlarm(schedule.dueAt, () => {
-                this.#alarms.delete(schedule.id);
-                void this.#deliver(schedule.id);
+            timerId,
+            new SchedulingAlarm(dueAt, () => {
+                this.#alarms.delete(timerId);
+                void this.#fire(timerId);
             }),
         );
     }
 
-    #disarm(scheduleId: string): void {
-        this.#alarms.get(scheduleId)?.cancel();
-        this.#alarms.delete(scheduleId);
+    #disarm(timerId: string): void {
+        this.#alarms.get(timerId)?.cancel();
+        this.#alarms.delete(timerId);
     }
 
     /**
-     * Put a due message in its recipient's inbox, then record what became of it.
+     * Wake the agent a due timer belongs to, and move the timer on, in one transaction.
      *
-     * The delivery itself happens outside every transaction, because a database cannot roll a
-     * message back out of an agent's conversation. It is safe to repeat: Agent Base accepts a
-     * given message ID once, so a redelivery after a crash is recognised rather than duplicated.
+     * The notice is steered rather than sent: an idle agent starts a turn, a busy one reads it in
+     * the turn it is already taking, and a wait it is holding ends. It is accepted in the same
+     * transaction that records the firing, so the agent is woken and the timer moved on, or
+     * neither. A repeating timer is next due one period after it actually fired, so a daemon that
+     * was down through several periods fires it once rather than catching up on each.
      */
-    async #deliver(scheduleId: string): Promise<void> {
-        if (this.#delivering.has(scheduleId)) return;
-        this.#delivering.add(scheduleId);
+    async #fire(timerId: string): Promise<void> {
+        // An alarm armed while this timer is still firing, already due, must not be lost: it
+        // fires as soon as the current firing is over.
+        if (this.#firing.has(timerId)) {
+            this.#refiring.add(timerId);
+            return;
+        }
+        this.#firing.add(timerId);
         const ctx = this.#requireOwnContext();
         try {
-            const due = await ctx.inTx(
-                async (txCtx) => await this.#readSchedule(txCtx, scheduleId),
-            );
-            if (due === undefined || due.status !== "pending") return;
-            if (this.#now() < due.dueAt) {
-                this.#arm(due);
-                return;
-            }
-            const failure = await this.#send(ctx, due);
             await ctx.inTx(async (txCtx) => {
-                const before = await this.#readSchedule(txCtx, scheduleId);
-                if (before === undefined || before.status !== "pending") return;
-                const at = Math.max(this.#now(), before.dueAt);
-                const settled: SchedulingScheduledMessage =
-                    failure === undefined
-                        ? { ...before, status: "delivered", updatedAt: at, deliveredAt: at }
-                        : { ...before, status: "undelivered", updatedAt: at, failure };
-                await this.#writeSchedule(txCtx, settled);
+                const due = await this.#readTimer(txCtx, timerId);
+                if (due === undefined || due.status !== "pending") return;
+                const now = this.#now();
+                if (now < due.dueAt) {
+                    afterCommit(txCtx, () => {
+                        this.#arm(due);
+                    });
+                    return;
+                }
+                const agents = this.#requireAgents();
+                const config = await agents.config(txCtx, due.agentId);
+                if (
+                    config === undefined ||
+                    Value.Check(archivedAgentMetadataSchema, config.metadata)
+                ) {
+                    await this.#cancel(txCtx, due);
+                    return;
+                }
+                const at = await this.#timeText(txCtx, due.agentId, now);
+                await agents.steer(
+                    txCtx,
+                    due.agentId,
+                    {
+                        role: "system",
+                        content: [{ type: "text", text: timerFiredText(due.id, at) }],
+                    },
+                    {
+                        id: this.#newId(),
+                        metadata: { scheduling: { timerId: due.id } },
+                    },
+                );
+                const after: SchedulingTimer = due.repeats
+                    ? {
+                          ...due,
+                          dueAt: this.#dueAt(now + due.intervalMs),
+                          updatedAt: now,
+                          lastFiredAt: now,
+                      }
+                    : { ...due, status: "fired", updatedAt: now, lastFiredAt: now };
+                await this.#writeTimer(txCtx, after);
                 await this.#announce(
                     txCtx,
-                    this.#event({
-                        type: "scheduled_message_delivery_outcome",
-                        agentId: settled.senderAgentId,
-                        schedule: settled,
-                    }),
+                    this.#event({ type: "timer_fired", agentId: due.agentId, timer: after }),
                 );
+                afterCommit(txCtx, () => {
+                    // The notice is in the agent's conversation now, so a wait it holds is over.
+                    this.#suspensions.interrupt(due.agentId);
+                    this.#arm(after);
+                });
             });
-            // The message is in the recipient's conversation now, so a wait it is holding is over.
-            if (failure === undefined) this.#suspensions.interrupt(due.targetAgentId);
         } catch (error: unknown) {
-            ctx.log.error(
-                { error, scheduleId },
-                "A scheduled message could not be settled after delivery.",
-            );
+            ctx.log.error({ error, timerId }, "A timer could not fire; it will try again.");
+            // Retried without reading the row again, since the database may be what failed. The
+            // retry reads it, and one cancelled or fired by then does nothing.
+            this.#armAt(timerId, Date.now() + FIRE_RETRY_DELAY);
         } finally {
-            this.#delivering.delete(scheduleId);
+            this.#firing.delete(timerId);
+            if (this.#refiring.delete(timerId)) void this.#fire(timerId);
         }
     }
 
-    /** Hand the message over, and return why it did not arrive when it did not. */
-    async #send(ctx: Context, schedule: SchedulingScheduledMessage): Promise<string | undefined> {
-        try {
-            if (!(await this.#mayReach(ctx, schedule.senderAgentId, schedule.targetAgentId))) {
-                return OUTSIDE_BOT_REFUSAL;
-            }
-        } catch (error: unknown) {
-            return boundedFailure(error);
-        }
-        const introduction =
-            schedule.senderAgentId === schedule.targetAgentId
-                ? "A message you scheduled for now:"
-                : `A message agent ${schedule.senderAgentId} scheduled for now:`;
-        try {
-            await this.#requireAgents().send(
-                ctx,
-                schedule.targetAgentId,
-                {
-                    role: "user",
-                    content: [{ type: "text", text: `${introduction}\n\n${schedule.message}` }],
-                },
-                {
-                    id: schedule.id,
-                    metadata: {
-                        scheduling: {
-                            scheduleId: schedule.id,
-                            senderAgentId: schedule.senderAgentId,
-                            targetAgentId: schedule.targetAgentId,
-                        },
-                        ...senderAgentIdMetadata(schedule.senderAgentId),
-                        ...mutationIdMetadata(schedule.mutationId),
-                    },
-                },
-            );
-            return undefined;
-        } catch (error: unknown) {
-            return boundedFailure(error);
+    /** Cancel a pending timer inside the caller's transaction, and drop its alarm after commit. */
+    async #cancel(txCtx: Context, before: SchedulingTimer): Promise<void> {
+        const cancelled: SchedulingTimer = {
+            ...before,
+            status: "cancelled",
+            updatedAt: Math.max(this.#now(), before.updatedAt),
+        };
+        await this.#writeTimer(txCtx, cancelled);
+        await this.#announce(
+            txCtx,
+            this.#event({ type: "timer_cancelled", agentId: before.agentId, timer: cancelled }),
+        );
+        afterCommit(txCtx, () => {
+            this.#disarm(cancelled.id);
+        });
+    }
+
+    async #cancelAgentTimers(txCtx: Context, agentId: string): Promise<void> {
+        for (const timer of await this.#readPendingTimers(txCtx, agentId)) {
+            await this.#cancel(txCtx, timer);
         }
     }
 
-    async #mayReach(ctx: Context, senderAgentId: string, targetAgentId: string): Promise<boolean> {
-        return (await this.#botSettings?.mayReach(ctx, senderAgentId, targetAgentId)) ?? true;
+    /** A moment in the person's local time, or in UTC without the user environment. */
+    async #timeText(ctx: Context, agentId: string, at: number): Promise<string> {
+        return (await this.#userEnvironment?.timeForAgent(ctx, agentId, at)) ?? utcTimeText(at);
     }
 
     async #readWait(
@@ -789,25 +804,25 @@ export class SchedulingModule implements AgentModule {
         await this.#store.writeWait(ctx, structuredClone(wait));
     }
 
-    async #readSchedule(ctx: Context, id: string): Promise<SchedulingScheduledMessage | undefined> {
-        const schedule = await this.#store.readSchedule(ctx, id);
-        if (schedule === undefined) return undefined;
-        assertSchedulingScheduledMessage(schedule);
-        if (schedule.id !== id) {
-            throw new Error("Scheduling store returned a different scheduled message identity.");
+    async #readTimer(ctx: Context, id: string): Promise<SchedulingTimer | undefined> {
+        const timer = await this.#store.readTimer(ctx, id);
+        if (timer === undefined) return undefined;
+        assertSchedulingTimer(timer);
+        if (timer.id !== id) {
+            throw new Error("Scheduling store returned a different timer identity.");
         }
-        return schedule;
+        return timer;
     }
 
-    async #readRequiredSchedule(ctx: Context, id: string): Promise<SchedulingScheduledMessage> {
-        const schedule = await this.#readSchedule(ctx, id);
-        if (schedule === undefined) throw new Error(`Scheduled message "${id}" does not exist.`);
-        return schedule;
+    async #readPendingTimers(ctx: Context, agentId: string): Promise<readonly SchedulingTimer[]> {
+        const timers = await this.#store.listAgentTimers(ctx, agentId);
+        assertSchedulingPendingTimers(agentId, timers);
+        return timers;
     }
 
-    async #writeSchedule(ctx: Context, schedule: SchedulingScheduledMessage): Promise<void> {
-        assertSchedulingScheduledMessage(schedule);
-        await this.#store.writeSchedule(ctx, structuredClone(schedule));
+    async #writeTimer(ctx: Context, timer: SchedulingTimer): Promise<void> {
+        assertSchedulingTimer(timer);
+        await this.#store.writeTimer(ctx, structuredClone(timer));
     }
 
     #event(payload: SchedulingEventPayload): SchedulingEvent {
@@ -853,21 +868,21 @@ export class SchedulingModule implements AgentModule {
         }
     }
 
-    #dueFromDuration(now: number, amount: number, horizon = MAX_SCHEDULING_WAIT_DURATION): number {
-        if (amount > horizon) {
-            throw new Error(`That is longer than the ${humanDuration(horizon)} limit.`);
+    #dueFromDuration(now: number, amount: number): number {
+        if (amount > MAX_SCHEDULING_WAIT_DURATION) {
+            throw new Error(
+                `That is longer than the ${humanDuration(MAX_SCHEDULING_WAIT_DURATION)} limit.`,
+            );
         }
         return this.#dueAt(now + amount);
     }
 
-    #dueFromInstant(
-        now: number,
-        requested: number,
-        horizon = MAX_SCHEDULING_WAIT_DURATION,
-    ): number {
+    #dueFromInstant(now: number, requested: number): number {
         const dueAt = Math.max(now, requested);
-        if (dueAt - now > horizon) {
-            throw new Error(`That is further away than the ${humanDuration(horizon)} limit.`);
+        if (dueAt - now > MAX_SCHEDULING_WAIT_DURATION) {
+            throw new Error(
+                `That is further away than the ${humanDuration(MAX_SCHEDULING_WAIT_DURATION)} limit.`,
+            );
         }
         return this.#dueAt(dueAt);
     }
@@ -912,7 +927,7 @@ export class SchedulingModule implements AgentModule {
     }
 
     #assertId(value: unknown, label: string): asserts value is string {
-        if (!Value.Check(schedulingMessageIdSchema, value)) {
+        if (!Value.Check(schedulingTimerIdSchema, value)) {
             throw new Error(`The ${label} ID is not a valid scheduling identity.`);
         }
     }
@@ -949,12 +964,9 @@ type SchedulingEventPayload =
           readonly activeWait?: SchedulingWaitInterval | null;
       }
     | {
-          readonly type:
-              | "message_scheduled"
-              | "scheduled_message_cancelled"
-              | "scheduled_message_delivery_outcome";
+          readonly type: "timer_set" | "timer_cancelled" | "timer_fired";
           readonly agentId: string;
-          readonly schedule: SchedulingScheduledMessage;
+          readonly timer: SchedulingTimer;
       };
 
 /** Whether a wait has yet to record how it ended. */
@@ -987,21 +999,6 @@ function randomSchedulingId(): string {
     let id = "s";
     for (const byte of bytes) id += alphabet[byte % alphabet.length];
     return id;
-}
-
-function boundedFailure(error: unknown): string {
-    let message: string;
-    try {
-        message =
-            error instanceof Error
-                ? error.message
-                : typeof error === "string"
-                  ? error
-                  : String(error);
-    } catch {
-        message = "";
-    }
-    return message.slice(0, MAX_SCHEDULING_FAILURE_LENGTH) || "The delivery failed.";
 }
 
 function deepFreeze<ValueType>(value: ValueType): ValueType {

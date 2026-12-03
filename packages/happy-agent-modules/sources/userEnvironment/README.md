@@ -57,10 +57,15 @@ A report also forgets the person's devices that have not reported for 30 days
 
 `environment(ctx, deviceId?)` returns the record agents would use for a message from that device.
 
+`timeForAgent(ctx, agentId, at)` writes a moment the way that agent's person reads it, in the
+zone of the device that reported most recently: `Thursday 2026-12-03 09:00 (UTC-8)`. Without a
+known zone, such as for a shared bot in team mode, it is UTC: `Thursday 2026-12-03 17:00 (UTC)`.
+Scheduling uses it for a timer's times.
+
 ## Which device a turn uses
 
 A message names the device it came from in its metadata as `deviceId`. A message with a device
-that has a record uses that record. A message with no device, such as a scheduled message, one
+that has a record uses that record. A message with no device, such as a timer's notice, one
 from another agent, or one from a client that names none, uses the device that reported most
 recently in the last 30 days. A malformed or unknown device is no device.
 

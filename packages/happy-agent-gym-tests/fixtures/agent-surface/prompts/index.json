@@ -537,7 +537,7 @@
       "taskAgentId"
     ],
     "providerKind": "claude",
-    "toolCount": 107
+    "toolCount": 110
   },
   {
     "builtBy": "collaboration/CollaborationModule.ts:CollaborationModule",
@@ -561,7 +561,7 @@
       "workspacePath"
     ],
     "providerKind": "claude",
-    "toolCount": 107
+    "toolCount": 110
   },
   {
     "builtBy": "auto/prompts/guardian-policy-template.md",
@@ -741,7 +741,7 @@
       "workspacePath"
     ],
     "providerKind": "claude",
-    "toolCount": 107
+    "toolCount": 110
   },
   {
     "builtBy": "collaboration/CollaborationModule.ts:CollaborationModule",
@@ -1065,7 +1065,7 @@
       "taskAgentId"
     ],
     "providerKind": "claude",
-    "toolCount": 107
+    "toolCount": 110
   },
   {
     "builtBy": "collaboration/CollaborationModule.ts:CollaborationModule",
@@ -1089,7 +1089,7 @@
       "workspacePath"
     ],
     "providerKind": "claude",
-    "toolCount": 107
+    "toolCount": 110
   },
   {
     "builtBy": "auto/prompts/guardian-policy-template.md",

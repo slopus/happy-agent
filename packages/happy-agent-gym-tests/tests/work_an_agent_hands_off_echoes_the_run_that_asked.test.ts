@@ -141,17 +141,19 @@ describe("work one agent hands to another", () => {
         expect(gym.errors).toEqual([]);
     }, 60_000);
 
-    it("echoes, in the run a scheduled message starts, the run that scheduled it", async () => {
-        const handOff: HandOff = { name: "schedule_message", arguments: {} };
-        const gym = await handingOff(handOff);
-        handOff.arguments = {
-            input: { agent_id: gym.defaultSessionId, message: "Look again.", in: { seconds: 1 } },
-        };
+    it("echoes nothing in the run a timer starts, since a timer is no client request", async () => {
+        const gym = await handingOff({ name: "set_timer", arguments: { in: { seconds: 1 } } });
         const reviewRunId = await reviewTagged(gym);
 
-        // The message arrives after the scheduling run has settled.
-        const scheduledRunId = await finishedRun(gym, gym.defaultSessionId, reviewRunId);
-        expect(await strayEchoes(gym, scheduledRunId)).toEqual([]);
+        // The timer fires after the run that set it has settled.
+        const timerRunId = await finishedRun(gym, gym.defaultSessionId, reviewRunId);
+        const timerRun = (await gym.events()).filter((event) => runIdOf(event) === timerRunId);
+        expect(timerRun.map((event) => event.type)).toContain("run.finished");
+        expect(
+            timerRun.flatMap((event) =>
+                echoOf(event) === undefined ? [] : [[event.type, echoOf(event)]],
+            ),
+        ).toEqual([]);
         expect(gym.errors).toEqual([]);
     }, 60_000);
 });

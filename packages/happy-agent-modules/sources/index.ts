@@ -565,7 +565,7 @@ export { geminiGenerateMusicTool } from "./gemini/tools/gemini_generate_music.js
 // cursor-addressable detail.
 export * from "./workspaces/index.js";
 
-// Scheduling: messages the agent asks to be delivered later, and waits it can take.
+// Scheduling: waits an agent can take, and timers that wake it later.
 export * from "./scheduling/index.js";
 
 // Durable Functions: transactional fire-and-forget procedures recovered after restart.

@@ -74,6 +74,22 @@ export function humanDuration(milliseconds: number): string {
     return quantity(milliseconds / 86_400_000, "day");
 }
 
+/**
+ * How long until something, the way a countdown shows it: `45s`, `1m 30s`, `5h 59m`. Hours carry
+ * minutes and minutes carry seconds; anything finer is rounded away.
+ */
+export function countdownText(milliseconds: number): string {
+    const seconds = Math.max(0, Math.round(milliseconds / 1_000));
+    if (seconds < 60) return `${seconds}s`;
+    if (seconds < 3_600) {
+        const rest = seconds % 60;
+        return rest === 0 ? `${seconds / 60}m` : `${Math.floor(seconds / 60)}m ${rest}s`;
+    }
+    const minutes = Math.round(seconds / 60);
+    const rest = minutes % 60;
+    return rest === 0 ? `${minutes / 60}h` : `${Math.floor(minutes / 60)}h ${rest}m`;
+}
+
 function quantity(value: number, unit: string): string {
     const shown = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/u, "");
     return `${shown} ${Number(shown) === 1 ? unit : `${unit}s`}`;

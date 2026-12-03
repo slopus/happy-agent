@@ -40,8 +40,8 @@ const MAX_ROOT_LINKS = 8;
 /**
  * The owner's restrictions on each bot, and which bot governs any given agent.
  *
- * This module is a leaf on purpose. Secrets, compute, collaboration, scheduling, history,
- * projects, workspaces, tasks, subtasks, and bots each enforce one part of a bot's settings, and
+ * This module is a leaf on purpose. Secrets, compute, collaboration, history, projects,
+ * workspaces, tasks, subtasks, and bots each enforce one part of a bot's settings, and
  * most of them are built before the bots catalog exists, so none of them can ask the bots module.
  * They ask this one instead, which needs nothing but the agent collection: a bot's settings are
  * keyed by the bot's own agent, and an agent is governed by the bot whose agent is the root of its

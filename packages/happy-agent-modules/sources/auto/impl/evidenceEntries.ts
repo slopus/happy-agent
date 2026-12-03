@@ -29,7 +29,7 @@ export function userMessageEvidence(
     const shell = isShellCommand(blocks);
     // Trust is granted only by a positive marker of human origin, never inferred from missing
     // metadata. A genuine end-user submission is stamped `messageOrigin: "user"`; everything the
-    // system generates on the agent's behalf — a scheduled wake-up, a collaboration hand-off, an
+    // system generates on the agent's behalf — a timer notice, a collaboration hand-off, an
     // agent answering another agent — is not, and neither is an unstamped message. Anything that is
     // not a marked human message is recorded as an agent-originated entry so the builder renders it
     // as untrusted context, closing the forgery path where an agent manufactures its own

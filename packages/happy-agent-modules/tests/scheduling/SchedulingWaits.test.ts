@@ -489,7 +489,7 @@ describe("Scheduling waits", () => {
         }
     });
 
-    it("gives every agent the two wait tools, and message tools only to agents with no parent", async () => {
+    it("gives every agent, subagent or not, the same wait and timer tools", async () => {
         const agents = new TestAgents({ childagent: "agenta" });
         const harness = await schedulingHarness("wait-tools", { agents });
         try {
@@ -500,19 +500,17 @@ describe("Scheduling waits", () => {
             const rootTools = await toolsFor(agentId);
             const childTools = await toolsFor("childagent");
 
-            expect(rootTools.map((tool) => tool.name)).toEqual([
+            const names = ["wait", "wait_until", "set_timer", "list_timers", "cancel_timer"];
+            expect(rootTools.map((tool) => tool.name)).toEqual(names);
+            expect(childTools.map((tool) => tool.name)).toEqual(names);
+            expect(childTools.filter((tool) => tool.steerable).map((tool) => tool.name)).toEqual([
                 "wait",
                 "wait_until",
-                "schedule_message",
-                "list_scheduled_messages",
-                "cancel_scheduled_message",
             ]);
-            expect(childTools.map((tool) => tool.name)).toEqual(["wait", "wait_until"]);
-            expect(childTools.map((tool) => tool.steerable)).toEqual([true, true]);
             expect(rootTools.filter((tool) => tool.reloadable).map((tool) => tool.name)).toEqual([
                 "wait",
                 "wait_until",
-                "list_scheduled_messages",
+                "list_timers",
             ]);
         } finally {
             harness.close();

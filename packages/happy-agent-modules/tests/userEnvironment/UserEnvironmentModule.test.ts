@@ -807,6 +807,28 @@ describe("User environment notices", () => {
     });
 });
 
+describe("User environment times", () => {
+    it("writes a moment in the zone of the agent's person, and in UTC when none is known", async () => {
+        const { environment, database, start } = await setup(true);
+        const { module } = await start();
+        const at = NOW + 30 * 60_000;
+        await environment.report(member(database.context, ALICE), {
+            ...LAPTOP,
+            timeZone: "America/Los_Angeles",
+        });
+
+        expect(await module.timeForAgent(database.context, "alice-subtask", at)).toBe(
+            "Tuesday 2026-11-10 02:00 (UTC-8)",
+        );
+        expect(await module.timeForAgent(database.context, "bob-task", at)).toBe(
+            "Tuesday 2026-11-10 10:00 (UTC)",
+        );
+        expect(await module.timeForAgent(database.context, "shared-bot", at)).toBe(
+            "Tuesday 2026-11-10 10:00 (UTC)",
+        );
+    });
+});
+
 function member(ctx: Context, id: string): Context {
     return withTeamUser(ctx, {
         id,
