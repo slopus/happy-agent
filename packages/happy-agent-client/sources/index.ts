@@ -111,4 +111,5 @@ export * from "./protocol/viewers.js";
 export * from "./protocol/users.js";
 export * from "./protocol/userSettings.js";
 export * from "./protocol/userEnvironment.js";
+export * from "./protocol/push.js";
 export * from "./protocol/workspaces.js";
