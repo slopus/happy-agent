@@ -1109,19 +1109,32 @@ export interface HistoryRun extends Run {
     messages: Message[];
 }
 
-/** Request-only mode; an offer never becomes part of a returned or persisted public mode. */
-export const sendMessageModeSchema = Type.Object(
-    {
-        ...messageModeSchema.properties,
-        providerId: Type.String({ minLength: 1, maxLength: 128 }),
-        modelId: Type.String({ minLength: 1, maxLength: 512 }),
-        effort: Type.String({ minLength: 1, maxLength: 64 }),
-        serviceTier: Nullable(speedTierIdSchema),
-        /** Present only after the person accepts a current additional-usage offer. */
-        speedOfferId: Type.Optional(speedOfferIdSchema),
-    },
-    { additionalProperties: false },
-);
+const sendMessageModeFields = {
+    ...messageModeSchema.properties,
+    providerId: Type.String({ minLength: 1, maxLength: 128 }),
+    modelId: Type.String({ minLength: 1, maxLength: 512 }),
+    effort: Type.String({ minLength: 1, maxLength: 64 }),
+};
+
+/** Request-only mode. Offers are valid only for an explicit tier chosen by the person. */
+export const sendMessageModeSchema = Type.Union([
+    Type.Object(
+        {
+            ...sendMessageModeFields,
+            serviceTier: Nullable(speedTierIdSchema),
+            speedOfferId: Type.Optional(Type.Never()),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            ...sendMessageModeFields,
+            serviceTier: speedTierIdSchema,
+            speedOfferId: speedOfferIdSchema,
+        },
+        { additionalProperties: false },
+    ),
+]);
 export type SendMessageMode = Static<typeof sendMessageModeSchema>;
 
 /** `POST /v0/agents/:agentId/send` */

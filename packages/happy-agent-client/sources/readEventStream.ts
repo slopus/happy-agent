@@ -5,6 +5,7 @@ import type {
 } from "./protocol/surfaces.js";
 import type { ViewersUpdatedFrame } from "./protocol/viewers.js";
 import { readSseFrames } from "./readSseFrames.js";
+import { readEventSpeed } from "./readUniversalSpeed.js";
 
 /** The stream said something this client cannot read as the documented contract. */
 export class EventStreamProtocolError extends Error {
@@ -22,9 +23,8 @@ export class EventStreamProtocolError extends Error {
  * frame is one event, its SSE `id:` carrying the event's cursor and its
  * `event:` carrying the event's type.
  *
- * Nothing is validated beyond what the framing itself proves: like every
- * response this client reads, a parsed envelope is trusted to be what the
- * specification says the daemon sends.
+ * A parsed envelope is trusted to follow the contract. The optional run speed
+ * summary is checked separately before a consumer can display its evidence.
  */
 export async function* readEventStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
@@ -62,6 +62,7 @@ export async function* readEventStream(
         if (cursor === undefined) {
             throw new EventStreamProtocolError("An event arrived without a cursor.");
         }
+        readEventSpeed(event);
         yield { kind: "event", event, cursor };
     }
 }

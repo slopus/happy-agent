@@ -4,8 +4,8 @@
  * Shared wire values are declared as TypeBox schemas with their TypeScript
  * types derived through `Static`, so one declaration serves as the compile-time
  * contract and as the schema a consumer that wants runtime validation checks
- * against. The client itself does not validate responses; see
- * `HappyAgentClient`.
+ * against. The client relies on the protocol for response envelopes and
+ * validates selected optional payloads before exposing them.
  *
  * Objects are deliberately not `additionalProperties: false`: the
  * specification says its shapes grow, and a client must keep working when a

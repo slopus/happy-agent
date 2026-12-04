@@ -1,9 +1,11 @@
+import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Value } from "@sinclair/typebox/value";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
     HappyAgentClient,
     healthResponseSchema,
+    modelDefinitionSchema,
     providerModelReferenceSchema,
     runSpeedSchema,
     sendMessageModeSchema,
@@ -24,13 +26,13 @@ const legacyHealth = {
     version: { protocol: 22, daemon: "0.4.1" },
 } satisfies HealthResponse;
 
-const mode: SendMessageMode = {
+const mode = {
     effort: "high",
     modelId: "openai/model",
     permissionMode: "auto",
     providerId: "work",
     serviceTier: "priority",
-};
+} satisfies SendMessageMode;
 
 const unconfirmed: RunSpeed = {
     requestedTier: "priority",
@@ -39,6 +41,29 @@ const unconfirmed: RunSpeed = {
     evidence: "harness_acknowledged",
     outcome: "unconfirmed",
     reason: "provider_did_not_report",
+};
+
+const promotion = { label: "Promotional rate", endsAt: 2000 };
+const promotedBilling = { status: "standard_rate", basis: "plan_allowance", promotion };
+const paidBilling = {
+    status: "additional_usage",
+    basis: "credits",
+    multiplier: 2,
+    validUntil: 2000,
+    offerId: "current-offer",
+};
+const genericOption = { id: "priority", label: "Fast" };
+const routeOption = (billing: unknown) => ({
+    ...genericOption,
+    speed: { kind: "fast", change: "same_session", billing },
+});
+const model = {
+    name: "Model",
+    contextWindow: 1000,
+    defaultEffort: "high",
+    efforts: ["high"],
+    serviceTiers: [genericOption.id],
+    serviceTierOptions: [genericOption],
 };
 
 describe("Universal Speed protocol", () => {
@@ -112,6 +137,122 @@ describe("Universal Speed protocol", () => {
         expect(Value.Check(speedBillingSchema, { ...offer, status: "unknown" })).toBe(false);
         expect(Value.Check(speedBillingSchema, { ...offer, validUntil: undefined })).toBe(false);
         expect(Value.Check(speedBillingSchema, { status: "unknown", basis: "unknown" })).toBe(true);
+    });
+
+    it("requires a promotion's operational expiry at or before its end", () => {
+        expect(Value.Check(speedBillingSchema, promotedBilling)).toBe(false);
+        expect(Value.Check(speedBillingSchema, { ...promotedBilling, validUntil: 2001 })).toBe(
+            false,
+        );
+        expect(Value.Check(speedBillingSchema, { ...promotedBilling, validUntil: 2000 })).toBe(
+            true,
+        );
+        expect(
+            Value.Check(speedBillingSchema, { ...paidBilling, promotion, validUntil: 2001 }),
+        ).toBe(false);
+        const compiled = TypeCompiler.Compile(speedBillingSchema);
+        expect(compiled.Check({ ...promotedBilling, validUntil: 2000 })).toBe(true);
+        expect(compiled.Check({ ...promotedBilling, validUntil: 2001 })).toBe(false);
+    });
+
+    it("keeps legacy shared model options and rejects route metadata in the shared catalog", () => {
+        expect(Value.Check(modelDefinitionSchema, model)).toBe(true);
+        expect(
+            Value.Check(modelDefinitionSchema, {
+                ...model,
+                serviceTierOptions: [routeOption(paidBilling)],
+            }),
+        ).toBe(false);
+        expect(
+            Value.Check(modelDefinitionSchema, {
+                ...model,
+                serviceTierOptions: [{ ...genericOption, offerId: "leaked" }],
+            }),
+        ).toBe(false);
+        expect(
+            Value.Check(providerModelReferenceSchema, {
+                id: "model",
+                enabled: true,
+                serviceTierOptions: [routeOption(paidBilling)],
+            }),
+        ).toBe(true);
+    });
+
+    it("exposes only current, valid billing from qualified model references", async () => {
+        const now = vi.spyOn(Date, "now").mockReturnValue(1500);
+        const fetch: typeof globalThis.fetch = async () =>
+            Response.json({
+                config: {
+                    models: {
+                        shared: {
+                            ...model,
+                            serviceTierOptions: [
+                                { ...routeOption(paidBilling), offerId: "leaked" },
+                            ],
+                        },
+                    },
+                    providers: {
+                        work: {
+                            models: [
+                                { id: "valid", serviceTierOptions: [routeOption(paidBilling)] },
+                                {
+                                    id: "missing",
+                                    serviceTierOptions: [routeOption(promotedBilling)],
+                                },
+                                {
+                                    id: "overrun",
+                                    serviceTierOptions: [
+                                        routeOption({
+                                            ...paidBilling,
+                                            promotion,
+                                            validUntil: 2001,
+                                        }),
+                                    ],
+                                },
+                                {
+                                    id: "expired",
+                                    serviceTierOptions: [
+                                        routeOption({ ...paidBilling, validUntil: 1500 }),
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+            });
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+
+        try {
+            const { config } = await client.getConfig();
+            expect(config.models["shared"]?.serviceTierOptions).toEqual([genericOption]);
+            expect(
+                config.providers["work"]?.models.map(
+                    ({ serviceTierOptions }) => serviceTierOptions,
+                ),
+            ).toEqual([
+                [routeOption(paidBilling)],
+                [genericOption],
+                [genericOption],
+                [genericOption],
+            ]);
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    it("rejects offers on Auto before sending any request", async () => {
+        const auto = { ...mode, serviceTier: null };
+        const invalid = { ...auto, speedOfferId: "current-offer" };
+        const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({}));
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+
+        expect(Value.Check(sendMessageModeSchema, auto)).toBe(true);
+        expect(Value.Check(sendMessageModeSchema, invalid)).toBe(false);
+        // Exercise the runtime boundary against an untyped caller.
+        await expect(
+            client.sendMessage("agent", { text: "Continue", mode: invalid as SendMessageMode }),
+        ).rejects.toThrow();
+        expect(fetch).not.toHaveBeenCalled();
     });
 
     it("sends an explicit offer only on the send call and preserves the legacy request shape", async () => {
@@ -196,6 +337,75 @@ describe("Universal Speed protocol", () => {
         expect((await client.getMessages("agent")).runs[0]?.speed).toEqual(speed);
         const event = (await client.getEvents()).events[0];
         expect(event?.type === "run.finished" && event.payload.run.speed).toEqual(speed);
+    });
+
+    it("rejects a mismatched tier marked confirmed in history, pulled events, and the live stream", async () => {
+        const speed = {
+            resolvedTier: "priority",
+            effectiveTier: "default",
+            evidence: "provider_reported",
+            outcome: "confirmed",
+        };
+        expect(Value.Check(runSpeedSchema, speed)).toBe(false);
+        expect(Value.Check(runSpeedSchema, { ...speed, effectiveTier: "priority" })).toBe(true);
+        expect(Value.Check(runSpeedSchema, { ...speed, outcome: "adjusted" })).toBe(true);
+        expect(TypeCompiler.Compile(runSpeedSchema).Check(speed)).toBe(false);
+
+        const run = { id: "run", status: "completed", speed };
+        const event = {
+            cursor: "cursor",
+            type: "run.finished",
+            payload: { agentId: "agent", run },
+        };
+        const fetch: typeof globalThis.fetch = async (input) => {
+            const path = new URL(String(input)).pathname;
+            if (path.endsWith("/messages"))
+                return Response.json({ runs: [{ ...run, messages: [] }] });
+            if (path.endsWith("/stream"))
+                return new Response(`event: run.finished\ndata: ${JSON.stringify(event)}\n\n`);
+            return Response.json({
+                events: [
+                    event,
+                    {
+                        type: "run.boundary",
+                        payload: {
+                            finishedRun: run,
+                            startedRun: {
+                                id: "next",
+                                status: "running",
+                                speed: { ...speed, outcome: "adjusted" },
+                            },
+                        },
+                    },
+                ],
+            });
+        };
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+
+        expect((await client.getMessages("agent")).runs[0]).toEqual({
+            id: "run",
+            status: "completed",
+            messages: [],
+        });
+        const [pulled, boundary] = (await client.getEvents()).events;
+        expect(pulled?.type === "run.finished" && pulled.payload.run.speed).toBeUndefined();
+        expect(
+            boundary?.type === "run.boundary" && boundary.payload.finishedRun.speed,
+        ).toBeUndefined();
+        expect(
+            boundary?.type === "run.boundary" && boundary.payload.startedRun.speed,
+        ).toBeUndefined();
+        const frames = [];
+        for await (const frame of client.streamEvents()) frames.push(frame);
+        expect(frames[0]).toMatchObject({
+            kind: "event",
+            event: { type: "run.finished", payload: { run: { id: "run", status: "completed" } } },
+        });
+        expect(
+            frames[0]?.kind === "event" &&
+                frames[0].event.type === "run.finished" &&
+                frames[0].event.payload.run.speed,
+        ).toBeUndefined();
     });
 
     it("keeps each stable route preference separate and distinguishes Auto from a clear", () => {

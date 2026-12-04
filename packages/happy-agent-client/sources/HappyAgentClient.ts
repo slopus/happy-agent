@@ -203,6 +203,7 @@ import type {
 import type {
     ConfigPatch,
     ConfigResponse,
+    DaemonConfig,
     DrainRequest,
     DrainResponse,
     GreetingResponse,
@@ -266,11 +267,12 @@ import type {
     CreateLiveSessionResponse,
     LiveSessionResponse,
 } from "./protocol/live.js";
-import type {
-    MessageHistoryQuery,
-    MessageHistoryResponse,
-    SendMessageRequest,
-    SendMessageResponse,
+import {
+    sendMessageModeSchema,
+    type MessageHistoryQuery,
+    type MessageHistoryResponse,
+    type SendMessageRequest,
+    type SendMessageResponse,
 } from "./protocol/messages.js";
 import type { BackgroundProcessResponse } from "./protocol/processes.js";
 import type { ProfileResponse, ProfileUpdateRequest } from "./protocol/profile.js";
@@ -409,6 +411,7 @@ import type {
 import { endpointUrl } from "./endpointUrl.js";
 import { readApiError } from "./HappyAgentApiError.js";
 import { EventStreamProtocolError, readEventStream } from "./readEventStream.js";
+import { readConfigSpeed, readEventSpeed, readRunSpeed } from "./readUniversalSpeed.js";
 import { watchStreamIdle } from "./watchStreamIdle.js";
 import {
     reconnectingUpdates,
@@ -609,7 +612,11 @@ export class HappyAgentClient {
 
     /** `GET /v0/config` — the sanitized effective configuration. */
     async getConfig(options: RequestOptions = {}): Promise<ConfigResponse> {
-        return await this.#json({ method: "GET", path: "v0/config", signal: options.signal });
+        return await this.#jsonWithConfig({
+            method: "GET",
+            path: "v0/config",
+            signal: options.signal,
+        });
     }
 
     /**
@@ -618,7 +625,7 @@ export class HappyAgentClient {
      * A daemon that cannot reconfigure itself at runtime answers `409`.
      */
     async patchConfig(patch: ConfigPatch, options: RequestOptions = {}): Promise<ConfigResponse> {
-        return await this.#json({
+        return await this.#jsonWithConfig({
             method: "PATCH",
             path: "v0/config",
             json: patch,
@@ -769,7 +776,7 @@ export class HappyAgentClient {
         request: ProviderAccountCreateRequest,
         options: RequestOptions = {},
     ): Promise<ProviderAccountCreateResponse> {
-        return await this.#json({
+        return await this.#jsonWithConfig({
             method: "POST",
             path: "v0/providers",
             json: request,
@@ -787,7 +794,7 @@ export class HappyAgentClient {
         request: ProviderAccountDeleteRequest = {},
         options: RequestOptions = {},
     ): Promise<ProviderAccountDeleteResponse> {
-        return await this.#json({
+        return await this.#jsonWithConfig({
             method: "DELETE",
             path: `v0/providers/${encodeURIComponent(providerId)}`,
             json: request,
@@ -4464,10 +4471,14 @@ export class HappyAgentClient {
         options: RequestOptions = {},
     ): Promise<SendMessageResponse> {
         const { speedOfferId } = request.mode;
+        const mode = { ...requestedMode(request.mode), speedOfferId };
+        if (speedOfferId !== undefined && !Value.Check(sendMessageModeSchema, mode)) {
+            throw new TypeError("A speed offer requires an explicit tier and a valid send mode.");
+        }
         return await this.#json({
             method: "POST",
             path: `v0/agents/${encodeURIComponent(agentId)}/send`,
-            json: { ...request, mode: { ...requestedMode(request.mode), speedOfferId } },
+            json: { ...request, mode },
             signal: options.signal,
         });
     }
@@ -4483,7 +4494,7 @@ export class HappyAgentClient {
         query: MessageHistoryQuery = {},
         options: RequestOptions = {},
     ): Promise<MessageHistoryResponse> {
-        return await this.#json({
+        const response = await this.#json<MessageHistoryResponse>({
             method: "GET",
             path: `v0/agents/${encodeURIComponent(agentId)}/messages`,
             query: {
@@ -4494,6 +4505,8 @@ export class HappyAgentClient {
             },
             signal: options.signal,
         });
+        for (const run of response.runs ?? []) readRunSpeed(run);
+        return response;
     }
 
     /**
@@ -4719,12 +4732,14 @@ export class HappyAgentClient {
         request: MutationOnlyRequest = {},
         options: RequestOptions = {},
     ): Promise<AgentCompactResponse> {
-        return await this.#json({
+        const response = await this.#json<AgentCompactResponse>({
             method: "POST",
             path: `v0/agents/${encodeURIComponent(agentId)}/compact`,
             json: request,
             signal: options.signal,
         });
+        readRunSpeed(response.run);
+        return response;
     }
 
     /** `POST /v0/agents/:agentId/messages/:messageId/retry` — runs a failed turn again. */
@@ -4969,12 +4984,14 @@ export class HappyAgentClient {
         query: EventPageQuery = {},
         options: RequestOptions = {},
     ): Promise<EventPageResponse> {
-        return await this.#json({
+        const response = await this.#json<EventPageResponse>({
             method: "GET",
             path: "v0/events",
             query: { after: query.after, until: query.until, limit: query.limit },
             signal: options.signal,
         });
+        for (const event of response.events ?? []) readEventSpeed(event);
+        return response;
     }
 
     /**
@@ -5030,7 +5047,7 @@ export class HappyAgentClient {
      * stream opened from it leaves no window for a change to fall through.
      */
     async getDesktopBootstrap(options: RequestOptions = {}): Promise<DesktopBootstrapResponse> {
-        return await this.#json({
+        return await this.#jsonWithConfig({
             method: "GET",
             path: "v0/bootstrap/desktop",
             signal: options.signal,
@@ -5042,6 +5059,14 @@ export class HappyAgentClient {
     async #json<TResponse>(request: HttpRequest): Promise<TResponse> {
         const response = await this.#send(request);
         return (await response.json()) as TResponse;
+    }
+
+    async #jsonWithConfig<TResponse extends { config: DaemonConfig }>(
+        request: HttpRequest,
+    ): Promise<TResponse> {
+        const response = await this.#json<TResponse>(request);
+        readConfigSpeed(response.config);
+        return response;
     }
 
     async #jsonWithStatus<TResponse extends object, TStatus extends number>(

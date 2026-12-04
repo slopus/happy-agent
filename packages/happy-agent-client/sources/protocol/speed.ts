@@ -1,4 +1,5 @@
-import { type Static, Type } from "@sinclair/typebox";
+import { Kind, type Static, Type, TypeRegistry } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 
 import { Nullable } from "./common.js";
 
@@ -28,8 +29,7 @@ const speedBillingSourceFields = {
     ),
 };
 
-/** Route-specific consumption relative to Standard. Standard rate can still consume credits. */
-export const speedBillingSchema = Type.Union([
+const speedBillingShape = Type.Union([
     Type.Object({
         ...speedBillingSourceFields,
         status: Type.Union([
@@ -52,6 +52,20 @@ export const speedBillingSchema = Type.Union([
         offerId: speedOfferIdSchema,
     }),
 ]);
+const billingKind = "HappyAgent.SpeedBilling";
+TypeRegistry.Set(
+    billingKind,
+    (_schema, value) =>
+        Value.Check(speedBillingShape, value) &&
+        (value.promotion === undefined ||
+            (value.validUntil !== undefined && value.validUntil <= value.promotion.endsAt)),
+);
+
+/** Route-specific consumption relative to Standard. Standard rate can still consume credits. */
+export const speedBillingSchema = Type.Unsafe<Static<typeof speedBillingShape>>({
+    ...speedBillingShape,
+    [Kind]: billingKind,
+});
 export type SpeedBilling = Static<typeof speedBillingSchema>;
 
 /** Optional speed details supplied by a route-specific catalog menu. */
@@ -75,13 +89,19 @@ const runSpeedFields = {
     ),
 };
 
-/** Bounded run-level evidence. A harness acknowledgement cannot confirm an effective tier. */
-export const runSpeedSchema = Type.Union([
+const runSpeedShape = Type.Union([
+    Type.Object({
+        ...runSpeedFields,
+        resolvedTier: speedTierIdSchema,
+        effectiveTier: speedTierIdSchema,
+        evidence: Type.Literal("provider_reported"),
+        outcome: Type.Literal("confirmed"),
+    }),
     Type.Object({
         ...runSpeedFields,
         effectiveTier: speedTierIdSchema,
         evidence: Type.Literal("provider_reported"),
-        outcome: Type.Union([Type.Literal("confirmed"), Type.Literal("adjusted")]),
+        outcome: Type.Literal("adjusted"),
     }),
     Type.Object({
         ...runSpeedFields,
@@ -99,4 +119,17 @@ export const runSpeedSchema = Type.Union([
         ]),
     }),
 ]);
+const runSpeedKind = "HappyAgent.RunSpeed";
+TypeRegistry.Set(
+    runSpeedKind,
+    (_schema, value) =>
+        Value.Check(runSpeedShape, value) &&
+        (value.outcome !== "confirmed" || value.effectiveTier === value.resolvedTier),
+);
+
+/** Bounded run-level evidence. A harness acknowledgement cannot confirm an effective tier. */
+export const runSpeedSchema = Type.Unsafe<Static<typeof runSpeedShape>>({
+    ...runSpeedShape,
+    [Kind]: runSpeedKind,
+});
 export type RunSpeed = Static<typeof runSpeedSchema>;

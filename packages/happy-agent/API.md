@@ -2257,11 +2257,13 @@ Tokens, API keys, environment values, and paths to credential files are never re
 #### Universal Speed
 
 For a route that supports Universal Speed, an entry in its provider-model `serviceTierOptions`
-may additionally carry `speed`. The route's menu replaces the shared menu as usual. Shared model
-definitions never supply `speed` or confer account eligibility. A routed provider can advertise
-an assessment only for the route it can substantiate; the daemon checks the account and harness
-that actually handle each request. Clients refetch the menu on `config.updated` and when a
-billing assessment expires. An option without current metadata supplies no billing evidence.
+may additionally carry `speed`. The route's menu replaces the shared menu as usual. A shared
+model's options carry only the generic ID and label, with neither `speed` nor `offerId`. Offer
+IDs appear only inside the qualified reference option's `speed.billing`, for the authenticated
+person. A routed provider can advertise an assessment only for the route it can substantiate;
+the daemon checks the account and harness that actually handle each request. Clients refetch
+the menu on `config.updated` and when a billing assessment expires. An option without current
+metadata supplies no billing evidence.
 
 ```json
 {
@@ -2292,15 +2294,17 @@ billing assessment expires. An option without current metadata supplies no billi
   unknown. Standard-rate acceleration can still debit credits or incur metered usage.
 - Optional `billing.validUntil` is the earliest known expiration of the current assessment.
   Optional `billing.promotion` carries a display `label` (1–256 characters) and `endsAt`; a
-  promotional assessment includes `validUntil` at or before `endsAt`. Both timestamps are
+  promotional assessment requires `validUntil` at or before `endsAt`. Both timestamps are
   nonnegative UTC Unix milliseconds no greater than the largest safe JSON integer. Optional
   `billing.sourceUrl` is a public HTTPS source (at most 2,048 characters), without credentials.
   The example illustrates the wire shape.
 - Optional `billing.offerId` (1–128 characters) identifies an additional-usage offer with a
   verified basis, multiplier, and expiration (`validUntil`). It is private to the authenticated
   viewer and bound to that person, the actual provider account, model, harness, option, and
-  terms. Changed terms or eligibility invalidate the offer. Receiving an offer conveys no
-  approval to spend.
+  terms. The offer becomes unusable at `validUntil`, or sooner if its terms or eligibility
+  change. The daemon never issues or redeems an offer using expired promotional conditions.
+  Clients treat an assessment at or after `validUntil` as unavailable and refresh the menu.
+  Receiving an offer conveys no approval to spend.
 
 On enhanced routes, Auto can use verified acceleration at the Standard rate or enforce
 explicit Standard. Auto never opts into additional usage or inherits accelerated execution
@@ -8514,12 +8518,15 @@ When `speed` is present, its fields are:
   `effectiveTier`. Capability advertising, send acceptance, and harness acknowledgements do not
   prove provider execution or billing.
 - `outcome` — `confirmed` for a final uniform provider-confirmed result without adjustment,
+  requiring a non-null `resolvedTier` equal to `effectiveTier`,
   `unconfirmed` when no such final result is known, `adjusted` for a known change before or
   during inference (even if `effectiveTier` is `null`), `blocked` for work stopped by a speed
   check, or `mixed` when accepted choices, submitted tiers, or confirmed results differ across
   requests. An optional `reason` gives a stable snake_case code (1–128 characters), such as
   `promotion_expired`, `route_changed`, `cost_unconfirmed`, `offer_expired`, `unsupported_tier`,
-  `offer_required`, `provider_reported_different_tier`, or `provider_did_not_report`. Clients
+  `offer_required`, `offer_reused`, `provider_reported_different_tier`, or
+  `provider_did_not_report`. A uniform reported tier different from the submitted tier is
+  `adjusted`. Mixed runs continue to report `effectiveTier: null`. Clients
   keep unknown reasons readable using the outcome. The summary does not change `costUsd`.
 
 The boundary transitions are atomic in the event journal:
@@ -10438,18 +10445,23 @@ Request:
   non-null `serviceTier` must be one of its `serviceTiers`. Any failure is `400 invalid_request`.
 
     Include `speedOfferId` only when the person explicitly accepted the current offer for this
-    explicit selection on this daemon. The daemon verifies the offer and stores the validated
-    approval privately with the accepted or queued message. The approval only applies to work
-    covered by that message and within the verified scope, terms, and lifetime. Duplicate sends
-    preserve the original approval. The ID never appears in public modes, preferences, run
-    metadata or model context; drafts and slash-command modes do not accept it.
+    explicit selection on this daemon. A mode with `serviceTier: null` and `speedOfferId` is
+    `400 invalid_request`. The daemon validates and redeems the offer exactly once, in the same
+    durable transaction that stores the accepted or queued message and its private approval.
+    A rejected or rolled-back send consumes no offer. A duplicate send for the same agent and
+    message ID returns the original message without changing the approval or consuming another
+    offer. Reusing an offer for any other message, including concurrent sends or after a restart,
+    returns `409 offer_reused` before inference. The approval covers only work attributable to
+    the original message and only within its verified scope, terms, and lifetime. The ID never
+    appears in public modes, preferences, run metadata or model context; drafts and slash-command
+    modes do not accept it.
 
     Enhanced speed policy applies to every execution on an enhanced route, including older
     clients' sends and composer modes from drafts. The daemon checks the requested option and
     billing at send and rechecks against the actual route before each inference, including after
     queueing, resume, restart or a routing change. Unknown accelerated cost and additional usage
     without matching approval stop before transmission. A speed-policy rejection at send is
-    `409` with a stable `code` (`cost_unconfirmed`, `offer_required`, `offer_expired`,
+    `409` with a stable `code` (`cost_unconfirmed`, `offer_required`, `offer_expired`, `offer_reused`,
     `route_changed`, or `unsupported_tier` for stale route capability after catalog validation).
     After acceptance, a failed check ends the run as `failed/error` with the speed summary's
     reason and, when present, the error service message's matching error code.

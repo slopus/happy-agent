@@ -492,14 +492,21 @@ export const presenceConfigSchema = Type.Object({
 });
 export type PresenceConfig = Static<typeof presenceConfigSchema>;
 
-/** One daemon-owned speed choice. A null ID clears the service tier. */
+/** A generic speed choice has no route metadata. A null ID clears the service tier. */
 export const serviceTierOptionSchema = Type.Object({
     id: Nullable(serviceTierSchema),
     label: Type.String(),
-    /** Only supplied by a route-specific menu. */
-    speed: Type.Optional(serviceTierSpeedSchema),
+    speed: Type.Optional(Type.Never()),
+    offerId: Type.Optional(Type.Never()),
 });
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
+
+/** A route-qualified option can add billing and capability evidence to its generic fields. */
+export const routeServiceTierOptionSchema = Type.Object({
+    ...serviceTierOptionSchema.properties,
+    speed: Type.Optional(serviceTierSpeedSchema),
+});
+export type RouteServiceTierOption = Static<typeof routeServiceTierOptionSchema>;
 
 /** Everything a client needs to present a model, defined once. */
 export const modelDefinitionSchema = Type.Object({
@@ -539,7 +546,7 @@ export const providerModelReferenceSchema = Type.Object({
     id: Type.String(),
     name: Type.Optional(Type.String()),
     /** Replaces the shared speed menu with this account/model's eligible choices. */
-    serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
+    serviceTierOptions: Type.Optional(Type.Array(routeServiceTierOptionSchema)),
     serviceTiers: Type.Optional(Type.Array(serviceTierSchema)),
 });
 export type ProviderModelReference = Static<typeof providerModelReferenceSchema>;
