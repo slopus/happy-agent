@@ -2263,7 +2263,18 @@ IDs appear only inside the qualified reference option's `speed.billing`, for the
 person. A routed provider can advertise an assessment only for the route it can substantiate;
 the daemon checks the account and harness that actually handle each request. Clients refetch
 the menu on `config.updated` and when a billing assessment expires. An option without current
-metadata supplies no billing evidence.
+metadata supplies no billing evidence. Clients discard malformed enhanced options instead of
+reinterpreting their label and ID as an eligible legacy choice.
+
+| Selection or evidence | Invariant |
+| --- | --- |
+| Legacy option | An option without `speed` retains its existing ID and label. |
+| Auto (`kind: "auto"`) | The ID is `null`. Billing is `standard_rate` or `unknown`, with no offer. |
+| Standard, Fast, Ultrafast | The option has a non-null ID from the reference's effective `serviceTiers`. |
+| Routing pool | A pool uses only the metadata on its own reference. Membership never confers a member's terms or offer. |
+| Billing source | `sourceUrl`, when present, is an absolute HTTPS URL accepted by the URL parser, with a valid port if specified and no embedded credentials. |
+| Confirmed run | `requestedTier`, `resolvedTier`, and `effectiveTier` match for an explicit choice. For Auto, `requestedTier` is `null` and `resolvedTier` matches `effectiveTier`. Both cases require provider evidence and omit `reason`. |
+| Adjusted run | A known change before or during inference requires `outcome: "adjusted"` and a `reason`, including promotion expiration or route adjustment before submission. |
 
 ```json
 {
@@ -2284,8 +2295,7 @@ metadata supplies no billing evidence.
 ```
 
 - `kind` is `auto`, `standard`, `fast`, or `ultrafast`. Clients send the option ID unchanged.
-  Auto has `id: null`. Where the route can explicitly enforce Standard, it advertises Standard
-  with a non-null ID. Non-null IDs still belong to the route's effective `serviceTiers`.
+  The route advertises an explicit Standard option only when it can enforce it.
 - `change` is `same_session` or `new_session`. A speed-only `same_session` change preserves
   effort and provider conversation identity. Clients disclose `new_session` before submission.
 - `billing.status` is `standard_rate`, `additional_usage`, or `unknown`. `billing.basis` is
@@ -2296,7 +2306,7 @@ metadata supplies no billing evidence.
   Optional `billing.promotion` carries a display `label` (1–256 characters) and `endsAt`; a
   promotional assessment requires `validUntil` at or before `endsAt`. Both timestamps are
   nonnegative UTC Unix milliseconds no greater than the largest safe JSON integer. Optional
-  `billing.sourceUrl` is a public HTTPS source (at most 2,048 characters), without credentials.
+  `billing.sourceUrl` is a public source (at most 2,048 characters), subject to the URL rules above.
   The example illustrates the wire shape.
 - Optional `billing.offerId` (1–128 characters) identifies an additional-usage offer with a
   verified basis, multiplier, and expiration (`validUntil`). It is private to the authenticated
@@ -8517,12 +8527,13 @@ When `speed` is present, its fields are:
   incomplete, or `unavailable` otherwise. Only `provider_reported` can accompany a non-null
   `effectiveTier`. Capability advertising, send acceptance, and harness acknowledgements do not
   prove provider execution or billing.
-- `outcome` — `confirmed` for a final uniform provider-confirmed result without adjustment,
-  requiring a non-null `resolvedTier` equal to `effectiveTier`,
+- `outcome` — `confirmed` for a final uniform provider-confirmed result satisfying the Universal
+  Speed invariants above,
   `unconfirmed` when no such final result is known, `adjusted` for a known change before or
   during inference (even if `effectiveTier` is `null`), `blocked` for work stopped by a speed
   check, or `mixed` when accepted choices, submitted tiers, or confirmed results differ across
-  requests. An optional `reason` gives a stable snake_case code (1–128 characters), such as
+  requests. The `reason` required for `adjusted` and optionally present for `unconfirmed`,
+  `blocked`, and `mixed` gives a stable snake_case code (1–128 characters), such as
   `promotion_expired`, `route_changed`, `cost_unconfirmed`, `offer_expired`, `unsupported_tier`,
   `offer_required`, `offer_reused`, `provider_reported_different_tier`, or
   `provider_did_not_report`. A uniform reported tier different from the submitted tier is

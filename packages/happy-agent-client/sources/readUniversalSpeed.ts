@@ -4,6 +4,7 @@ import {
     routeServiceTierOptionSchema,
     serviceTierOptionSchema,
     type DaemonConfig,
+    type RouteServiceTierOption,
 } from "./protocol/daemon.js";
 import type { HappyAgentEvent } from "./protocol/events.js";
 import type { Run } from "./protocol/messages.js";
@@ -22,18 +23,16 @@ export function readConfigSpeed(config: DaemonConfig | undefined): void {
     const now = Date.now();
     for (const provider of Object.values(config?.providers ?? {})) {
         for (const model of provider.models ?? []) {
-            for (const option of model.serviceTierOptions ?? []) {
-                if (!option) continue;
-                if (!Value.Check(routeServiceTierOptionSchema, option as unknown)) {
-                    delete option.speed;
-                    delete option.offerId;
-                } else if (
-                    option.speed?.billing.validUntil !== undefined &&
-                    option.speed.billing.validUntil <= now
-                ) {
-                    delete option.speed;
-                }
-            }
+            if (model.serviceTierOptions === undefined) continue;
+            model.serviceTierOptions = model.serviceTierOptions.flatMap(
+                (option): RouteServiceTierOption[] => {
+                    if (!Value.Check(routeServiceTierOptionSchema, option)) return [];
+                    const validUntil = option.speed?.billing.validUntil;
+                    if (validUntil === undefined || validUntil > now) return [option];
+                    const { speed: _expired, ...generic } = option;
+                    return [generic];
+                },
+            );
         }
     }
 }

@@ -1,4 +1,4 @@
-import { Kind, type Static, Type, TypeRegistry } from "@sinclair/typebox";
+import { FormatRegistry, Kind, type Static, Type, TypeRegistry } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
 import { Nullable } from "./common.js";
@@ -14,6 +14,17 @@ const knownSpeedBillingBasis = [
 ];
 const speedBillingMultiplierSchema = Type.Number({ exclusiveMinimum: 0 });
 
+const billingSourceUrlFormat = "happy-agent-billing-source-url";
+FormatRegistry.Set(billingSourceUrlFormat, (value) => {
+    if (!value.toLowerCase().startsWith("https://")) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && url.username === "" && url.password === "";
+    } catch {
+        return false;
+    }
+});
+
 const speedBillingSourceFields = {
     promotion: Type.Optional(
         Type.Object({
@@ -21,12 +32,7 @@ const speedBillingSourceFields = {
             endsAt: speedBillingTimestampSchema,
         }),
     ),
-    sourceUrl: Type.Optional(
-        Type.String({
-            maxLength: 2048,
-            pattern: String.raw`^https://[^/?#@\\\s]+(?:[/?#][^\s]*)?$`,
-        }),
-    ),
+    sourceUrl: Type.Optional(Type.String({ maxLength: 2048, format: billingSourceUrlFormat })),
 };
 
 const speedBillingShape = Type.Union([
@@ -68,55 +74,80 @@ export const speedBillingSchema = Type.Unsafe<Static<typeof speedBillingShape>>(
 });
 export type SpeedBilling = Static<typeof speedBillingSchema>;
 
-/** Optional speed details supplied by a route-specific catalog menu. */
-export const serviceTierSpeedSchema = Type.Object({
-    kind: Type.Union([
-        Type.Literal("auto"),
-        Type.Literal("standard"),
-        Type.Literal("fast"),
-        Type.Literal("ultrafast"),
+const speedChangeSchema = Type.Union([Type.Literal("same_session"), Type.Literal("new_session")]);
+
+export const autoServiceTierSpeedSchema = Type.Object({
+    kind: Type.Literal("auto"),
+    change: speedChangeSchema,
+    billing: Type.Intersect([
+        speedBillingSchema,
+        Type.Object({
+            status: Type.Union([Type.Literal("standard_rate"), Type.Literal("unknown")]),
+        }),
     ]),
-    change: Type.Union([Type.Literal("same_session"), Type.Literal("new_session")]),
+});
+
+export const explicitServiceTierSpeedSchema = Type.Object({
+    kind: Type.Union([Type.Literal("standard"), Type.Literal("fast"), Type.Literal("ultrafast")]),
+    change: speedChangeSchema,
     billing: speedBillingSchema,
 });
+
+/** Explicit speed or Auto details supplied by a route-specific catalog menu. */
+export const serviceTierSpeedSchema = Type.Union([
+    autoServiceTierSpeedSchema,
+    explicitServiceTierSpeedSchema,
+]);
 export type ServiceTierSpeed = Static<typeof serviceTierSpeedSchema>;
 
+const runSpeedReasonSchema = Type.String({
+    minLength: 1,
+    maxLength: 128,
+    pattern: "^[a-z][a-z0-9_]*$",
+});
 const runSpeedFields = {
     requestedTier: Type.Optional(Nullable(speedTierIdSchema)),
     resolvedTier: Type.Optional(Nullable(speedTierIdSchema)),
-    reason: Type.Optional(
-        Type.String({ minLength: 1, maxLength: 128, pattern: "^[a-z][a-z0-9_]*$" }),
-    ),
+};
+const unresolvedRunSpeedFields = {
+    ...runSpeedFields,
+    effectiveTier: Type.Null(),
+    evidence: Type.Union([
+        Type.Literal("provider_reported"),
+        Type.Literal("harness_acknowledged"),
+        Type.Literal("unavailable"),
+    ]),
 };
 
 const runSpeedShape = Type.Union([
     Type.Object({
-        ...runSpeedFields,
+        requestedTier: Nullable(speedTierIdSchema),
         resolvedTier: speedTierIdSchema,
         effectiveTier: speedTierIdSchema,
         evidence: Type.Literal("provider_reported"),
         outcome: Type.Literal("confirmed"),
+        reason: Type.Optional(Type.Never()),
     }),
     Type.Object({
         ...runSpeedFields,
         effectiveTier: speedTierIdSchema,
         evidence: Type.Literal("provider_reported"),
         outcome: Type.Literal("adjusted"),
+        reason: runSpeedReasonSchema,
     }),
     Type.Object({
-        ...runSpeedFields,
-        effectiveTier: Type.Null(),
-        evidence: Type.Union([
-            Type.Literal("provider_reported"),
-            Type.Literal("harness_acknowledged"),
-            Type.Literal("unavailable"),
-        ]),
+        ...unresolvedRunSpeedFields,
+        outcome: Type.Literal("adjusted"),
+        reason: runSpeedReasonSchema,
+    }),
+    Type.Object({
+        ...unresolvedRunSpeedFields,
         outcome: Type.Union([
             Type.Literal("unconfirmed"),
-            Type.Literal("adjusted"),
             Type.Literal("blocked"),
             Type.Literal("mixed"),
         ]),
+        reason: Type.Optional(runSpeedReasonSchema),
     }),
 ]);
 const runSpeedKind = "HappyAgent.RunSpeed";
@@ -124,7 +155,9 @@ TypeRegistry.Set(
     runSpeedKind,
     (_schema, value) =>
         Value.Check(runSpeedShape, value) &&
-        (value.outcome !== "confirmed" || value.effectiveTier === value.resolvedTier),
+        (value.outcome !== "confirmed" ||
+            (value.effectiveTier === value.resolvedTier &&
+                (value.requestedTier === null || value.requestedTier === value.resolvedTier))),
 );
 
 /** Bounded run-level evidence. A harness acknowledgement cannot confirm an effective tier. */

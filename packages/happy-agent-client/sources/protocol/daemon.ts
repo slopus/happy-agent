@@ -10,7 +10,11 @@ import {
     timestampSchema,
 } from "./common.js";
 import { providerCredentialSchema } from "./providerSignIn.js";
-import { serviceTierSpeedSchema } from "./speed.js";
+import {
+    autoServiceTierSpeedSchema,
+    explicitServiceTierSpeedSchema,
+    speedTierIdSchema,
+} from "./speed.js";
 
 /**
  * The newest wire protocol this client was built for.
@@ -502,10 +506,19 @@ export const serviceTierOptionSchema = Type.Object({
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
 
 /** A route-qualified option can add billing and capability evidence to its generic fields. */
-export const routeServiceTierOptionSchema = Type.Object({
-    ...serviceTierOptionSchema.properties,
-    speed: Type.Optional(serviceTierSpeedSchema),
-});
+export const routeServiceTierOptionSchema = Type.Union([
+    serviceTierOptionSchema,
+    Type.Object({
+        ...serviceTierOptionSchema.properties,
+        id: Type.Null(),
+        speed: autoServiceTierSpeedSchema,
+    }),
+    Type.Object({
+        ...serviceTierOptionSchema.properties,
+        id: speedTierIdSchema,
+        speed: explicitServiceTierSpeedSchema,
+    }),
+]);
 export type RouteServiceTierOption = Static<typeof routeServiceTierOptionSchema>;
 
 /** Everything a client needs to present a model, defined once. */
