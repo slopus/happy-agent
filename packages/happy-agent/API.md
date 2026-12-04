@@ -6428,6 +6428,70 @@ when a manager deletes it:
 - `cluster_secret.removed` — `{ "secretId", "previousVersion", "reason"? }`. `reason` is
   `"expired"` when the cluster removed an expired secret.
 
+## Cluster agent files and proxy
+
+A cluster has no workspaces. It addresses an agent's files and network by the agent alone. **Only a
+cluster serves this chapter.** The Happy Agent daemon does not implement these routes and answers
+them with `404`; its clients keep using the workspace file routes and the workspace and agent proxy
+routes in the Workspaces chapter. A client picks the chapter by the server it talks to.
+
+This chapter is additive and does not change the protocol version, which describes the daemon. It
+adds nothing to any daemon request, response, or event.
+
+An agent's files are on the computer it works on. Every file route takes a required `computerId`,
+the UUID of that computer, and reads the agent's working directory there: the folder its commands
+start in. Every `path` is relative to that folder; absolute paths, `..`, and symlinks escaping it are
+rejected. The responses are exactly those of the workspace routes of the same name.
+
+Every route in this chapter is refused with:
+
+- `404 not_found` — the agent is unknown, the agent is not on that computer now, or the path does
+  not exist (at that revision, for `file-revision`).
+- `409 no_compute` — the agent has no computer to read from.
+- `501 unsupported` — the computer cannot serve the request.
+- `503 runner_unavailable` — the computer is away.
+
+### `GET /v0/agents/:agentId/file-tree`
+
+One directory level of the agent's files, sorted by name, paginated, as
+`GET /v0/workspaces/:workspaceId/file-tree`.
+
+Query parameters: `computerId` (required), `path` (optional, default the agent's working
+directory), `cursor`, `limit`.
+
+Response — `200`: `{ "entries": [ ... ], "nextCursor": null }`, with the entry object of
+`GET /v0/workspaces/:workspaceId/file-tree`.
+
+### `GET /v0/agents/:agentId/file`
+
+Reads one file. Query parameters: `computerId` and `path` (both required).
+
+Response — `200`: `{ "content": "<base64>", "hash": "<sha256 hex>" }`.
+
+### `GET /v0/agents/:agentId/file-revision`
+
+Reads one file as of a git revision, for diff views. Query parameters: `computerId`, `path`, and
+`revision` (a commit-ish), all required.
+
+Response — `200`: `{ "content": "<base64>" }`.
+
+### `CONNECT /v0/agents/:agentId/proxy`
+
+The cluster's agent tunnel, replacing `CONNECT /v0/workspaces/:workspaceId/agents/:agentId/proxy`.
+It is that tunnel, addressed by the agent alone: every connection on it is opened from the agent's
+own machine and nowhere else, and it behaves as that route does. The `CONNECT` is refused, before
+the tunnel opens, with the statuses above.
+
+Its WebSocket twin is `GET /v0/agents/:agentId/proxy/websocket`, admitted and carried exactly as the
+twins under "WebSocket tunnels".
+
+### `GET /v0/agents/:agentId/proxy`
+
+Names the network that agent's connections leave from, replacing
+`GET /v0/workspaces/:workspaceId/agents/:agentId/proxy`. Response — `200`:
+`{ "networkId": "...", "kind": "host" }`, with the fields and the refusals of that route and of the
+`CONNECT` above.
+
 ## Projects and workspaces
 
 A project is where work lives: a folder on this machine, registered with the daemon, or a
