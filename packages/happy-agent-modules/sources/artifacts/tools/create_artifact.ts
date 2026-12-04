@@ -176,9 +176,6 @@ export function createArtifactTool(
         // The artifact's identity is minted once and remembered in this invocation's own store,
         // so a call repeated after an interruption finds the artifact it already made.
         execute: async (ctx, input: CreateArtifactToolInput, call) => {
-            if (agentPermissionMode(ctx) === "read_only") {
-                throw new ArtifactInputError("Read only mode cannot create artifacts.");
-            }
             if (
                 input.url !== undefined &&
                 (input.type !== "html" || input.files !== undefined || input.content !== undefined)

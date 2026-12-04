@@ -29,7 +29,6 @@
     "type": "object"
   },
   "name": "remove_exported_bot",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

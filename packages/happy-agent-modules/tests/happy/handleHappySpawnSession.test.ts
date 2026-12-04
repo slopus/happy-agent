@@ -469,7 +469,7 @@ describe("starting a catalog-owned Happy Agent session", () => {
 
     it("fills every omitted agent setting from daemon defaults", async () => {
         const spawn = spawner("remote-1");
-        spawn.operations.defaultSpawnPermissionMode = () => "read_only";
+        spawn.operations.defaultSpawnPermissionMode = () => "full_access";
 
         await handleHappySpawnSession({
             ctx,
@@ -483,9 +483,26 @@ describe("starting a catalog-owned Happy Agent session", () => {
         expect(spawn.started[0]).toMatchObject({
             effort: "medium",
             modelId: "gpt-5.6-sol",
-            permissionMode: "read_only",
+            permissionMode: "full_access",
             providerId: "codex",
         });
+    });
+
+    it("starts a phone's session in a removed mode as Auto", async () => {
+        const spawn = spawner("remote-1");
+
+        await handleHappySpawnSession({
+            ctx,
+            operations: spawn.operations,
+            machineId: "machine-1",
+            models: MODELS,
+            params: agentRequest({
+                agentConfiguration: { type: "happy-agent", permissionMode: "workspace_write" },
+            }),
+            remoteSessionId: spawn.remoteSessionId,
+        });
+
+        expect(spawn.started[0]).toMatchObject({ permissionMode: "auto" });
     });
 
     it("rejects unknown request and agent-configuration fields", async () => {

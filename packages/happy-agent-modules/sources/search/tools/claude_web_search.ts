@@ -34,7 +34,6 @@ export function claudeWebSearchTool(
         returnType: searchAnswerSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ query }) =>
             `searching the web through Claude for "${query}". Access: external provider network`,

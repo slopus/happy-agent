@@ -64,8 +64,8 @@ product never overrides it.
   file whose kind cannot be named is refused before its bytes leave the machine.
 
 All three are `durable: false`: a generation is billed work that leaves a file behind, so an
-interrupted call is reported rather than run a second time. All three require Auto or Full access
-and always request Auto review, because they reach an external API outside the local sandbox. The
+interrupted call is reported rather than run a second time. All three always
+request Auto review, because they reach an external API outside the local sandbox. The
 approval text quotes the model's own prompt and path exactly, with terminal and bidi controls made
 visible. For the music and analysis tools, writing or reading outside the workspace, or writing a
 protected path, additionally runs the approved call in Full access. Image generation writes only

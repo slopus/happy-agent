@@ -36,7 +36,7 @@ describe.skipIf(process.env.RIG_LIVE_TEST !== "1" || !process.env.OPENROUTER_API
                     ].join("\n"),
                     files: { "NOTE.md": "The shared note says PURPLE-HERON-42.\n" },
                     liveProviders: ["openrouter"],
-                    permissionMode: "workspace_write",
+                    permissionMode: "auto",
                     timeoutMs: TURN_MS,
                 });
                 const route = { providerId: "openrouter", modelId: MODEL, effort: "medium" };

@@ -25,7 +25,6 @@ describe("the exported bot tools", () => {
         const input = { botId: SCOUT, token: TOKEN, allowedUsers: [111, "222"] };
 
         expect(tool.shouldReviewInAutoMode(input, ctx)).toBe(true);
-        expect(tool.requiresAutoOrFullAccess).toBe(true);
         expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
         expect(tool.autoPermissionInstructions).toContain("as a guest");
         expect(tool.autoPermissionInstructions).toContain("never authorize anything");
@@ -58,7 +57,6 @@ describe("the exported bot tools", () => {
         };
 
         expect(tool.shouldReviewInAutoMode(input, ctx)).toBe(true);
-        expect(tool.requiresAutoOrFullAccess).toBe(true);
         expect(await tool.shouldRunInFullAccessInAutoMode!(input, ctx)).toBe(true);
         expect(
             await tool.shouldRunInFullAccessInAutoMode!(
@@ -82,7 +80,6 @@ describe("the exported bot tools", () => {
         const input = { kind: "telegram", userId: 333, botId: SCOUT };
 
         expect(approve.shouldReviewInAutoMode(input, ctx)).toBe(true);
-        expect(approve.requiresAutoOrFullAccess).toBe(true);
         expect(approve.shouldRunInFullAccessInAutoMode).toBeUndefined();
         expect(approve.autoPermissionInstructions).toContain("as a guest");
         const action = approve.describeAutoPermissionAction!(input, ctx);
@@ -92,20 +89,17 @@ describe("the exported bot tools", () => {
 
         const deny = denyExportedBotUserTool(exportedBots, "chief");
         expect(deny.shouldReviewInAutoMode(input, ctx)).toBe(false);
-        expect(deny.requiresAutoOrFullAccess).toBe(true);
     });
 
     it("reviews a removal and only reads status without review", () => {
         const remove = removeExportedBotTool(exportedBots, "chief");
         const input = { kind: "telegram", botId: SCOUT };
         expect(remove.shouldReviewInAutoMode(input, ctx)).toBe(true);
-        expect(remove.requiresAutoOrFullAccess).toBe(true);
         expect(remove.describeAutoPermissionAction!(input, ctx)).toBe(
             'stopping the "telegram" export of bot scoutbot and deleting its stored credentials; its conversations stay in Happy',
         );
         const status = getExportedBotStatusTool(exportedBots, "chief");
         expect(status.shouldReviewInAutoMode({}, ctx)).toBe(false);
-        expect(status.requiresAutoOrFullAccess).toBeUndefined();
     });
 
     it("acts for the bot that holds the tool", async () => {

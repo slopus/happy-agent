@@ -1,11 +1,16 @@
 # Permissions
 
-The mode an agent runs in, enforced. `@slopus/happy-agent-base` carries the permission mode —
-`read_only`, `workspace_write`, `auto`, `full_access` — on every context and makes changes to it
-durable, but it enforces nothing, because the base runtime cannot know what any particular tool
+The mode an agent runs in, enforced. `@slopus/happy-agent-base` carries the permission mode on
+every context and makes changes to it durable, but it enforces nothing, because the base runtime cannot know what any particular tool
 touches. `PermissionsModule` is what turns the mode into behavior: it decides, per tool call,
-whether the call may run at all, whether it needs a review, and whether an approved call gets to
-run with the sandbox lifted for its own length.
+whether the call needs a review and whether an approved call gets to run with the sandbox lifted
+for its own length.
+
+A person chooses `auto` or `full_access`. Agent Base still knows `read_only` and
+`workspace_write`, and the private permission reviewer still runs in `read_only` as its own
+inspection posture, but neither is offered or accepted as a mode anymore. A conversation whose
+stored mode still names one of them, from before they were removed, is decided and instructed as
+`auto` until a message gives it a mode again.
 
 ```ts
 import { Agent } from "@slopus/happy-agent-base";
@@ -21,8 +26,8 @@ const agent = await Agent.create(ctx, { ...options, modules: [permissions] });
 
 await agent.steer(
     ctx,
-    { role: "user", content: [{ type: "text", text: permissionModeChangeNotice("read_only") }] },
-    { permissionMode: "read_only" },
+    { role: "user", content: [{ type: "text", text: permissionModeChangeNotice("full_access") }] },
+    { permissionMode: "full_access" },
 );
 ```
 
@@ -37,7 +42,7 @@ This module provides no tools of its own. Instead it installs two `AgentModule` 
 every tool call any other module offers, and one hook that supplies the model's instructions:
 
 - `instructions(ctx, scope)` returns `permissionModeGuidance(scope.agent.permissionMode, tools)`.
-  It includes the mode rules, the sandbox limits, and (in Auto) the deduplicated
+  It includes the mode rules and, in Auto, the sandbox limits and the deduplicated
   `autoPermissionInstructions` declared by the active tools. Agent Base keeps its merged tool list
   private and no module in this package can answer what it holds, so every source registered
   through `provideToolGuidance(provider)` is merged, in registration order, to supply those prompt
@@ -45,27 +50,25 @@ every tool call any other module offers, and one hook that supplies the model's 
 - `beforeToolCall(ctx, scope, call)` is where every decision is made. It returns `undefined` to let
   a call run unchanged, `{ type: "run", permissionMode: "full_access" }` to let it run elevated for
   that one call, or `{ type: "answer", content: [...], isError: true }` to refuse it with an
-  explanatory message the model reads as the tool's result.
+  explanatory message the model reads as the tool's result. A stored mode that names a removed
+  mode is decided as `auto`, and the call is told to run as `auto`.
 - `permissionModeChanged` / `permissionModeChangedTransact` announce a mode change to every
-  subscriber, end the commands still running under the wider mode by asking `ComputeModule` for
-  them, report a failed cleanup when one occurs, and `afterAgentSettled` clears the per-agent
+  subscriber, end the commands still running under Full access when the mode leaves it by asking
+  `ComputeModule` for them, report a failed cleanup when one occurs, and `afterAgentSettled` clears the per-agent
   refusal circuit once a run ends.
 
 The decision in `beforeToolCall` is read entirely off the tool being called, never off a list of
 tool names:
 
-1. If `tool.requiresAutoOrFullAccess === true` and the mode is `read_only` or `workspace_write`,
-   the call is refused without a review — there is nothing to review, since the tool cannot be
-   contained by the sandbox at all.
-2. Outside `auto`, nothing is reviewed and nothing is elevated; the mode simply travels on the
+1. In `full_access`, nothing is reviewed and nothing is elevated; the mode simply travels on the
    context and the tools that act on the machine obey it.
-3. In `auto`, `tool.shouldReviewInAutoMode(args, ctx)` decides whether this invocation needs a
+2. In `auto`, `tool.shouldReviewInAutoMode(args, ctx)` decides whether this invocation needs a
    review. A predicate that throws is treated as needing one. If it doesn't, the call runs as-is.
-4. If it does, `tool.describeAutoPermissionAction?.(args, ctx)` and
+3. If it does, `tool.describeAutoPermissionAction?.(args, ctx)` and
    `tool.shouldRunInFullAccessInAutoMode?.(args, ctx)` are read. A missing or blank action
    description is a tool-definition error and is refused without inventing a generic action. The
    request then goes to the configured `PermissionReviewer`.
-5. An `allowed` decision is checked again by the independent Auto policy: high risk requires at
+4. An `allowed` decision is checked again by the independent Auto policy: high risk requires at
    least medium user authorization. Critical-risk outcomes remain the reviewer's policy decision;
    the runtime does not unconditionally veto an allow based on that label. A policy-rejected or
    reviewer-denied decision refuses that call. A decision that never came back (no reviewer,
@@ -142,12 +145,11 @@ long-window rate.
   of subscribers is bounded once by `PERMISSION_ANNOUNCE_TIMEOUT_MS` so a wedged observer cannot
   hold a decision hostage. `PermissionEvent` is a discriminated union:
   `permission_mode_changed`, `permission_mode_cleanup_failed`, `permission_action_reviewed`,
-  `permission_action_denied`, `permission_action_unproven`, `permission_action_out_of_mode`, and
-  `permission_turn_stopped`.
-- `permissionModeGuidance(mode: AgentPermissionMode, tools?: PermissionToolGuidance[]): string`
-  returns bounded instructions for a mode. It includes the sandbox limits for restricted modes and
-  deduplicates every Auto tool guidance string.
-- `permissionModeChangeNotice(mode: AgentPermissionMode, tools?: PermissionToolGuidance[]): string`
+  `permission_action_denied`, `permission_action_unproven`, and `permission_turn_stopped`.
+- `permissionModeGuidance(mode: PermissionMode, tools?: PermissionToolGuidance[]): string`
+  returns bounded instructions for `auto` or `full_access`. In Auto it includes the sandbox limits
+  and deduplicates every Auto tool guidance string.
+- `permissionModeChangeNotice(mode: PermissionMode, tools?: PermissionToolGuidance[]): string`
   returns the message to steer at the agent when changing its mode, carrying the announcement and
   the same rules paragraph.
 

@@ -63,7 +63,7 @@ The automatic review decides; an approved invocation needs no additional questio
 Keep the command read-only, preserve configured source overrides, and do not manually redirect
 `HOME`, guess another account's home, or read raw logs to get around the boundary. If reviewed
 execution still cannot inspect a source, explain that limitation and offer another folder or a
-new project. In Read only or Workspace write, explain the restriction and offer those alternatives.
+new project.
 
 Use the helper's internal bounds and the shell tool's available execution controls. A tool's
 initial wait may leave the helper running; read its eventual output before treating it as empty.

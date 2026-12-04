@@ -3,11 +3,25 @@
     "Search the web and fetch individual web pages."
   ],
   "defer": true,
-  "description": "This is the preferred web search for this agent because Amazon Bedrock is its current provider. Omit provider_id to use the current Bedrock account. Search its hosted web index and return the cited sources.",
+  "description": "This is the preferred web search for this agent because Claude is its current provider. Omit provider_id to use the current Claude account. Use it for recent facts and documentation, and cite returned sources.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "allowed_domains": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+      },
+      "blocked_domains": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+      },
       "provider_id": {
         "maxLength": 256,
         "minLength": 1,
@@ -24,9 +38,8 @@
     ],
     "type": "object"
   },
-  "name": "bedrock_web_search",
+  "name": "claude_web_search",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {
@@ -107,8 +120,8 @@
     "type": "object"
   },
   "searchKeywords": [
-    "Bedrock web search",
+    "Claude web search",
     "internet current information",
-    "AWS search"
+    "Anthropic search"
   ]
 }

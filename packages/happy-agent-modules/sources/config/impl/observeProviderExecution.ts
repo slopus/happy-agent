@@ -8,6 +8,8 @@ import {
     type SessionEvent,
 } from "@slopus/happy-providers";
 import type { Context } from "@steve.kite/stdlib";
+
+import { normalizePermissionMode } from "../../impl/permissionModes.js";
 import type { ProviderAccountFailures } from "./ProviderAccountFailures.js";
 import type { ProviderExecutionObservations } from "./ProviderExecutionObservations.js";
 import type { ProviderSignIn } from "./ProviderCredentialsUnavailableError.js";
@@ -67,7 +69,7 @@ export function observeProviderExecution(
                       modelId: request.model,
                       effort: request.effort ?? agentEffort(ctx) ?? "medium",
                       serviceTier: request.serviceTier ?? agentServiceTier(ctx) ?? null,
-                      permissionMode: agentPermissionMode(ctx),
+                      permissionMode: normalizePermissionMode(agentPermissionMode(ctx)),
                       ...(providerType === undefined ? {} : { providerType, account }),
                   };
         const run = session.run.bind(session);

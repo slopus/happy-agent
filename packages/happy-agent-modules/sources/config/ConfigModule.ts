@@ -190,6 +190,11 @@ import {
     type MessageFailureProvider,
     type ServiceTierOption,
 } from "@slopus/happy-agent-client";
+import {
+    acceptedPermissionModeSchema,
+    normalizePermissionMode,
+    permissionModeSchema,
+} from "../impl/permissionModes.js";
 import { resolveDefaultNodeName } from "./impl/resolveDefaultNodeName.js";
 import { nativeAccountIdentityMigrations } from "./persistence/nativeAccountIdentity.js";
 import {
@@ -253,12 +258,6 @@ const skillsInputSchema = Type.Object(
     { directories: Type.Optional(skillDirectoriesSchema) },
     { additionalProperties: false },
 );
-const permissionModeSchema = Type.Union([
-    Type.Literal("auto"),
-    Type.Literal("read_only"),
-    Type.Literal("workspace_write"),
-    Type.Literal("full_access"),
-]);
 const codeModeEngineSchema = Type.Union([Type.Literal("monty"), Type.Literal("bun")]);
 const effortSchema = Type.Union([
     Type.Literal("off"),
@@ -301,7 +300,8 @@ const defaultsInputSchema = Type.Object(
         effort: Type.Optional(configStringSchema),
         instructions: Type.Optional(configStringSchema),
         model: Type.Optional(configStringSchema),
-        permission_mode: Type.Optional(permissionModeSchema),
+        /** A removed mode written by an earlier version is read as Auto. */
+        permission_mode: Type.Optional(acceptedPermissionModeSchema),
         provider: Type.Optional(configStringSchema),
         service_tier: Type.Optional(defaultServiceTierSchema),
     },
@@ -5429,7 +5429,9 @@ function normalizeDefaults(value: PartialValues["defaults"]): Record<string, unk
         ...(value.effort === undefined ? {} : { effort: value.effort }),
         ...(value.instructions === undefined ? {} : { instructions: value.instructions }),
         ...(value.model === undefined ? {} : { modelId: value.model }),
-        ...(value.permission_mode === undefined ? {} : { permissionMode: value.permission_mode }),
+        ...(value.permission_mode === undefined
+            ? {}
+            : { permissionMode: normalizePermissionMode(value.permission_mode) }),
         ...(value.provider === undefined ? {} : { providerId: value.provider }),
         ...(value.service_tier === undefined || value.service_tier === "default"
             ? {}

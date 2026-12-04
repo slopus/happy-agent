@@ -14,7 +14,7 @@ import {
 
 /**
  * Create a collaborator and hand it its opening task. `creatorPermissionMode` is the creating
- * agent's persistent mode, which the collaborator runs in unless the call sets read_only or full_mode.
+ * agent's persistent mode, which the collaborator runs in unless the call sets full_mode.
  */
 export function createAgentTool(
     collaboration: CollaborationModule,
@@ -83,7 +83,7 @@ function createAgentDescription(
         `Use send_agent_message with a collaborator's ID to continue it with its context intact; a new create_agent call starts a fresh collaborator with no memory of earlier work, so the task must be self-contained. Archive a collaborator with archive_agent once its work is done. At most ${maxCollaborators} collaborators that are not archived, counting the ones they create, may sit under the nearest subtask or top-level agent at or above you; each subtask has its own limit. The maximum depth is ${maxCollaborationDepth} agents including that subtask or top-level agent.`,
         "Choose an exact model and effort; harness and provider default to yours when they serve the model. Switch them later only when needed, with model fields on send_agent_message.",
         "When serviceTier is omitted, the collaborator inherits your tier if the chosen model and provider support it; otherwise it uses regular service.",
-        "The collaborator runs in your current permission mode. Set read_only to run it in Read only. Set full_mode to run it in Full access, which is allowed only while you are in Full access yourself.",
+        "The collaborator runs in your current permission mode. Set full_mode to run it in Full access, which is allowed only while you are in Full access yourself.",
         "",
         options,
         "",

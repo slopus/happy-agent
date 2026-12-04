@@ -1,36 +1,32 @@
 {
-  "autoPermissionInstructions": "sandbox_permissions: require_escalated requests reviewed Full access for one call. Outside-workspace, symlink-escaping, and protected write paths are also reviewed automatically. Read only and Workspace write never elevate.",
+  "autoPermissionInstructions": "sandbox_permissions: require_escalated requests reviewed Full access for one call. Outside-workspace, symlink-escaping, and protected write paths are also reviewed automatically.",
   "capabilities": [
     "Read and modify files, run shell commands, inspect images, and manage background processes."
   ],
   "defer": false,
-  "description": "Create or completely overwrite a UTF-8 file, or append raw text with mode: append. Missing parent directories are created. No newline is added. Use Edit for incremental changes. A remembered file changed on disk is refused until Read refreshes it. Existing and resulting files are limited to 8 MiB; binary replacement is not supported.",
+  "description": "Replace exact text in an existing UTF-8 file. Copy text from Read without line-number prefixes. old_string must appear once unless replace_all is true. For pure CRLF files, use the LF view from Read; Edit preserves CRLF. For other carriage returns, include actual carriage returns where Read shows \\r. Remembered files changed on disk are refused until Read refreshes them. Existing and resulting files are limited to 8 MiB, with at most 10000 occurrences per edit.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "content": {
-        "maxLength": 8388608,
-        "type": "string"
-      },
       "justification": {
         "description": "Concise reason why this call needs Full access.",
         "type": "string"
       },
-      "mode": {
-        "anyOf": [
-          {
-            "const": "overwrite",
-            "type": "string"
-          },
-          {
-            "const": "append",
-            "type": "string"
-          }
-        ]
+      "new_string": {
+        "maxLength": 8388608,
+        "type": "string"
+      },
+      "old_string": {
+        "maxLength": 8388608,
+        "minLength": 1,
+        "type": "string"
       },
       "path": {
         "type": "string"
+      },
+      "replace_all": {
+        "type": "boolean"
       },
       "sandbox_permissions": {
         "anyOf": [
@@ -48,20 +44,15 @@
     },
     "required": [
       "path",
-      "content"
+      "old_string",
+      "new_string"
     ],
     "type": "object"
   },
-  "name": "Write",
+  "name": "Edit",
   "returnType": {
     "additionalProperties": false,
     "properties": {
-      "characters": {
-        "type": "integer"
-      },
-      "created": {
-        "type": "boolean"
-      },
       "path": {
         "type": "string"
       },
@@ -198,12 +189,14 @@
           "files"
         ],
         "type": "object"
+      },
+      "replacements": {
+        "type": "integer"
       }
     },
     "required": [
       "path",
-      "created",
-      "characters",
+      "replacements",
       "presentation"
     ],
     "type": "object"

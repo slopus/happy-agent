@@ -20,12 +20,7 @@ const input: CreateSubtaskInput = {
     effort: "high",
 };
 
-const PERMISSION_MODES: readonly AgentPermissionMode[] = [
-    "read_only",
-    "workspace_write",
-    "auto",
-    "full_access",
-];
+const PERMISSION_MODES: readonly AgentPermissionMode[] = ["auto", "full_access"];
 
 /** A bot that may create shared-folder subtasks, with the durable start run in place. */
 function fixture() {
@@ -111,28 +106,23 @@ describe("subtask permission modes", () => {
             expect(collaboration.createAgent).toHaveBeenCalledExactlyOnceWith(
                 expect.anything(),
                 "botagent",
-                expect.not.objectContaining({ read_only: expect.anything() }),
+                expect.not.objectContaining({ full_mode: expect.anything() }),
                 "child",
                 { creatorPermissionMode: mode },
             );
         },
     );
 
-    it.each(PERMISSION_MODES)("lets a %s coordinator hand a subtask Read only", async (mode) => {
-        const { ctx, createTool, call, startMode, start, collaboration } = fixture();
+    it.each(["read_only", "workspace_write"] as const)(
+        "runs a subtask of a coordinator still in the removed %s mode in Auto",
+        async (mode) => {
+            const { ctx, createTool, call, startMode } = fixture();
 
-        await (await createTool(mode)).execute(ctx, { ...input, read_only: true }, call("child"));
-        expect(startMode("child")).toBe("read_only");
+            await (await createTool(mode)).execute(ctx, input, call("child"));
 
-        await start("child");
-        expect(collaboration.createAgent).toHaveBeenCalledWith(
-            expect.anything(),
-            "botagent",
-            expect.not.objectContaining({ read_only: true }),
-            "child",
-            { creatorPermissionMode: "read_only" },
-        );
-    });
+            expect(startMode("child")).toBe("auto");
+        },
+    );
 
     it("lets a Full access coordinator ask for Full access", async () => {
         const { ctx, createTool, call, startMode } = fixture();
@@ -157,19 +147,6 @@ describe("subtask permission modes", () => {
             expect(startMode("child")).toBeUndefined();
         },
     );
-
-    it("refuses read_only and full_mode together", async () => {
-        const { ctx, configs, createTool, call } = fixture();
-
-        await expect(
-            (await createTool("full_access")).execute(
-                ctx,
-                { ...input, read_only: true, full_mode: true },
-                call("child"),
-            ),
-        ).rejects.toThrow("Set read_only or full_mode, not both.");
-        expect(configs.has("child")).toBe(false);
-    });
 
     it("does not count Full access an Auto review lent the call as the coordinator's mode", async () => {
         const { ctx, createTool, call, startMode } = fixture();

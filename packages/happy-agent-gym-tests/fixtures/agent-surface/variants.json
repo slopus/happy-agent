@@ -514,8 +514,8 @@
     "main.bedrock-opus-5-5": {
       "added": [],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "bedrock_web_search.f19ee2601f46"
+        "claude_web_search.830360a9e2af",
+        "bedrock_web_search.1d91c799e638"
       ],
       "removed": [
         "ToolSearch"
@@ -572,8 +572,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -598,8 +598,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -624,8 +624,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -653,8 +653,8 @@
         "send_command_input"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "grok_web_search.cbe53de9fda1"
+        "claude_web_search.830360a9e2af",
+        "grok_web_search.4f818a60400f"
       ],
       "removed": [
         "ToolSearch",
@@ -677,13 +677,13 @@
         "TaskStop"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "Bash.b7dce61e952b",
-        "Read.86d50be64535",
-        "Write.ecfb705116d8",
-        "Edit.8bd2412d7455",
-        "Glob.3b3e6c2e29f6",
-        "Grep.2bcfc72f220c"
+        "claude_web_search.830360a9e2af",
+        "Bash.6ad1cc54132e",
+        "Read.125647defadd",
+        "Write.662670ec48c0",
+        "Edit.f328d8da5be6",
+        "Glob.250f2b9fcb33",
+        "Grep.4b5ba201cb96"
       ],
       "removed": [
         "ToolSearch",
@@ -695,7 +695,7 @@
     "main.openai-compatible": {
       "added": [],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
+        "claude_web_search.830360a9e2af",
         "Read.e2dab96d8fcd"
       ],
       "removed": [
@@ -711,7 +711,7 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5"
+        "claude_web_search.830360a9e2af"
       ],
       "removed": [
         "ToolSearch",
@@ -745,8 +745,8 @@
       ],
       "changed": [
         "create_task.cf1dc7b89ceb",
-        "create_agent.f228cf4dd7ee",
-        "create_subtask.2935aea952f8"
+        "create_agent.0b205011b2e1",
+        "create_subtask.c3d946985d21"
       ],
       "removed": []
     },
@@ -770,10 +770,10 @@
       ],
       "changed": [
         "create_task.cf1dc7b89ceb",
-        "create_agent.f228cf4dd7ee",
-        "create_subtask.2935aea952f8",
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "create_agent.0b205011b2e1",
+        "create_subtask.c3d946985d21",
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -931,16 +931,6 @@
       "removed": []
     },
     "permission.full_access": {
-      "added": [],
-      "changed": [],
-      "removed": []
-    },
-    "permission.read_only": {
-      "added": [],
-      "changed": [],
-      "removed": []
-    },
-    "permission.workspace_write": {
       "added": [],
       "changed": [],
       "removed": []
@@ -1524,8 +1514,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -1556,8 +1546,8 @@
         "send_command_input"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "grok_web_search.cbe53de9fda1"
+        "claude_web_search.830360a9e2af",
+        "grok_web_search.4f818a60400f"
       ],
       "removed": [
         "ToolSearch",
@@ -1731,24 +1721,6 @@
       ]
     },
     "team.permission.full_access": {
-      "added": [],
-      "changed": [],
-      "removed": [
-        "list_happy_teams",
-        "create_happy_team",
-        "update_happy_team"
-      ]
-    },
-    "team.permission.read_only": {
-      "added": [],
-      "changed": [],
-      "removed": [
-        "list_happy_teams",
-        "create_happy_team",
-        "update_happy_team"
-      ]
-    },
-    "team.permission.workspace_write": {
       "added": [],
       "changed": [],
       "removed": [

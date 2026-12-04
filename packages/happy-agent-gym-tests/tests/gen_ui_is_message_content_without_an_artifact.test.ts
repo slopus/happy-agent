@@ -17,9 +17,8 @@ const { fallback: _fallback, ...compiled } = JSON.parse(
     readFileSync(new URL("render/compiled/01-stats.render.json", fixtures), "utf8"),
 );
 
-it("presents existing Gen UI directly in Read only chat, persists it, and never creates an artifact", async () => {
+it("presents existing Gen UI directly in chat, persists it, and never creates an artifact", async () => {
     const gym = await createAgentGym({
-        permissionMode: "read_only",
         inference: [
             { content: [{ type: "tool_call", name: "gen_ui", arguments: root }] },
             { content: [{ type: "text", text: "Revenue grew 18%." }] },

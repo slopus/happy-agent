@@ -28,58 +28,40 @@ The relevant fields on a tool definition are:
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `shouldReviewInAutoMode`          | Required. Whether this exact invocation must be reviewed in Auto.                                           |
 | `shouldRunInFullAccessInAutoMode` | Whether an allowed review also grants this one execution Full access. Review alone never implies elevation. |
-| `requiresAutoOrFullAccess`        | The tool acts outside Happy Agent's local sandbox and cannot run at all in Read only or Workspace write.    |
 | `describeAutoPermissionAction`    | Human-readable description of the exact reviewed boundary. Required whenever a review can happen.           |
 | `autoPermissionInstructions`      | Provider-specific Auto guidance injected into the system prompt only while the tool is active.              |
 | `availableToPermissionReviewer`   | Whether the read-only reviewer agent may call the tool while investigating.                                 |
 | `autoReview: "never"`             | No call is ever reviewed, so a foreign harness may run the tool without asking.                             |
 
-## The four permission modes
+## The two permission modes
 
-The mode is `"read_only" | "workspace_write" | "auto" | "full_access"`, and Auto
-is the default.
+The mode is `"auto" | "full_access"`, and Auto is the default.
 The mode lives in a `PermissionContext`, which exposes the current `mode`, a
 `revision` counter, `setMode`, and `runWithMode` for a scoped temporary
 override.
 
-### Read only
-
-- File tools may inspect files; any write fails with "File changes are disabled
-  in read-only mode."
-- Shell commands run, but nothing on the host is writable except temporary
-  directories. The workspace itself is not writable.
-- Shell network access is blocked; no managed proxy is created for this mode.
-- On macOS and Linux, restricted reads follow Codex and may inspect the host
-  filesystem. `assertCanReadPath` only enforces its sensitive-path denial on
-  other platforms, where reading a private path outside the workspace fails with
-  a message pointing at Full access.
-- On macOS, no local unix socket may be created in this mode.
-
-### Workspace write
-
-- File changes are allowed inside the working directory.
-- Writes outside the working directory are refused: "Workspace write mode cannot
-  modify files outside the working directory."
-- The project config file (`happy.toml`) is refused.
-- Protected Git control paths are refused: "Workspace write mode cannot modify
-  Git control files without Full access."
-- Shell writes are confined to the working directory, its Git control paths, and
-  temporary directories. Shell network access is blocked except for destinations
-  the user allowed in configuration, reached through Happy Agent's managed proxy.
+Earlier releases also offered Read only and Workspace write. They are gone: a
+daemon still accepts either value from an older client, a stored message, or a
+configuration file and runs it as Auto, and it never returns them.
 
 ### Auto
 
-Auto is Workspace write plus automatic review.
+Auto runs everything in the workspace sandbox and reviews what would cross it.
 
 - Routine reads and workspace edits run with no review at all.
-- Every shell tool uses the Workspace write sandbox **by default**.
+- A file change outside the working directory, to the project config file
+  (`happy.toml`), or to a protected Git control path is reviewed, and runs only
+  if the review allows it.
+- Every shell tool uses the workspace sandbox **by default**: writes are
+  confined to the working directory, its Git control paths, and temporary
+  directories, and network access is blocked except for destinations the user
+  allowed in configuration, reached through Happy Agent's managed proxy.
 - A tool may request review for one exact action. Review is automatic and never
   becomes a question to the user.
 - Only a tool whose `shouldRunInFullAccessInAutoMode` returns true receives a
   temporary Full access override, and only for that single execution. The loop
   re-checks the mode immediately before starting the override and restores Auto
   as soon as the call settles.
-- Tools with `requiresAutoOrFullAccess` (all MCP operations) are available.
 
 ### Full access
 
@@ -93,7 +75,7 @@ Custom shells (`shell:` on `exec_command`) are available only in Full access.
 
 The agent loop prepares a tool's permission before executing it:
 
-1. If the mode is not Auto, nothing is reviewed.
+1. In Full access, nothing is reviewed.
 2. The tool's `shouldReviewInAutoMode` is called with the real arguments. If it
    returns false, the call executes normally inside the sandbox.
 3. Otherwise `describeAutoPermissionAction` produces the exact action text. A
@@ -249,7 +231,7 @@ Rules that apply to all of them:
 
 - Omitting the field, or setting it to `use_default` / `false`, keeps the
   command sandboxed and skips review entirely.
-- In Read only or Workspace write the field does not bypass the selected mode.
+- In Full access the field changes nothing; the command already runs unsandboxed.
 - Reviewed actions that do not need host access stay in the current sandbox.
   Sending input to an existing shell session (`write_stdin`, `TaskInput`) is
   reviewed whenever the input is non-empty, but it is never elevated.
@@ -263,13 +245,13 @@ are readable without review.
 
 ## Sandbox limits
 
-These limits apply to shell commands in Read only, Workspace write, and Auto.
+These limits apply to shell commands in Auto.
 They are enforced by the platform sandbox, not by inspecting your command text,
 so rewriting the command does not change the outcome.
 
 - **Writes** are confined to the working directory, its Git control paths, and
   temporary directories. Everything else on the host is readable but not
-  writable. In Read only, only temporary directories are writable.
+  writable.
 - **Unix sockets** must live inside the working directory. On macOS a socket
   anywhere else is refused, including in a temporary directory, and the home
   directory (or any ancestor of it) is never granted socket scope — that is
@@ -297,10 +279,9 @@ so rewriting the command does not change the outcome.
   `.codex`, the project config files, and Happy Agent's own server directory, socket,
   and token paths.
 
-When a limit blocks necessary work: in Auto, request reviewed full-access
-execution for that one command and explain why. In Read only or Workspace write,
-stop and tell the user which limit it was. A sandbox refusal is not a bug in your
-command and is not something to route around.
+When a limit blocks necessary work, request reviewed full-access execution for
+that one command and explain why. A sandbox refusal is not a bug in your command
+and is not something to route around.
 
 ### Platform implementations
 
@@ -410,9 +391,6 @@ done about full-screen applications beyond that. Interactive flags such as
 An MCP server executes outside Happy Agent's local filesystem sandbox, so Happy Agent cannot
 enforce its boundary locally.
 
-- Every MCP tool sets `requiresAutoOrFullAccess: true`. In Read only or
-  Workspace write the call fails with "This action requires Auto or Full access
-  because it can operate outside Happy Agent's local sandbox."
 - Every direct and dynamic MCP tool invocation is reviewed in Auto:
   `shouldReviewInAutoMode: () => true`, including `call_mcp_tool` and
   `get_mcp_prompt`.
@@ -431,16 +409,12 @@ above about Happy's sandbox and Auto review does not apply to what they do with 
 Each keeps its own permission system and reviewer, and Happy sets its mode from the
 conversation's permission mode:
 
-- Read only: the agent's own read-only or plan mode. Anything it asks is refused without asking
-  anyone.
-- Workspace write: the agent's own edit-in-the-project mode. Every ask reaches the person as a
-  permission question from that harness (`permissionRequest.source = "harness"`): Allow once,
-  Allow for this session when the agent offers it, or Deny. What the agent's own rules and
-  settings allow, such as reads outside the project or commands it judges safe, it does without
-  asking.
-- Auto: the agent's own Auto mode. Every ask goes to Happy's Auto reviewer first, under the same
-  rules, timeout, and refusal limit as Happy's own calls: allowed once, or refused for good. Only
-  when the reviewer decides nothing does it reach the person.
+- Auto: the agent's own Auto mode. What the agent's own rules and settings allow, such as
+  reads outside the project or commands it judges safe, it does without asking. Every ask goes to
+  Happy's Auto reviewer first, under the same rules, timeout, and refusal limit as Happy's own
+  calls: allowed once, or refused for good. Only when the reviewer decides nothing does it reach
+  the person, as a permission question from that harness (`permissionRequest.source = "harness"`):
+  Allow once, Allow for this session when the agent offers it, or Deny.
 - Full access: the agent's own bypass mode. Anything it still asks is allowed.
 
 Stop withdraws an open question and cancels the agent's ask. A foreign agent's reviewer is more
@@ -459,8 +433,8 @@ nothing. If agy cannot load Happy's agent it falls back to its own tools, and Ha
 session instead.
 
 Happy's own tools reach every foreign agent over MCP. The agent's ask about one is always
-approved, and Happy decides the call when it runs, under the conversation's own mode: Read only
-and Workspace write contain it as they contain Happy's own calls, and Auto reviews it. A tool with
+approved, and Happy decides the call when it runs, under the conversation's own mode: Auto
+reviews it as it reviews Happy's own calls, and Full access runs it. A tool with
 `autoReview: "never"` is also approved in advance on Claude Code and Codex CLI. See
 [Harnesses](recipe/harnesses.md#permissions) for each agent's modes and sub-agents.
 
@@ -477,8 +451,7 @@ message: install `bubblewrap` and `socat` in the image, and when connecting to a
 existing container start it with `--security-opt seccomp=unconfined`.
 
 Inside the container, a restricted command runs under Bubblewrap with `/` bound
-read-only, a private `/tmp`, `--unshare-net`, the workspace bound writable (or
-read-only in Read only mode), and `.agents`, `.codex`, and the project config
+read-only, a private `/tmp`, `--unshare-net`, the workspace bound writable, and `.agents`, `.codex`, and the project config
 files bound read-only. Managed proxy access reaches the container through
 temporary unix sockets shared by the working-directory bind mount, beneath a
 root every restricted command sees read-only, with unguessable command-scoped

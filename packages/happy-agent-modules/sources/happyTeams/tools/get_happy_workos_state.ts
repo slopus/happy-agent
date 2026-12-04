@@ -38,7 +38,6 @@ export function getHappyWorkOSStateTool(module: HappyTeamsModule, actingAgentId:
         returnType: getHappyWorkOSStateResultSchema,
         durable: true,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: () =>
             "reading the WorkOS user and client IDs of the connected Happy Cloud setup. Access: external WorkOS authentication and Happy Cloud verification",

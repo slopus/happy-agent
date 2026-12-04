@@ -20,7 +20,6 @@ export function startMcpAuthTool(module: McpModule, agentId: string) {
             "Logs in to an HTTP MCP server that needs a login (list_mcp_servers shows it as needs_auth). Call it when the person asks you to log in to that server. The person gets a sign-in link in a question only they can answer; after signing in, they paste back the address their browser opened. The login is saved for everyone using the same catalog: the user-wide MCP servers, or this folder's mcp.toml. The server then reconnects. The result is only the outcome. For a stdio server, it explains how to log in outside Happy instead.",
         parameters: mcpAuthInputSchema,
         returnType: mcpAuthResultSchema,
-        requiresAutoOrFullAccess: true,
         autoPermissionInstructions:
             "This starts an OAuth login with the MCP server's authorization server and saves the login for every agent using that server's catalog.",
         describeAutoPermissionAction: ({ server }) => module.describeAuthAction(agentId, server),

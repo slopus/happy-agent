@@ -19,6 +19,7 @@ export {
 
 import { fileRequestBlockSchema } from "../attachments/index.js";
 import { createTerminalInputSchema, resizeTerminalInputSchema } from "../terminals/index.js";
+import { acceptedPermissionModeSchema } from "../impl/permissionModes.js";
 import { userSettingValueSchema } from "../userSettings/index.js";
 
 /** A configured runner's ID. */
@@ -149,18 +150,12 @@ export const terminalResizeBodySchema = Type.Composite(
     { additionalProperties: false },
 );
 
-const permissionModeSchema = Type.Union([
-    Type.Literal("read_only"),
-    Type.Literal("workspace_write"),
-    Type.Literal("auto"),
-    Type.Literal("full_access"),
-]);
-
 export const agentModeSchema = Type.Object(
     {
         effort: Type.String({ minLength: 1, maxLength: 64 }),
         modelId: Type.String({ minLength: 1, maxLength: 512 }),
-        permissionMode: permissionModeSchema,
+        /** Older clients may still send a removed mode; `requestedAgentMode` reads it as Auto. */
+        permissionMode: acceptedPermissionModeSchema,
         providerId: Type.String({ minLength: 1, maxLength: 128 }),
         serviceTier: Type.Union([Type.Null(), Type.String({ minLength: 1, maxLength: 64 })]),
     },

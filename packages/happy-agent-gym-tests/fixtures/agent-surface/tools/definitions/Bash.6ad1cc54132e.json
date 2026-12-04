@@ -1,5 +1,5 @@
 {
-  "autoPermissionInstructions": "Commands stay sandboxed by default. sandbox_permissions: require_escalated requests review and temporary Full access for one command. Secret selection is reviewed separately and stays sandboxed. Read only and Workspace write never elevate.",
+  "autoPermissionInstructions": "Commands stay sandboxed by default. sandbox_permissions: require_escalated requests review and temporary Full access for one command. Secret selection is reviewed separately and stays sandboxed.",
   "capabilities": [
     "Read and modify files, run shell commands, inspect images, and manage background processes."
   ],

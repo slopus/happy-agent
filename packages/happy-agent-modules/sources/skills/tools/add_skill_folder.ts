@@ -20,7 +20,6 @@ export function addSkillFolderTool(skillFolders: SkillFoldersModule, actingAgent
         parameters: skillFolderInputSchema,
         returnType: skillFolderChangeSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ path }: SkillFolderInput) =>
             `adding ${JSON.stringify(path)} as a skill folder for every agent on this Happy Agent installation. Access: installation-wide configuration write`,

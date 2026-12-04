@@ -7,7 +7,7 @@ they do not claim complete native harness behavior.
 
 The ordinary array is fixed: Bash, Read, Write, Edit, Glob, Grep, ReadMediaFile, TaskOutput,
 TaskInput, TaskStop. The reviewer array omits Write, Edit, and TaskStop. Its shell operations
-still run under the reviewer's Read only boundary.
+still run under the reviewer's read-only boundary.
 
 - Bash uses seconds for its foreground wait, default 60 and maximum 300. Outliving the wait
   returns a task ID without killing the command. Background starts use the shared three-second
@@ -43,5 +43,4 @@ still run under the reviewer's Read only boundary.
 Optional sandbox_permissions and justification are Happy's one-call elevation extensions.
 Actual paths use the shared canonical permission checks, including symlink escapes and protected
 writes. Bash also accepts product extensions tty and secrets. Selecting secrets is reviewed but
-stays sandboxed unless the same call explicitly requests elevation. Read only and Workspace write
-never elevate.
+stays sandboxed unless the same call explicitly requests elevation.

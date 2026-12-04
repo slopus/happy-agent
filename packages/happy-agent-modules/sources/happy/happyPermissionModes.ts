@@ -1,4 +1,4 @@
-import type { AgentPermissionMode } from "@slopus/happy-agent-base";
+import type { PermissionMode } from "../impl/permissionModes.js";
 
 /** How Happy classifies a mode, so its own UI can colour and order the choices. */
 export type HappyPermissionModeKind = "default" | "read-only" | "safe-yolo" | "yolo";
@@ -17,25 +17,13 @@ export const HAPPY_PERMISSION_MODES = [
         value: "Auto",
     },
     {
-        code: "workspace_write",
-        description: "Allows workspace changes while blocking shell network and outside writes.",
-        kind: "default",
-        value: "Workspace write",
-    },
-    {
-        code: "read_only",
-        description: "Allows inspection without workspace changes or shell network access.",
-        kind: "read-only",
-        value: "Read only",
-    },
-    {
         code: "full_access",
         description: "Removes Happy Agent's filesystem, shell, and network restrictions.",
         kind: "yolo",
         value: "Full access",
     },
 ] as const satisfies readonly {
-    code: AgentPermissionMode;
+    code: PermissionMode;
     description: string;
     kind: HappyPermissionModeKind;
     value: string;

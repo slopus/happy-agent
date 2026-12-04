@@ -68,7 +68,6 @@ const escalatingTool = defineAgentTool({
 const externalTool = defineAgentTool({
     name: "call_server",
     returnType: Type.Object({}),
-    requiresAutoOrFullAccess: true,
     shouldReviewInAutoMode: () => true,
     describeAutoPermissionAction: () => "Call a server that acts outside this machine.",
     execute: (toolCtx: Context) => {
@@ -498,44 +497,47 @@ describe("PermissionsModule", () => {
         await unavailableRun.agent.close();
     });
 
-    it("keeps a tool that leaves the sandbox out of the restricted modes, without a review", async () => {
-        ran.length = 0;
-        const events: PermissionEvent[] = [];
-        const reviewer = reviewerAnswering(() => ({
-            outcome: "allowed",
-            risk: "low",
-            userAuthorization: "high",
-        }));
-        const { agent, provider } = await permissionAgent(
-            "restricted-agent",
-            [
-                toolCallTurn("call-1", "call_server", "{}"),
-                toolCallTurn("call-2", "look", "{}"),
-                textTurn("done"),
-            ],
-            { reviewer, events, permissionMode: "read_only" },
-        );
+    it.each(["read_only", "workspace_write"] as const)(
+        "runs a conversation still in the removed %s mode as Auto",
+        async (permissionMode) => {
+            ran.length = 0;
+            const reviewer = reviewerAnswering(() => ({
+                outcome: "allowed",
+                risk: "low",
+                userAuthorization: "high",
+            }));
+            const { agent, provider } = await permissionAgent(
+                `legacy-${permissionMode.replace("_", "-")}-agent`,
+                [
+                    toolCallTurn("call-1", "call_server", "{}"),
+                    toolCallTurn("call-2", "look", "{}"),
+                    textTurn("done"),
+                ],
+                { reviewer, permissionMode },
+            );
 
-        await agent.send(ctx, user("go and look"));
-        await agent.waitForIdle();
-        await agent.close();
+            await agent.send(ctx, user("go and look"));
+            await agent.waitForIdle();
+            await agent.close();
 
-        // The routine tool still runs, under the mode the agent is in; nothing was reviewed.
-        expect(ran).toEqual([{ tool: "look", mode: "read_only" }]);
-        expect(reviewer.seen).toEqual([]);
-        expect(toolResults(provider).join("\n")).toContain("unavailable in Read only mode");
-        expect(events[0]).toMatchObject({
-            type: "permission_action_out_of_mode",
-            tool: "call_server",
-            mode: "read_only",
-        });
-    });
+            // Each call is reviewed and runs as Auto; the removed mode never reaches a tool.
+            expect(ran).toEqual([
+                { tool: "call_server", mode: "auto" },
+                { tool: "look", mode: "auto" },
+            ]);
+            expect(reviewer.seen.map((request) => request.mode)).toEqual(["auto"]);
+            const instructions = provider.sessions[0]?.options.instructions ?? "";
+            expect(instructions).toContain("You are working in Auto mode.");
+            expect(instructions).not.toContain("Read only");
+            expect(instructions).not.toContain("Workspace write");
+        },
+    );
 
     it("tells the model what the mode in force permits", async () => {
         const { agent, provider } = await permissionAgent(
             "instructed-agent",
             [textTurn("understood")],
-            { permissionMode: "workspace_write" },
+            { permissionMode: "full_access" },
         );
 
         await agent.send(ctx, user("hello"));
@@ -543,8 +545,9 @@ describe("PermissionsModule", () => {
         await agent.close();
 
         const instructions = provider.sessions[0]?.options.instructions ?? "";
-        expect(instructions).toContain("Workspace write mode");
-        expect(instructions).toContain("asking to escalate has no effect");
+        expect(instructions).toContain("Full access mode");
+        expect(instructions).toContain("confirm anything hard to reverse");
+        expect(instructions).not.toContain("Shell commands run in a sandbox");
     });
 
     it("includes sandbox limits and deduplicated Auto tool guidance", () => {
@@ -644,6 +647,7 @@ describe("PermissionsModule", () => {
         const world = await agentWorld();
         const provider = new ScriptedProvider([
             textTurn("noted"),
+            textTurn("noted again"),
             toolCallTurn("call-1", "look", "{}"),
             textTurn("looked"),
         ]);
@@ -660,9 +664,6 @@ describe("PermissionsModule", () => {
         });
         const agent = await system.create(ctx, {});
         agent.state.tools = [routineTool, escalatingTool, externalTool, missingDescriptionTool];
-        // A command started under the wider mode. Reducing the mode has to end it, or the agent
-        // keeps exactly what the new mode says it may not have.
-        compute.running(agent.id, [7]);
 
         // The mode is the agent's, so a host changes it the way anything else about a turn
         // changes: by steering a message that carries it.
@@ -670,37 +671,57 @@ describe("PermissionsModule", () => {
             ctx,
             {
                 role: "user",
-                content: [{ type: "text", text: permissionModeChangeNotice("read_only") }],
+                content: [{ type: "text", text: permissionModeChangeNotice("full_access") }],
             },
-            { permissionMode: "read_only" },
+            { permissionMode: "full_access" },
+        );
+        await agent.waitForIdle();
+        // A command started under the wider mode. Reducing the mode has to end it, or the agent
+        // keeps exactly what the new mode says it may not have.
+        compute.running(agent.id, [7]);
+        await agent.steer(
+            ctx,
+            {
+                role: "user",
+                content: [{ type: "text", text: permissionModeChangeNotice("auto") }],
+            },
+            { permissionMode: "auto" },
         );
         await agent.waitForIdle();
 
-        expect(events).toContainEqual({
-            type: "permission_mode_changed",
-            agentId: agent.id,
-            previousMode: "auto",
-            mode: "read_only",
-        });
+        expect(events).toEqual([
+            {
+                type: "permission_mode_changed",
+                agentId: agent.id,
+                previousMode: "auto",
+                mode: "full_access",
+            },
+            {
+                type: "permission_mode_changed",
+                agentId: agent.id,
+                previousMode: "full_access",
+                mode: "auto",
+            },
+        ]);
         expect(compute.stopped).toEqual([{ agentId: agent.id, commandId: 7 }]);
-        const asked = (provider.sessions[0]?.requests ?? []).flatMap((request) =>
-            request.context.messages.flatMap((message) =>
-                message.role === "user"
-                    ? message.content.flatMap((block) =>
-                          block.type === "text" ? [block.text] : [],
-                      )
-                    : [],
-            ),
-        );
-        expect(asked.join("\n")).toContain("changed to Read only");
-        expect(provider.sessions[0]?.requests[0]?.context.instructions ?? "").toContain(
-            "Read only mode",
-        );
+        const asked = provider.sessions
+            .flatMap((session) => session.requests)
+            .flatMap((request) =>
+                request.context.messages.flatMap((message) =>
+                    message.role === "user"
+                        ? message.content.flatMap((block) =>
+                              block.type === "text" ? [block.text] : [],
+                          )
+                        : [],
+                ),
+            );
+        expect(asked.join("\n")).toContain("changed to Full access");
+        expect(asked.join("\n")).toContain("changed to Auto");
 
         // The new mode is what the next tool call runs under.
         await agent.send(ctx, user("have a look"));
         await agent.waitForIdle();
-        expect(ran).toEqual([{ tool: "look", mode: "read_only" }]);
+        expect(ran).toEqual([{ tool: "look", mode: "auto" }]);
         await system.close(ctx);
     });
 
@@ -711,15 +732,16 @@ describe("PermissionsModule", () => {
         const run = await permissionAgent("cleanup-failure-agent", [textTurn("noted")], {
             events,
             compute,
+            permissionMode: "full_access",
         });
 
         await run.agent.steer(
             ctx,
             {
                 role: "user",
-                content: [{ type: "text", text: permissionModeChangeNotice("read_only") }],
+                content: [{ type: "text", text: permissionModeChangeNotice("auto") }],
             },
-            { permissionMode: "read_only" },
+            { permissionMode: "auto" },
         );
         await run.agent.waitForIdle();
         await run.agent.close();
@@ -727,15 +749,15 @@ describe("PermissionsModule", () => {
         expect(events).toContainEqual({
             type: "permission_mode_cleanup_failed",
             agentId: "cleanup-failure-agent",
-            previousMode: "auto",
-            mode: "read_only",
+            previousMode: "full_access",
+            mode: "auto",
             reason: "shell cleanup unavailable",
         });
         expect(events).toContainEqual({
             type: "permission_mode_changed",
             agentId: "cleanup-failure-agent",
-            previousMode: "auto",
-            mode: "read_only",
+            previousMode: "full_access",
+            mode: "auto",
         });
     });
 

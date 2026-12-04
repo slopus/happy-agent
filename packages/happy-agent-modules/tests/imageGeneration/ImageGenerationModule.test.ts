@@ -157,7 +157,6 @@ describe("ImageGenerationModule", () => {
         expect(claude.map((tool) => tool.name)).toEqual(["codex_imagegen"]);
         for (const tool of [...codex, ...claude]) {
             expect(tool.durable).toBe(false);
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(tool.shouldReviewInAutoMode({ prompt: "a fox" }, ctx)).toBe(true);
             expect(tool.describeAutoPermissionAction!({ prompt: 'a "fox"' }, ctx)).toContain(
                 '\\"fox\\"',

@@ -152,8 +152,7 @@ exactly as it is makes no version. One agent makes at most
 so a model stuck repeating an edit cannot bury an artifact's history.
 
 Writing a file artifact the agent created itself is never reviewed. Writing one someone else made —
-another agent or a person — publishes a version everyone sees: Auto reviews it, Workspace write
-refuses it, and Full access allows it. Read only refuses every write, creation included. None of
+another agent or a person — publishes a version everyone sees: Auto reviews it, and Full access allows it. None of
 this needs the agent's machine, so only a `fromPath` crossing the workspace boundary is lent Full
 access.
 

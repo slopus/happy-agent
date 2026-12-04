@@ -1,5 +1,5 @@
 import { createId } from "@paralleldrive/cuid2";
-import { agentPermissionMode, defineAgentTool } from "@slopus/happy-agent-base";
+import { defineAgentTool } from "@slopus/happy-agent-base";
 import { Type, type Static } from "@sinclair/typebox";
 
 import type { ArtifactsModule } from "../../artifacts/index.js";
@@ -51,9 +51,6 @@ export function requestSecretTool(
         durable: true,
         shouldReviewInAutoMode: () => false,
         execute: async (ctx, input: RequestSecretInput, call) => {
-            if (agentPermissionMode(ctx) === "read_only") {
-                throw new Error("Read only mode cannot show a secret request.");
-            }
             const seen = new Set<string>();
             for (const variable of input.variables) {
                 const key = variable.name.toUpperCase();

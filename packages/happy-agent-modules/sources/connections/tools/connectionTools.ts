@@ -35,7 +35,6 @@ export function setConnectionTool(module: ConnectionsModule, agentId: string) {
         ),
         returnType: connectionListResponseSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         autoPermissionInstructions:
@@ -60,7 +59,6 @@ export function removeConnectionTool(module: ConnectionsModule, agentId: string)
         parameters: Type.Object({ id: connectionIdSchema }, { additionalProperties: false }),
         returnType: connectionListResponseSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         describeAutoPermissionAction: () =>
@@ -99,7 +97,6 @@ export function addServerConnectionTool(module: ConnectionsModule, agentId: stri
         ),
         returnType: connectionListResponseSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         autoPermissionInstructions:

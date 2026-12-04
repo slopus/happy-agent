@@ -19,7 +19,6 @@ import {
     type AnyAgentTool,
 } from "@slopus/happy-agent-base";
 import { createId } from "@paralleldrive/cuid2";
-import { messageModeSchema, type MessageMode } from "@slopus/happy-agent-client";
 import { Type, type TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { afterCommit, type Context } from "@steve.kite/stdlib";
@@ -34,6 +33,7 @@ import {
     delegatedPermissionMode,
     narrowerPermissionMode,
 } from "../impl/delegatedPermissionMode.js";
+import { acceptedMessageModeSchema, normalizePermissionMode } from "../impl/permissionModes.js";
 import {
     senderAgentExplanationFromTitle,
     senderAgentExplanationMetadata,
@@ -89,8 +89,8 @@ import { sendMessageTool } from "./tools/send_message.js";
  *
  * What a collaborator runs on is settled on the message that starts it. Only its creator may switch
  * its model later, on a message that carries the new choice, and no later message carries a
- * permission mode of the sender's. Its permission mode is its creator's own unless `read_only`
- * hands it less; `full_mode` asks for Full access, which only a creator in Full access has.
+ * permission mode of the sender's. Its permission mode is its creator's own unless `full_mode`
+ * asks for Full access, which only a creator in Full access has.
  */
 export class CollaborationModule implements AgentModule {
     readonly name = "collaboration";
@@ -216,7 +216,6 @@ export class CollaborationModule implements AgentModule {
             title: _title,
             text: _text,
             textShort: _textShort,
-            read_only: _readOnly,
             full_mode: _fullMode,
             ...choice
         } = input;
@@ -495,11 +494,11 @@ export class CollaborationModule implements AgentModule {
         const metadata = (await agents.config(ctx, targetAgentId))?.metadata;
         const lastMode = metadata?.["lastMode"];
         const initialMode = metadata?.["initialMode"];
-        const permissionMode = Value.Check(messageModeSchema, lastMode)
-            ? (lastMode as MessageMode).permissionMode
+        const permissionMode = Value.Check(acceptedMessageModeSchema, lastMode)
+            ? normalizePermissionMode(lastMode.permissionMode)
             : narrowerPermissionMode(
-                  Value.Check(messageModeSchema, initialMode)
-                      ? (initialMode as MessageMode).permissionMode
+                  Value.Check(acceptedMessageModeSchema, initialMode)
+                      ? initialMode.permissionMode
                       : DEFAULT_AGENT_PERMISSION_MODE,
                   agentPermissionMode(ctx),
               );

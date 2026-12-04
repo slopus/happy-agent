@@ -116,7 +116,6 @@ Guidelines:
         // Generating an image is billed work that leaves a file behind, so an interrupted call is
         // reported rather than run a second time.
         durable: false,
-        requiresAutoOrFullAccess: true,
         describeAutoPermissionAction: ({ prompt, reference_image_paths }) =>
             `sending ${quoteVisibleExact(prompt)}${
                 reference_image_paths === undefined || reference_image_paths.length === 0

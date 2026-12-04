@@ -19,7 +19,6 @@
     "type": "object"
   },
   "name": "set_tailcat_enabled",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

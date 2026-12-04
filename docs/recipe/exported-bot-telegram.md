@@ -119,8 +119,7 @@ Your shell's sandbox blocks the internet unless the user allowed `api.telegram.o
 fails with "Couldn't connect" or a blocked-network error, run that one command again with your shell
 tool's option to request reviewed host access, explaining that it calls the Telegram Bot API to
 read or set this bot's name or picture with the token the user gave. Never put the token in the
-explanation. If the request is refused, or the permission mode is Read only or Workspace write,
-use the @BotFather fallback in step 5 and tell the user why.
+explanation. If the request is refused, use the @BotFather fallback in step 5 and tell the user why.
 
 The token is already in this conversation because the user pasted it; these steps keep it from
 spreading further. Delete `telegram-sync` when you are done, as step 5 describes, even if something

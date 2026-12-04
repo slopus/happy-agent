@@ -21,7 +21,6 @@ export function removeExportedBotTool(exportedBots: ExportedBotsModule, actingAg
         parameters: removeExportedBotInputSchema,
         returnType: removedExportedBotSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ kind, botId }: RemoveExportedBotInput) =>
             `stopping the ${JSON.stringify(kind)} export of bot ${botId} and deleting its stored credentials; its conversations stay in Happy`,

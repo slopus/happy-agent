@@ -400,7 +400,6 @@ describe("installation-owned Surface state", () => {
                 await tool.shouldReviewInAutoMode!({ fromPath: "/w/a", toPath: "/w/b" }, ctx),
                 tool.name,
             ).toBe(false);
-            expect(tool.requiresAutoOrFullAccess, tool.name).toBeUndefined();
         }
         // Creation reads an optional image first, so it settles outside one transaction too.
         const OWN_SETTLING = ["update_surface"];
@@ -413,7 +412,6 @@ describe("installation-owned Surface state", () => {
                 tool.name === "read_system_monitor";
             expect(tool.shouldReviewInAutoMode!({}, ctx)).toBe(!read);
             if (!read) {
-                expect(tool.requiresAutoOrFullAccess).toBe(true);
                 expect(tool.transactional).toBe(true);
             }
             expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
@@ -421,7 +419,6 @@ describe("installation-owned Surface state", () => {
         // Reading an image cannot hold the transaction, so the edit settles its own result.
         const update = ordinary.find((tool) => tool.name === "update_surface")!;
         expect(update.shouldReviewInAutoMode!({}, ctx)).toBe(true);
-        expect(update.requiresAutoOrFullAccess).toBe(true);
         expect(update.durable).toBe(true);
         expect(update.transactional).toBeUndefined();
         for (const input of [{ name: "Renamed" }, { imagePath: null }, { imagePath: "/w/a.png" }])

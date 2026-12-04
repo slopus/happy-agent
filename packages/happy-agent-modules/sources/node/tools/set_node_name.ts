@@ -14,7 +14,6 @@ export function setNodeNameTool(node: NodeModule, agentId: string) {
         parameters: Type.Object({ name: nodeNameSchema }, { additionalProperties: false }),
         returnType: nodeConfigSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ name }) =>
             `renaming this Happy Agent installation to ${JSON.stringify(name)}. Access: installation-wide configuration write`,

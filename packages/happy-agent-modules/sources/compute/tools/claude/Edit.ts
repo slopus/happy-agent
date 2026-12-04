@@ -65,7 +65,7 @@ export function claudeEditTool(compute: Compute, reads: FileReadLog) {
         // restart would not be the change the model asked for.
         durable: false,
         autoPermissionInstructions:
-            "For Edit, request reviewed Full access for this file change with dangerouslyDisableSandbox: true. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.",
+            "For Edit, request reviewed Full access for this file change with dangerouslyDisableSandbox: true. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.",
         describeAutoPermissionAction: ({ file_path, dangerouslyDisableSandbox }) =>
             describeComputePathAction(compute, file_path, "editing", {
                 write: true,

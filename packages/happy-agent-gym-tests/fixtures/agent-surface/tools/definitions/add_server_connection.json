@@ -28,7 +28,6 @@
     "type": "object"
   },
   "name": "add_server_connection",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "connections": {

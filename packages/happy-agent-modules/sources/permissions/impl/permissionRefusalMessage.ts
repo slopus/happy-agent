@@ -1,4 +1,3 @@
-import { agentPermissionModeLabel, type AgentPermissionMode } from "@slopus/happy-agent-base";
 import { Type, type Static } from "@sinclair/typebox";
 
 export const MAX_PERMISSION_REFUSAL_CHARACTERS = 16_384;
@@ -10,19 +9,6 @@ export const permissionUnprovenKindSchema = Type.Union([
 ]);
 
 export type PermissionUnprovenKind = Static<typeof permissionUnprovenKindSchema>;
-
-/**
- * What the model is told when a tool cannot be contained by the mode in force. The tool is not
- * refused for this call; it is unavailable until somebody changes the mode, and saying so is what
- * stops a turn spending itself trying the same thing from a different angle.
- */
-export function outOfModeRefusal(tool: string, mode: AgentPermissionMode): string {
-    return boundRefusal(
-        `The tool "${tool}" acts outside the sandbox, so it is unavailable in ` +
-            `${agentPermissionModeLabel(mode)} mode. No form of this call will run while the mode ` +
-            "stands. Continue with what you can do here, or stop and explain what the work needs.",
-    );
-}
 
 /** What the model is told when a reviewable tool forgot to define its action boundary. */
 export function missingPermissionActionRefusal(tool: string): string {

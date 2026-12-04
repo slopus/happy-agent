@@ -188,7 +188,7 @@ describe("the public agent catalog API", () => {
         const accepted = await gym.send("remember this mode", {
             effort: "high",
             modelId: "gym/model-2",
-            permissionMode: "workspace_write",
+            permissionMode: "full_access",
             sessionId: first.id,
         });
         expect(accepted.agentId).toBe(first.id);
@@ -200,7 +200,7 @@ describe("the public agent catalog API", () => {
         expect(afterSendMode).toEqual({
             effort: "high",
             modelId: "gym/model-2",
-            permissionMode: "workspace_write",
+            permissionMode: "full_access",
             providerId: "gym",
             serviceTier: null,
         });

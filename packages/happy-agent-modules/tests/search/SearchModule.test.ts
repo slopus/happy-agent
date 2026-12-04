@@ -117,7 +117,6 @@ describe("SearchModule", () => {
             expect(tool.durable).toBe(false);
             expect(tool.reloadable).toBe(true);
             expect(tool.transactional).not.toBe(true);
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(tool.shouldReviewInAutoMode({}, ctx)).toBe(true);
             expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
             expect(tool.description).toBeTruthy();

@@ -342,14 +342,13 @@ run the same sandboxed shell, and Claude's `Read`/`Write` and Codex's
 
 ### Permissions
 
-There is one permission model for every provider. The modes are **Read only**,
-**Workspace write** (the default for new sessions), **Auto**, and
-**Full access**; see [permissions-and-sandbox.md](permissions-and-sandbox.md).
+There is one permission model for every provider. The modes are **Auto** (the
+default) and **Full access**; see
+[permissions-and-sandbox.md](permissions-and-sandbox.md).
 
 Every tool definition owns its Auto behavior. `shouldReviewInAutoMode` is
 required; `shouldRunInFullAccessInAutoMode` is defined only for reviewed actions
-that genuinely must cross the sandbox; `requiresAutoOrFullAccess` marks tools such
-as MCP whose external boundary Happy Agent cannot enforce locally. Review is automatic and
+that genuinely must cross the sandbox. Review is automatic and
 never becomes a question to the user: it ends in allow or deny, it covers only the
 proposed action, and it never becomes a durable command policy. A denial that was
 never actually made — a timeout, an unavailable reviewer — must tell the agent the
@@ -361,8 +360,7 @@ Codex `exec_command` uses `sandbox_permissions: "require_escalated"` with a
 `justification`, Claude `Bash` uses `dangerouslyDisableSandbox: true`, Grok
 `run_terminal_command` uses `sandbox_permissions` with a `description`. In Auto,
 an allowed escalation scopes only that one tool execution to full access and
-restores Auto immediately afterwards. In Read only or Workspace write, the field
-cannot bypass the selected mode.
+restores Auto immediately afterwards.
 
 Restricted shell commands use macOS Seatbelt or Linux Bubblewrap; managed network
 access, when configured, goes through per-command HTTP CONNECT and SOCKS5 proxies

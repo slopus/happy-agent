@@ -277,8 +277,8 @@ export class SubtasksModule implements AgentModule {
      * Create a subtask and send its opening task. `unreported` is for a calling module that tells
      * the coordinator about the subtask's work itself, so its replies are not reported again.
      * `creatorPermissionMode` is the coordinator's persistent mode when an agent asks: the subtask
-     * runs in it unless the input sets `read_only`, or `full_mode`, which requires the coordinator to
-     * be in Full access. A module creating a subtask of its own omits it and gets the product
+     * runs in it unless the input sets `full_mode`, which requires the coordinator to be in Full
+     * access. A module creating a subtask of its own omits it and gets the product
      * default.
      */
     async create(
@@ -309,7 +309,6 @@ export class SubtasksModule implements AgentModule {
             title: _title,
             text: _text,
             textShort: _textShort,
-            read_only: _readOnly,
             full_mode: _fullMode,
             ...choice
         } = task;
@@ -836,12 +835,7 @@ export class SubtasksModule implements AgentModule {
             // Creation already settled the mode against the coordinator's own and recorded it, so
             // the opening task runs in exactly that mode; a start written before modes were
             // recorded keeps the product default.
-            const {
-                workspace: _workspace,
-                read_only: _readOnly,
-                full_mode: _fullMode,
-                ...task
-            } = request.input;
+            const { workspace: _workspace, full_mode: _fullMode, ...task } = request.input;
             await this.#collaboration.createAgent(
                 txCtx,
                 request.parentAgentId,

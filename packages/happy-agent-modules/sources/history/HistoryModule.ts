@@ -26,7 +26,6 @@ import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import {
     clientMetadataValueSchema,
-    messageModeSchema,
     userIdSchema,
     type AgentSpawnPresentation,
     type MessageFailure,
@@ -50,6 +49,11 @@ import {
     senderAgentIdOf,
 } from "../impl/messageOrigin.js";
 import { requireDurableCommit } from "../impl/durableCommit.js";
+import {
+    acceptedMessageModeSchema,
+    normalizePermissionMode,
+    withNormalizedPermissionMode,
+} from "../impl/permissionModes.js";
 import { decodeRequestProfile } from "../impl/requestProfile.js";
 import { storyQuoteOf } from "../impl/storyQuote.js";
 import type { BotSettingsModule } from "../botSettings/index.js";
@@ -1996,7 +2000,9 @@ export class HistoryModule implements AgentModule {
         );
         if (runs.length === 0) return [];
         const stored = await scope.kv.read(ctx, EXECUTION_BASELINE_KEY);
-        let baseline: MessageMode | null = Value.Check(messageModeSchema, stored) ? stored : null;
+        let baseline: MessageMode | null = Value.Check(acceptedMessageModeSchema, stored)
+            ? withNormalizedPermissionMode(stored)
+            : null;
         const anchorMessage = Value.Check(historyRecordIdSchema, anchor)
             ? await this.message(ctx, scope.agent.id, anchor)
             : undefined;
@@ -2956,15 +2962,17 @@ export class HistoryModule implements AgentModule {
                 modelId: scope.agent.model,
                 effort: scope.agent.effort,
                 serviceTier: scope.agent.tier ?? null,
-                permissionMode: scope.agent.permissionMode,
+                permissionMode: normalizePermissionMode(scope.agent.permissionMode),
             };
-            const mode =
+            const selected =
                 pending?.mode ??
                 (Value.Check(historyMessageModeSchema, metadataMode)
                     ? (metadataMode as HistoryMessageMode)
                     : Value.Check(historyMessageModeSchema, acceptedMode)
                       ? (acceptedMode as HistoryMessageMode)
                       : undefined);
+            const mode =
+                selected === undefined ? undefined : withNormalizedPermissionMode(selected);
             const happyMetadata = accepted.metadata?.["happy"];
             const remoteMessageId = Value.Check(happyMessageMetadataSchema, happyMetadata)
                 ? (happyMetadata as HappyMessageMetadata).remoteMessageId
@@ -3094,7 +3102,9 @@ export class HistoryModule implements AgentModule {
             );
             if (runs.length === 0) return;
             const stored = await scope.kv.read(ctx, EXECUTION_BASELINE_KEY);
-            const baseline = Value.Check(messageModeSchema, stored) ? stored : null;
+            const baseline = Value.Check(acceptedMessageModeSchema, stored)
+                ? withNormalizedPermissionMode(stored)
+                : null;
             const anchor = await scope.runKV.read(ctx, EXECUTION_ANCHOR_KEY);
             const message = Value.Check(historyRecordIdSchema, anchor)
                 ? await this.message(ctx, scope.agent.id, anchor)

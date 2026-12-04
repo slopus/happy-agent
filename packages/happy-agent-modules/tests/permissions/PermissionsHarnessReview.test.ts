@@ -142,12 +142,20 @@ describe("a foreign harness's permission ask in Auto", () => {
         expect(harness.seen).toHaveLength(0);
     });
 
-    it("goes to the person, unreviewed, in every mode but Auto", async () => {
+    it("goes to the person, unreviewed, in Full access", async () => {
         const harness = await harnessReview(() => Promise.resolve(allowed));
 
-        for (const mode of ["read_only", "workspace_write", "full_access"] as const) {
-            expect(await harness.decide(mode)).toEqual({ outcome: "escalate" });
-        }
+        expect(await harness.decide("full_access")).toEqual({ outcome: "escalate" });
         expect(harness.seen).toHaveLength(0);
     });
+
+    it.each(["read_only", "workspace_write"] as const)(
+        "reviews it as Auto for a conversation still in the removed %s mode",
+        async (mode) => {
+            const harness = await harnessReview(() => Promise.resolve(allowed));
+
+            expect(await harness.decide(mode)).toEqual({ outcome: "allowed" });
+            expect(harness.seen).toHaveLength(1);
+        },
+    );
 });

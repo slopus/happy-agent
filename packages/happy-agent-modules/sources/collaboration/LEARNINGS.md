@@ -216,8 +216,8 @@ explanation. `send_bot_message` and `send_task_message` keep the one-line `expla
 Every collaborator started in Auto, whatever its creator ran in, because the opening task always
 sent the product default. A Read only or Workspace write agent could hand work to an Auto child,
 and a Full access agent's children were sandboxed. The opening task now carries the creator's
-persistent mode. `read_only: true` is the one way to hand on less, and `full_mode: true` asks for Full
-access, accepted only from a creator already in Full access; both together are refused. The
+persistent mode, and `full_mode: true` asks for Full access, accepted only from a creator already in
+Full access. A `read_only` flag that once handed on less went with the Read only mode. The
 creator's mode is read from the module scope the tool is built with, never from the call's
 context, because an Auto review may lend that call Full access for one action. The check throws
 before the spawn presentation or the child exists. A first message to a conversation that never

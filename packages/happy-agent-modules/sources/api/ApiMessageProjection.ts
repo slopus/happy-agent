@@ -7,6 +7,7 @@ import {
     type HistoryMessage,
     type HistoryToolPresentation,
 } from "../history/index.js";
+import { withNormalizedPermissionMode } from "../impl/permissionModes.js";
 import { decodeRequestProfile } from "../impl/requestProfile.js";
 import { apiValidator } from "./impl/apiValidator.js";
 import { toolCallResource, type MessageResourceOptions } from "./ApiToolPresentation.js";
@@ -153,7 +154,7 @@ export function messageResource(
             ? {
                   status: "accepted",
                   delivery: message.delivery ?? "queue",
-                  mode: message.mode ?? options.defaultMode(),
+                  mode: withNormalizedPermissionMode(message.mode ?? options.defaultMode()),
                   profile: decodeRequestProfile(message.profile),
                   runId: message.runId ?? null,
               }

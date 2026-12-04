@@ -15,7 +15,6 @@
     "type": "object"
   },
   "name": "reload_mcp_servers",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

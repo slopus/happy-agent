@@ -40,12 +40,10 @@ describe("Surface instances and todo lists through the real daemon", () => {
         expect((await gym.client.getSurfaceImage(surface.id))!.etag).toBe(bytes.etag);
     });
 
-    it.each(["read_only", "workspace_write", "auto-deny", "auto-allow"] as const)(
+    it.each(["auto-deny", "auto-allow"] as const)(
         "enforces %s on actual Surface administration",
         async (mode) => {
-            const permissionMode = mode.startsWith("auto")
-                ? ("auto" as const)
-                : (mode as "read_only" | "workspace_write");
+            const permissionMode = "auto" as const;
             let adminId = "";
             let called = false;
             const reviews: string[] = [];
@@ -88,11 +86,10 @@ describe("Surface instances and todo lists through the real daemon", () => {
             expect((await gym.client.listSurfaces()).surfaces).toHaveLength(
                 mode === "auto-allow" ? 1 : 0,
             );
-            expect(reviews).toHaveLength(mode.startsWith("auto") ? 1 : 0);
-            if (reviews.length > 0)
-                expect(reviews[0]).toContain(
-                    "Create a shared System Monitor Surface named Reviewed list.",
-                );
+            expect(reviews).toHaveLength(1);
+            expect(reviews[0]).toContain(
+                "Create a shared System Monitor Surface named Reviewed list.",
+            );
             expect(gym.errors).toEqual([]);
         },
     );

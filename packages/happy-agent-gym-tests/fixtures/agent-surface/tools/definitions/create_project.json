@@ -21,7 +21,6 @@
     "type": "object"
   },
   "name": "create_project",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

@@ -54,7 +54,6 @@ The Claude-shaped tool shows every argument that matters:
     "effort": "medium",
     "run_in_background": true,
     "context": "task",
-    "read_only": true,
     "service_tier": "priority"
 }
 ```
@@ -81,16 +80,10 @@ result.
 
 **Permissions**: every agent an agent creates runs in its creator's current
 permission mode — a `create_agent` collaborator, a `create_subtask` subtask, and
-every agent a workflow starts. Two flags on `create_agent` and `create_subtask`
-change that:
-
-- `read_only: true` runs the child in Read only. It is the only way to hand a
-  child less.
-- `full_mode: true` runs the child in Full access, and is accepted only while the
-  creator is in Full access itself.
-
-Setting both is refused, and so is `full_mode` from any other mode; the daemon checks
-this when the child is created, before anything exists. "The creator's mode" is
+every agent a workflow starts. `full_mode: true` on `create_agent` and
+`create_subtask` runs the child in Full access, and is accepted only while the
+creator is in Full access itself; the daemon checks this when the child is
+created, before anything exists. "The creator's mode" is
 always its persistent mode: Full access that an Auto review lent one action does
 not count. A child's mode is settled by the message that starts it, and
 follow-up messages carry no mode, so nothing an agent sends later can widen it.
@@ -98,8 +91,8 @@ A person can still choose any mode for a user-visible subtask from its own
 conversation.
 
 A task an agent opens with `create_task`, and a bot or task whose first message
-comes from an agent, runs in Auto narrowed to that agent's mode: a Read only
-agent cannot start anything that runs wider than Read only.
+comes from an agent, runs in Auto: an agent cannot start anything that runs
+wider than its own mode.
 
 **Service tier**: `service_tier: "priority"` requests priority service when the
 selected provider supports it.
@@ -134,7 +127,7 @@ preserved:
 ```
 
 `to` accepts the task name, the path, or the agent ID. `effort` changes the
-child's effort for the continued work; `read_only` changes its permission mode.
+child's effort for the continued work.
 Codex uses `followup_task` and Grok uses `followup_subagent` for the same thing.
 
 ## Collaborators on other harnesses

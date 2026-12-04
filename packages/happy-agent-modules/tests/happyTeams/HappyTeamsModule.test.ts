@@ -95,7 +95,7 @@ describe("HappyTeamsModule", () => {
             ({ name }) => name === "mint_happy_workos_token",
         )!;
         const input = { team_id: "org_team" };
-        expect(tool).toMatchObject({ durable: false, requiresAutoOrFullAccess: true });
+        expect(tool).toMatchObject({ durable: false });
         expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
         expect(await tool.shouldReviewInAutoMode(input, ctx)).toBe(true);
         expect(tool.describeAutoPermissionAction?.(input, ctx)).toContain("org_team");
@@ -144,7 +144,7 @@ describe("HappyTeamsModule", () => {
         const tool = (await toolsFor(test.module, test.agents, "admin-agent")).find(
             ({ name }) => name === "invite_happy_team_member",
         )!;
-        expect(tool).toMatchObject({ durable: false, requiresAutoOrFullAccess: true });
+        expect(tool).toMatchObject({ durable: false });
         expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
         expect(await tool.shouldReviewInAutoMode({}, ctx)).toBe(true);
         const input = { team_id: "org_team", email: "person@example.com" };
@@ -205,7 +205,6 @@ describe("HappyTeamsModule", () => {
         expect(humanTools[2]).toMatchObject({ durable: false });
         expect(adminTools[3]).toMatchObject({ durable: true, reloadable: true });
         for (const tool of adminTools) {
-            expect(tool).toMatchObject({ requiresAutoOrFullAccess: true });
             expect(await tool.shouldReviewInAutoMode({}, ctx)).toBe(true);
         }
     });

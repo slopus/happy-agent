@@ -385,13 +385,11 @@ describe("important documents", () => {
         const t = await fixture();
         const list = await t.tool("list_prompt_documents");
         expect(list.shouldReviewInAutoMode?.({} as never, {} as never)).toBe(false);
-        expect(list.requiresAutoOrFullAccess).toBeFalsy();
         const input = { artifactId: "a".repeat(24), description: "Guidance." };
         for (const name of ["mark_prompt_document", "unmark_prompt_document"]) {
             const tool = await t.tool(name);
             expect(tool.durable).toBe(true);
             expect(tool.transactional).toBe(true);
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(tool.shouldReviewInAutoMode?.(input as never, {} as never)).toBe(true);
             expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
             expect(tool.describeAutoPermissionAction?.(input as never, {} as never)).toContain(

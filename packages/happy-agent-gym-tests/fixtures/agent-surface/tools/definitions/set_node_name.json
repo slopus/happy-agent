@@ -21,7 +21,6 @@
     "type": "object"
   },
   "name": "set_node_name",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "avatar": {

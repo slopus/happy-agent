@@ -3,11 +3,18 @@
     "Search the web and fetch individual web pages."
   ],
   "defer": true,
-  "description": "Search Amazon Bedrock's hosted web index and return its answer with the sources it cited.",
+  "description": "Research the live web through Codex when current documentation, releases, or facts need direct sources.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "domains": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+      },
       "provider_id": {
         "maxLength": 256,
         "minLength": 1,
@@ -24,9 +31,8 @@
     ],
     "type": "object"
   },
-  "name": "bedrock_web_search",
+  "name": "codex_web_search",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {
@@ -107,8 +113,8 @@
     "type": "object"
   },
   "searchKeywords": [
-    "Bedrock web search",
+    "Codex web search",
     "internet current information",
-    "AWS search"
+    "OpenAI search"
   ]
 }

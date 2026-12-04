@@ -42,7 +42,6 @@
     "type": "object"
   },
   "name": "create_todo",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "anyOf": [
       {

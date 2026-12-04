@@ -40,7 +40,6 @@ export function createMcpTool(
         // schema's unregistered kind.
         parameters: Type.Unknown(tool.inputSchema),
         returnType: mcpToolResultSchema,
-        requiresAutoOrFullAccess: true,
         describeAutoPermissionAction: (args) =>
             describeMcpAutoPermissionAction({
                 arguments: args,

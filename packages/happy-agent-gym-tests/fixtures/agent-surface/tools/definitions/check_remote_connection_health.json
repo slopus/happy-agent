@@ -19,7 +19,6 @@
     "type": "object"
   },
   "name": "check_remote_connection_health",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

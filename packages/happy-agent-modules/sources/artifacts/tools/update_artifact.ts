@@ -163,12 +163,7 @@ export function updateArtifactTool(
             // The picture goes first: setting the same picture again changes nothing, so a call
             // repeated after its version was made still ends with the picture it asked for.
             if (input.imagePath !== undefined) {
-                const writable = await requireWritableArtifact(
-                    ctx,
-                    artifacts,
-                    agentId,
-                    input.artifactId,
-                );
+                const writable = await requireWritableArtifact(ctx, artifacts, input.artifactId);
                 const path = input.imagePath;
                 await artifacts.changeImage(ctx, {
                     artifactId: writable.id,
@@ -191,12 +186,7 @@ export function updateArtifactTool(
             }
             const done = await artifacts.madeByOperation(ctx, input.artifactId, call.id);
             if (done !== undefined) return presentedArtifact(done, "version");
-            const current = await requireWritableArtifact(
-                ctx,
-                artifacts,
-                agentId,
-                input.artifactId,
-            );
+            const current = await requireWritableArtifact(ctx, artifacts, input.artifactId);
             const target = reviewed.get(input);
             if (
                 current.live !== undefined &&

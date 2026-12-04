@@ -30,7 +30,6 @@ export function inviteHappyTeamMemberTool(module: HappyTeamsModule, actingAgentI
         parameters: inviteHappyTeamMemberInputSchema,
         returnType: happyTeamInvitationSchema,
         durable: false,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ email, team_id }: InviteHappyTeamMemberInput) =>
             `inviting ${quoteVisibleExact(email)} to Happy team ${quoteVisibleExact(team_id)} as a member and sending a WorkOS invitation email. Access: external Happy Cloud API and WorkOS organization membership invitation`,

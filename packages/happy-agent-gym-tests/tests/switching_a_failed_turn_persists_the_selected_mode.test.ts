@@ -11,7 +11,7 @@ it("keeps the switched account through a child report, the next composer send, a
         modelId,
         effort: "high",
         serviceTier: "priority",
-        permissionMode: "read_only",
+        permissionMode: "full_access",
     };
     const after: MessageMode = {
         ...before,

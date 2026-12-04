@@ -34,7 +34,7 @@ describe("the system prompt stays fixed for the life of a history", () => {
         expect(turns[0]!.instructions).toContain("You are working in Auto mode.");
         expect(changeNotices(turns[0]!)).toEqual([]);
 
-        await gym.send("Now only read.", { permissionMode: "read_only" });
+        await gym.send("Now act freely.", { permissionMode: "full_access" });
         expect(turns).toHaveLength(2);
         // The prompt is the one the conversation began with, byte for byte.
         expect(turns[1]!.instructions).toBe(turns[0]!.instructions);
@@ -42,20 +42,20 @@ describe("the system prompt stays fixed for the life of a history", () => {
         const notices = changeNotices(turns[1]!);
         expect(notices).toHaveLength(1);
         expect(notices[0]).toContain("<removed>\nYou are working in Auto mode.");
-        expect(notices[0]).toContain("<added>\nYou are working in Read only mode.");
+        expect(notices[0]).toContain("<added>\nYou are working in Full access mode.");
         expect(turns[1]!.messages.slice(-2).map((message) => message.role)).toEqual([
             "user",
             "system",
         ]);
 
-        await gym.send("Still only read.", { permissionMode: "read_only" });
+        await gym.send("Still acting freely.", { permissionMode: "full_access" });
         expect(turns).toHaveLength(3);
         expect(turns[2]!.instructions).toBe(turns[0]!.instructions);
         // Nothing changed since the last notice, so nothing more is said.
         expect(changeNotices(turns[2]!)).toEqual(notices);
 
         await gym.restart();
-        await gym.send("And after a restart?", { permissionMode: "read_only" });
+        await gym.send("And after a restart?", { permissionMode: "full_access" });
         expect(turns).toHaveLength(4);
         expect(turns[3]!.instructions).toBe(turns[0]!.instructions);
         expect(changeNotices(turns[3]!)).toEqual(notices);
@@ -66,7 +66,7 @@ describe("the system prompt stays fixed for the life of a history", () => {
         expect(turns[4]!.instructions).toBe(turns[0]!.instructions);
         const back = changeNotices(turns[4]!);
         expect(back).toHaveLength(2);
-        expect(back[1]).toContain("<removed>\nYou are working in Read only mode.");
+        expect(back[1]).toContain("<removed>\nYou are working in Full access mode.");
         expect(back[1]).toContain("<added>\nYou are working in Auto mode.");
         expect(gym.errors).toEqual([]);
     }, 60_000);
@@ -85,16 +85,16 @@ describe("the system prompt stays fixed for the life of a history", () => {
         running.add(gym);
 
         await gym.send("Look around.", { permissionMode: "auto" });
-        await gym.send("Now only read.", { permissionMode: "read_only" });
+        await gym.send("Now act freely.", { permissionMode: "full_access" });
         expect(turns[1]!.instructions).toBe(turns[0]!.instructions);
         expect(changeNotices(turns[1]!)).toHaveLength(1);
 
         await gym.compact();
-        await gym.send("Carry on reading.", { permissionMode: "read_only" });
+        await gym.send("Carry on.", { permissionMode: "full_access" });
 
         const last = turns.at(-1)!;
         // No earlier thinking is replayed after compaction, so the prompt may be current again.
-        expect(last.instructions).toContain("You are working in Read only mode.");
+        expect(last.instructions).toContain("You are working in Full access mode.");
         expect(last.instructions).not.toContain("You are working in Auto mode.");
         expect(last.instructions).not.toBe(turns[0]!.instructions);
         expect(gym.errors).toEqual([]);

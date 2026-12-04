@@ -580,7 +580,6 @@ describe("configured remote roster", () => {
             "check_remote_connection_health",
         ]);
         const healthTool = tools.find((tool) => tool.name === "check_remote_connection_health")!;
-        expect(healthTool.requiresAutoOrFullAccess).toBe(true);
         expect(healthTool.shouldReviewInAutoMode?.({ id: "mac" }, {} as never)).toBe(true);
         expect(healthTool.shouldRunInFullAccessInAutoMode?.({ id: "mac" }, {} as never)).toBe(true);
         expect(await f.hooks.tools!(ctx, { agent: { id: "human" } } as AgentModuleScope)).toEqual(

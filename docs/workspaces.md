@@ -173,8 +173,8 @@ and reports its result back to you.
 
 It returns `{ sessionId, taskName, path, status, output }`. Background agents are
 the default; read their output with `TaskOutput` (or your provider's equivalent),
-stop them with `TaskStop`, and send follow-up work with `SendMessage`. `read_only:
-true` restricts the child to Read only instead of inheriting your permission mode.
+stop them with `TaskStop`, and send follow-up work with `SendMessage`. The child
+runs in your permission mode.
 Model and reasoning effort are required. `provider` is optional and selects a
 specific visible account when the user's request calls for one; otherwise Happy Agent
 resolves and routes the provider. `context: "parent"` includes the delegator's
@@ -202,7 +202,7 @@ afterwards through `agent_info` + `agent_send` with the returned `agentId`.
 ```
 
 It returns `{ agentId, sessionId, projectId, title, workspaceId, workspacePath }`.
-Model and reasoning effort are required here too. `provider`, `read_only`, and
+Model and reasoning effort are required here too. `provider` and
 `service_tier` are optional and have the same meaning as for a hidden workspace
 agent.
 

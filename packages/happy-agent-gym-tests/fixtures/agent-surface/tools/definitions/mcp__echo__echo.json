@@ -16,7 +16,6 @@
     "type": "object"
   },
   "name": "mcp__echo__echo",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

@@ -340,7 +340,7 @@ describe("messageResource", () => {
         const mode = {
             ...defaultMode(),
             modelId: "openai/gpt-6.2-sol",
-            permissionMode: "read_only" as const,
+            permissionMode: "full_access" as const,
         };
         expect(
             messageResource(
@@ -359,6 +359,29 @@ describe("messageResource", () => {
             )["mode"],
         ).toEqual(mode);
     });
+
+    it.each(["read_only", "workspace_write"] as const)(
+        "shows a message stored in the removed %s mode as Auto",
+        (permissionMode) => {
+            const mode = { ...defaultMode(), permissionMode };
+            expect(
+                messageResource(
+                    {
+                        at: 100,
+                        blocks: [{ type: "text", text: "Sent before the mode was removed." }],
+                        mode,
+                        recordId: "legacy-moded-user-message",
+                        role: "user",
+                    },
+                    {
+                        defaultMode: () => {
+                            throw new Error("A stored mode needs no default.");
+                        },
+                    },
+                )["mode"],
+            ).toEqual({ ...mode, permissionMode: "auto" });
+        },
+    );
 
     it("projects an unsupported or removed request profile as null", () => {
         expect(

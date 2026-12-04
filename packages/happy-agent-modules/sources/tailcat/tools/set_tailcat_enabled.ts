@@ -23,7 +23,6 @@ export function setTailcatEnabledTool(tailcat: TailcatModule, actingAgentId: str
         parameters: setTailcatEnabledInputSchema,
         returnType: tailcatStatusSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         autoPermissionInstructions:
             "Enabling Tailcat makes this Happy Agent API reachable from the internet through an account-free tunnel. Disabling it closes that tunnel.",
         shouldReviewInAutoMode: () => true,

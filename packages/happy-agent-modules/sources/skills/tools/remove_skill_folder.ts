@@ -20,7 +20,6 @@ export function removeSkillFolderTool(skillFolders: SkillFoldersModule, actingAg
         parameters: skillFolderInputSchema,
         returnType: skillFolderChangeSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ path }: SkillFolderInput) =>
             `removing ${JSON.stringify(path)} from the skill folders of every agent on this Happy Agent installation. Access: installation-wide configuration write`,

@@ -68,7 +68,6 @@ export function createMcpProtocolTools(
             parameters: mcpListToolsInputSchema,
             returnType: mcpToolPageSchema,
             reloadable: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input: McpListToolsInput): Promise<McpToolPage> => {
@@ -90,7 +89,6 @@ export function createMcpProtocolTools(
             description: `Calls a tool from an MCP server by its live server-side name. Use list_mcp_tools for tools added after session startup. Available servers: ${serverNames}.`,
             parameters: mcpCallToolInputSchema,
             returnType: mcpToolResultSchema,
-            requiresAutoOrFullAccess: true,
             describeAutoPermissionAction: ({ server, name, arguments: toolArguments }) =>
                 describeMcpAutoPermissionAction({
                     arguments: toolArguments ?? {},
@@ -117,7 +115,6 @@ export function createMcpProtocolTools(
             parameters: mcpListResourcesInputSchema,
             returnType: mcpResourcePageSchema,
             reloadable: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input: McpListResourcesInput): Promise<McpResourcePage> => {
@@ -140,7 +137,6 @@ export function createMcpProtocolTools(
             parameters: mcpListResourcesInputSchema,
             returnType: mcpResourceTemplatePageSchema,
             reloadable: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (
@@ -168,7 +164,6 @@ export function createMcpProtocolTools(
             parameters: mcpReadResourceInputSchema,
             returnType: mcpReadResourceResultSchema,
             reloadable: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input): Promise<McpReadResourceResult> => {
@@ -188,7 +183,6 @@ export function createMcpProtocolTools(
             parameters: mcpListPromptsInputSchema,
             returnType: mcpPromptPageSchema,
             reloadable: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input: McpListPromptsInput) => {
@@ -207,7 +201,6 @@ export function createMcpProtocolTools(
             description: `Gets a reusable prompt from an MCP server. Available servers: ${serverNames}.`,
             parameters: mcpGetPromptInputSchema,
             returnType: mcpGetPromptResultSchema,
-            requiresAutoOrFullAccess: true,
             describeAutoPermissionAction: ({ server, name }) =>
                 `loading prompt ${quoteVisibleExact(humanizeMcpName(name))} from ${quoteVisibleExact(humanizeMcpName(server))}. Access: the MCP server can return instructions from outside Happy Agent’s local sandbox`,
             shouldReviewInAutoMode: () => true,

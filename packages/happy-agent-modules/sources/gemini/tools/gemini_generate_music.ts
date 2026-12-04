@@ -48,7 +48,6 @@ export function geminiGenerateMusicTool(
         // Generating a track is billed work that leaves a file behind, so an interrupted call is
         // reported rather than run a second time.
         durable: false,
-        requiresAutoOrFullAccess: true,
         describeAutoPermissionAction: ({ prompt, output_path }) =>
             `sending ${quoteVisibleExact(prompt)} to Gemini music generation and writing ${quoteVisibleExact(output_path)}. Access: external Gemini API and local filesystem write`,
         shouldReviewInAutoMode: () => true,

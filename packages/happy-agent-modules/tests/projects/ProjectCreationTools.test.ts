@@ -162,7 +162,6 @@ describe("project creation tools", () => {
         const remote = cloneProjectTool(projects);
         for (const tool of [local, remote]) {
             expect(tool.durable).toBe(true);
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(tool.shouldReviewInAutoMode!({} as never, {} as never)).toBe(true);
             expect(tool.shouldRunInFullAccessInAutoMode!({} as never, {} as never)).toBe(true);
         }

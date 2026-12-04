@@ -135,7 +135,7 @@ the calling module writes the one message its coordinator should see.
 ## A subtask runs in its coordinator's permission mode
 
 Subtasks always started in Auto. `create_subtask` now settles the mode from the coordinator's
-persistent mode, with the same `read_only` and `full_mode` rules as `create_agent`, when the tool runs,
+persistent mode, with the same `full_mode` rule as `create_agent`, when the tool runs,
 and records it with the durable start: the start runs later on a context that names no agent, so
 it cannot read the coordinator's mode itself. A start recorded before modes were kept uses the
 product default. Module-owned subtasks (Voice) and exported-bot conversations keep

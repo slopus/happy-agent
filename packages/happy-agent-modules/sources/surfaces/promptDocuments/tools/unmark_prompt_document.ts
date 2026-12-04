@@ -25,7 +25,6 @@ export function unmarkPromptDocumentTool(surfaces: SurfacesModule, actingAgentId
         returnType: promptDocumentChangeSchema,
         durable: true,
         transactional: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ artifactId }: UnmarkPromptDocumentInput) =>
             `removing rich document ${JSON.stringify(artifactId)} from the important documents every agent on this Happy Agent installation is told to read and follow. Access: installation-wide agent instructions write; no filesystem access`,

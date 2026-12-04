@@ -54,7 +54,7 @@ export function grokWriteTool(compute: Compute, reads: FileReadLog) {
         // The filesystem write cannot commit atomically with the tool result.
         durable: false,
         autoPermissionInstructions:
-            'For write, request reviewed Full access for this file change with sandbox_permissions: "require_escalated" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.',
+            'For write, request reviewed Full access for this file change with sandbox_permissions: "require_escalated" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.',
         describeAutoPermissionAction: ({ file_path, sandbox_permissions, description }) =>
             describeComputePathAction(compute, file_path, "writing", {
                 write: true,

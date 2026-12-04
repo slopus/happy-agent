@@ -78,7 +78,7 @@ configuration change checks it again.
 ## Logging in to an HTTP server
 
 Ask an agent to log in, for example "log in to remote_docs". The agent calls `start_mcp_auth`, which
-needs Auto or Full access and is reviewed in Auto. Happy discovers the server's OAuth authorization
+is reviewed in Auto. Happy discovers the server's OAuth authorization
 server, registers itself there when the server allows it, and sends you a question with a sign-in
 link that names the domain it opens. Only you can answer it. Sign in in any browser; it then goes
 to an address starting with `http://127.0.0.1:<port>/callback`, which usually does not load on
@@ -137,8 +137,7 @@ file by hand. The update preserves unrelated servers, rewrites the file from its
 comments in it are not kept, and performs the same online reload of that catalog. A folder entry
 whose name the user-wide catalog already uses is refused, because the user-wide server would win.
 
-Both operations require Auto or Full access. In Auto they are reviewed and receive temporary Full
-access because they may update configuration, start local processes, or connect to remote services.
+In Auto both operations are reviewed and receive temporary Full access because they may update configuration, start local processes, or connect to remote services.
 The root `mcp.toml` is protected project configuration, like `happy.toml` and
 `AGENTS_SECURITY.md`.
 
@@ -151,8 +150,8 @@ mcp__<normalized-server-name>__<tool-name>
 ```
 
 Happy Agent also exposes protocol tools for discovering resources, resource templates, and prompts.
-MCP operations are available only in Auto or Full access because an MCP server can act outside the
-local filesystem sandbox. Every MCP tool call and prompt load is reviewed in Auto; server-provided
+An MCP server can act outside the local filesystem sandbox, so every MCP tool call and prompt load is
+reviewed in Auto; server-provided
 annotations such as `readOnlyHint` are metadata, not authorization.
 
 Servers start in the background, so neither startup nor a turn waits for one. A server that is

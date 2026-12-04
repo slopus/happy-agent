@@ -7,7 +7,7 @@ afterEach(async () => {
     await Promise.all(running.splice(0).map((gym) => gym.dispose()));
 });
 async function start() {
-    const gym = await createAgentGym({ permissionMode: "read_only", timeoutMs: 20000 });
+    const gym = await createAgentGym({ timeoutMs: 20000 });
     running.push(gym);
     return gym;
 }
@@ -165,13 +165,12 @@ describe("System Monitor Surfaces through the real daemon", () => {
         expect((await client.listSurfaces()).surfaces).toEqual([monitor]);
         expect(gym.errors).toEqual([]);
     });
-    it("gives shared chat its ordinary read tool in read only mode and creates monitors only for admin bots", async () => {
+    it("gives shared chat its ordinary read tool and creates monitors only for admin bots", async () => {
         let chatId = "",
             surfaceId = "",
             adminId = "";
         const called = new Set<string>();
         const gym = await createAgentGym({
-            permissionMode: "read_only",
             timeoutMs: 20000,
             inference(request) {
                 if (request.sessionId.startsWith("naming:"))
@@ -217,10 +216,7 @@ describe("System Monitor Surfaces through the real daemon", () => {
         ]);
         expect(a.agent.id).toBe(b.agent.id);
         chatId = a.agent.id;
-        await gym.send("Read current system usage.", {
-            sessionId: chatId,
-            permissionMode: "read_only",
-        });
+        await gym.send("Read current system usage.", { sessionId: chatId });
         const requests = gym.inference.requests.filter((r) => r.sessionId === chatId);
         expect(requests[0]!.instructions).toContain("System Monitor");
         expect(requests[0]!.instructions).toContain(surfaceId);

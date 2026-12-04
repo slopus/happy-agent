@@ -56,7 +56,7 @@ export function claudeWriteTool(compute: Compute, reads: FileReadLog) {
         // restart would overwrite whatever happened in between.
         durable: false,
         autoPermissionInstructions:
-            "For Write, request reviewed Full access for this file change with dangerouslyDisableSandbox: true. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.",
+            "For Write, request reviewed Full access for this file change with dangerouslyDisableSandbox: true. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.",
         describeAutoPermissionAction: ({ file_path, dangerouslyDisableSandbox }) =>
             describeComputePathAction(compute, file_path, "writing", {
                 write: true,

@@ -100,7 +100,7 @@ afterEach(async () => {
 const OPUS_MODE = {
     effort: "high",
     modelId: "anthropic/opus-5",
-    permissionMode: "read_only" as AgentPermissionMode,
+    permissionMode: "full_access" as AgentPermissionMode,
     providerId: "claude",
     serviceTier: null,
 };
@@ -857,7 +857,7 @@ describe("Happy session activity metadata", () => {
             draft: { updatedAt: 2_000, value: { text: "Typed at the same moment" } },
             effort: "high",
             modelId: "anthropic/opus-5",
-            permissionMode: "read_only",
+            permissionMode: "full_access",
             providerId: "claude",
         });
     });
@@ -977,11 +977,12 @@ describe("Happy session activity metadata", () => {
             text: "Use the draft selection",
         });
 
+        // A draft stored in a removed mode sends as Auto.
         expect(test.steered[0]?.options).toMatchObject({
             effort: "high",
-            metadata: { mode },
+            metadata: { mode: { ...mode, permissionMode: "auto" } },
             model: "gpt-5.6-sol",
-            permissionMode: "workspace_write",
+            permissionMode: "auto",
             provider: "codex",
             serviceTier: "priority",
         });

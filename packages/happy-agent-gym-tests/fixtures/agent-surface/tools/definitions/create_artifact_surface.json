@@ -48,7 +48,6 @@
     "type": "object"
   },
   "name": "create_artifact_surface",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "chatAgentId": {

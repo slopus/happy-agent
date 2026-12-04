@@ -28,7 +28,6 @@ export function geminiWebSearchTool(search: SearchModule, agentId: string) {
         returnType: searchAnswerSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ query }) =>
             `searching the web through Gemini for "${query}". Access: external provider network`,

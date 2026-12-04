@@ -37,12 +37,10 @@ describe("Happy team email invitations", () => {
         },
     );
 
-    it.each(["read_only", "workspace_write", "auto-deny", "auto-allow", "full_access"] as const)(
+    it.each(["auto-deny", "auto-allow", "full_access"] as const)(
         "enforces %s before attempting Cloud authentication",
         async (mode) => {
-            const permissionMode = mode.startsWith("auto")
-                ? ("auto" as const)
-                : (mode as "read_only" | "workspace_write" | "full_access");
+            const permissionMode = mode === "full_access" ? mode : ("auto" as const);
             let adminId = "";
             let called = false;
             const reviews: string[] = [];
@@ -83,16 +81,7 @@ describe("Happy team email invitations", () => {
                 expect(results).toContain("Cloud is not authenticated");
             } else {
                 expect(results).not.toContain("Cloud is not authenticated");
-                if (mode === "auto-deny") {
-                    expect(results).toMatch(/denied|permission/i);
-                } else {
-                    expect(results).toContain("acts outside the sandbox");
-                    expect(results).toContain(
-                        mode === "read_only"
-                            ? "unavailable in Read only mode"
-                            : "unavailable in Workspace write mode",
-                    );
-                }
+                expect(results).toMatch(/denied|permission/i);
             }
             expect(reviews).toHaveLength(mode.startsWith("auto") ? 1 : 0);
             if (reviews.length > 0) {

@@ -1286,7 +1286,7 @@ export class ComputeModule implements AgentModule {
         const originalRun = shell.run;
         const originalStart = shell.startSession;
         const configured = async (permissions: ComputePermissions) =>
-            permissions.mode === "auto" || permissions.mode === "workspace_write"
+            permissions.mode === "auto"
                 ? withConfiguredNetwork(permissions, await this.#config.networkPolicy(cached.cwd))
                 : permissions;
         shell.run = async (options) =>

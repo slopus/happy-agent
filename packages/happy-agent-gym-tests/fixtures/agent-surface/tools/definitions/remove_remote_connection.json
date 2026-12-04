@@ -19,7 +19,6 @@
     "type": "object"
   },
   "name": "remove_remote_connection",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "connections": {

@@ -41,7 +41,6 @@
     "type": "object"
   },
   "name": "create_system_monitor_surface",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "chatAgentId": {

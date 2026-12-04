@@ -83,7 +83,7 @@ const PROVIDER_TYPES = {
 /** The tool list every other context is described against in `variants.json`. */
 const BASELINE = "permission.auto";
 
-const PERMISSION_MODES = ["read_only", "workspace_write", "auto", "full_access"] as const;
+const PERMISSION_MODES = ["auto", "full_access"] as const;
 
 interface Substitutions {
     readonly ids: Readonly<Record<string, string>>;

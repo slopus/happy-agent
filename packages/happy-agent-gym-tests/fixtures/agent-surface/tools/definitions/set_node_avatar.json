@@ -28,7 +28,6 @@
     "type": "object"
   },
   "name": "set_node_avatar",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "avatar": {

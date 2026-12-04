@@ -36,7 +36,6 @@ export function updateHappyTeamTool(module: HappyTeamsModule, actingAgentId: str
         returnType: updateHappyTeamResultSchema,
         // A remote metadata write may have committed before an interruption and is not replayed.
         durable: false,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ team_id, endpoint }: UpdateHappyTeamInput) =>
             `updating Happy team ${quoteVisibleExact(team_id)} endpoint to ${quoteVisibleExact(endpoint)}. Access: external Happy Cloud API and WorkOS organization metadata write`,

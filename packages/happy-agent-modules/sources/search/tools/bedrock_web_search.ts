@@ -32,7 +32,6 @@ export function bedrockWebSearchTool(
         returnType: searchAnswerSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ query }) =>
             `searching the web through Amazon Bedrock for "${query}". Access: external provider network`,

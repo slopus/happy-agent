@@ -26,7 +26,6 @@
   },
   "name": "web_fetch",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

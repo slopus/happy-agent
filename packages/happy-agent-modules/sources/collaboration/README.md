@@ -200,9 +200,8 @@ service tier is sent as `null` when none is chosen, so a switch leaves priority 
 person's message without a tier does.
 
 The permission mode is the creator's own persistent mode, read from the module scope the tool is
-built with, so Full access an Auto review lends one call never counts. `read_only: true` hands the
-collaborator Read only; `full_mode: true` asks for Full access and is refused unless the creator is in
-Full access; both together are refused. The check runs before the spawn presentation is recorded
+built with, so Full access an Auto review lends one call never counts. `full_mode: true` asks for
+Full access and is refused unless the creator is in Full access. The check runs before the spawn presentation is recorded
 or anything is created. Direct module callers pass `creatorPermissionMode`; without it they get
 the product default. A first message to a conversation that has never run, such as a task seeded
 with an initial mode, starts it no wider than the sender's mode.

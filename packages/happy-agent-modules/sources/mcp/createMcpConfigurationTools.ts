@@ -45,7 +45,6 @@ export function createMcpConfigurationTools(
             description: `Adds, replaces, or removes one server in ${userCatalog}, or with scope "folder" in mcp.toml at the root of this session's folder, then reloads the live MCP connections. Existing unrelated servers are preserved. A user-wide server wins over a folder server of the same name.`,
             parameters: configureMcpServerInputSchema,
             returnType: mcpServerPageSchema,
-            requiresAutoOrFullAccess: true,
             autoPermissionInstructions:
                 'This updates the user-wide Happy MCP configuration, or with scope "folder" this folder\'s mcp.toml, and reconnects external servers.',
             describeAutoPermissionAction: ({ action, name, scope }) => {
@@ -70,7 +69,7 @@ export function createMcpConfigurationTools(
                 } else {
                     await module.configureServer(ctx, input.name, server);
                 }
-                return await module.listServerPage(ctx, agentId, {}, "auto");
+                return await module.listServerPage(ctx, agentId, {});
             },
             toLLM: (page) => [{ type: "text", text: module.formatServerPageForModel(page) }],
         }),
@@ -84,7 +83,6 @@ export function createMcpConfigurationTools(
             description: `Reconciles the mcp.toml at the root of this session's folder (its project workspace, bot folder, or task folder) with the live shared MCP connections. Set global to true to reconcile ${userCatalog} instead. Unchanged connections keep running.`,
             parameters: reloadMcpServersInputSchema,
             returnType: mcpServerPageSchema,
-            requiresAutoOrFullAccess: true,
             describeAutoPermissionAction: ({ global }) =>
                 global === true
                     ? `reconciling external MCP servers from ${userCatalog}`
@@ -94,7 +92,7 @@ export function createMcpConfigurationTools(
             execute: async (ctx, input) => {
                 if (input.global === true) await module.reload(ctx);
                 else await module.reloadWorkspace(ctx, agentId);
-                return await module.listServerPage(ctx, agentId, {}, "auto");
+                return await module.listServerPage(ctx, agentId, {});
             },
             toLLM: (page) => [{ type: "text", text: module.formatServerPageForModel(page) }],
         }),

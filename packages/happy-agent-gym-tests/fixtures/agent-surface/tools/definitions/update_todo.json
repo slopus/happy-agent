@@ -54,7 +54,6 @@
     "type": "object"
   },
   "name": "update_todo",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "anyOf": [
       {

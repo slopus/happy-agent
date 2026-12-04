@@ -119,7 +119,6 @@
     "type": "object"
   },
   "name": "create_vault_surface",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "chatAgentId": {

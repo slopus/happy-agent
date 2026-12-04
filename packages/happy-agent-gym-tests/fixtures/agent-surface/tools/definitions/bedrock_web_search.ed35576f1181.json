@@ -3,18 +3,11 @@
     "Search the web and fetch individual web pages."
   ],
   "defer": true,
-  "description": "Search published web pages through Grok. Use Grok X search for posts and social reaction.",
+  "description": "Search Amazon Bedrock's hosted web index and return its answer with the sources it cited.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "include_domains": {
-        "items": {
-          "type": "string"
-        },
-        "maxItems": 100,
-        "type": "array"
-      },
       "provider_id": {
         "maxLength": 256,
         "minLength": 1,
@@ -31,9 +24,8 @@
     ],
     "type": "object"
   },
-  "name": "grok_web_search",
+  "name": "bedrock_web_search",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {
@@ -114,8 +106,8 @@
     "type": "object"
   },
   "searchKeywords": [
-    "Grok web search",
+    "Bedrock web search",
     "internet current information",
-    "xAI search"
+    "AWS search"
   ]
 }

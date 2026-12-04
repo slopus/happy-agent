@@ -51,9 +51,7 @@ Auto review decides from the tool's arguments before anything runs, so it cannot
 settings to tell narrowing from widening. `update_bot_settings` therefore takes `previous`, the
 settings it replaces, and the catalog applies the change only while `previous` is still stored.
 A change that only narrows skips review; one that widens is reviewed with each widening named.
-The tool requires Auto or Full access because it changes agents outside the current workspace,
-which no restricted mode can contain, and an unreviewed widening in Workspace write would bypass
-the review entirely. Only active admin bots are offered it, and the catalog checks again.
+Only active admin bots are offered it, and the catalog checks again.
 
 ## Compute is chosen when a machine is built
 

@@ -70,7 +70,7 @@ describe("an OpenAI-compatible endpoint", () => {
             ].join("\n"),
             files: { "README.md": "The launch code is HERON-17.\n" },
             liveProviders: ["acme"],
-            permissionMode: "workspace_write",
+            permissionMode: "auto",
         });
         gyms.add(gym);
 

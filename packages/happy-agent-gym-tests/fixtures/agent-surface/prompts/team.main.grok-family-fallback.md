@@ -59,7 +59,7 @@ AGENTS.md files hold durable instructions the people on a project wrote for you:
 
 # AGENTS_SECURITY.md
 
-The project root may contain AGENTS_SECURITY.md. Its delivered rules govern security-sensitive work in that project. The file is protected in restricted permission modes and changes are delivered as superseding records.
+The project root may contain AGENTS_SECURITY.md. Its delivered rules govern security-sensitive work in that project. The file is protected in Auto mode, and changes are delivered as superseding records.
 
 # Global AGENTS.md instructions
 

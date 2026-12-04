@@ -38,6 +38,7 @@ import {
     senderAgentIdMetadata,
 } from "../impl/messageOrigin.js";
 import { mutationIdMetadata } from "../impl/mutationEcho.js";
+import { withNormalizedPermissionMode } from "../impl/permissionModes.js";
 import { runNamingAttempts } from "../impl/runNamingAttempts.js";
 
 import {
@@ -691,8 +692,13 @@ export class TasksModule implements AgentModule {
     }
 
     /** Reports creation inside its transaction so a retry cannot repeat post-creation work. */
-    async createWithResult(ctx: Context, input: CreateTaskInput): Promise<TaskCreation> {
-        if (!Value.Check(createTaskInputSchema, input)) throw new TaskInputError();
+    async createWithResult(ctx: Context, requested: CreateTaskInput): Promise<TaskCreation> {
+        if (!Value.Check(createTaskInputSchema, requested)) throw new TaskInputError();
+        // An older client may still name a removed permission mode; the task runs it as Auto.
+        const input: CreateTaskInput =
+            requested.mode === undefined
+                ? requested
+                : { ...requested, mode: withNormalizedPermissionMode(requested.mode) };
         if (input.text !== undefined && input.creatorAgentId === undefined) {
             throw new TaskInputError("An opening message needs the agent that sends it.");
         }

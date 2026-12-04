@@ -245,7 +245,6 @@ describe("installation display configuration", () => {
         ).toEqual([]);
         const avatar = tools[1]!;
         for (const tool of tools) {
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(tool.shouldReviewInAutoMode?.({}, f.db.context)).toBe(true);
         }
         expect(tools[0]!.shouldRunInFullAccessInAutoMode).toBeUndefined();

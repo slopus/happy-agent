@@ -62,7 +62,7 @@ export function grokSearchReplaceTool(compute: Compute, reads: FileReadLog) {
         // would match different text the second time.
         durable: false,
         autoPermissionInstructions:
-            'For search_replace, request reviewed Full access for this file change with sandbox_permissions: "require_escalated" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.',
+            'For search_replace, request reviewed Full access for this file change with sandbox_permissions: "require_escalated" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.',
         describeAutoPermissionAction: ({ file_path, sandbox_permissions, description }) =>
             describeComputePathAction(compute, file_path, "editing", {
                 write: true,

@@ -12,7 +12,6 @@
   },
   "name": "get_happy_workos_state",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

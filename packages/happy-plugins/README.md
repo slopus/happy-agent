@@ -1029,7 +1029,7 @@ await happy.ready("Ready.");
 
 Happy Agent gives the tool a stable name derived from the plugin, server, and tool names and offers it in
 ordinary projects everywhere. Calls use the same MCP permission path as configured MCP servers:
-they require Auto or Full access and every Auto call is reviewed because a plugin may act outside
+every Auto call is reviewed because a plugin may act outside
 Happy Agent's filesystem sandbox. Cancellation reaches the handler's `AbortSignal`; disconnected,
 replaced, restarted, and uninstalled plugin generations are retired immediately.
 

@@ -56,8 +56,7 @@ export const collaborationTextShortSchema = Type.String({ minLength: 1, maxLengt
  * `title` is written to the agent's real metadata, so whatever shows a person their agents names
  * this one the same way it names every other. A collaborator otherwise inherits its creator's
  * configuration, so the machine it works on is not part of this input. It runs in the creator's own
- * permission mode unless `read_only` hands it less or `full_mode`, from a creator in Full access, asks
- * for Full access.
+ * permission mode unless `full_mode`, from a creator in Full access, asks for Full access.
  */
 export const collaborationCreateInputSchema = Type.Object(
     {
@@ -148,8 +147,8 @@ export const collaborationCreateOptionsSchema = Type.Object(
         ),
         /**
          * The creating agent's own persistent mode. The collaborator runs in it unless the input's
-         * `read_only` or `full_mode` says otherwise, and `full_mode` requires it to be Full access. Omitted,
-         * it is the product default, for code that creates an agent on no agent's behalf.
+         * `full_mode` says otherwise, which requires it to be Full access. Omitted, it is the product
+         * default, for code that creates an agent on no agent's behalf.
          */
         creatorPermissionMode: Type.Optional(agentPermissionModeSchema),
     },

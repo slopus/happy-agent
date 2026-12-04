@@ -56,7 +56,6 @@ import {
     type McpCallToolInput,
     type McpGetPromptInput,
     type McpGetPromptResult,
-    type McpPermissionMode,
     type McpPromptPage,
     type McpPromptPageQuery,
     type McpReadResourceInput,
@@ -395,11 +394,7 @@ export class McpModule implements AgentModule {
          */
         beforeAgentLoop: async (ctx: Context, scope: AgentModuleScope): Promise<void> => {
             this.#attachInBackground(ctx, scope.agent.id);
-            const servers = await this.#listAllServers(
-                ctx,
-                scope.agent.id,
-                scope.agent.permissionMode,
-            );
+            const servers = await this.#listAllServers(ctx, scope.agent.id);
             await ctx.inTx(async (txCtx) => {
                 await agentDatabaseRun(
                     txCtx.db,
@@ -445,7 +440,7 @@ export class McpModule implements AgentModule {
         tools: async (ctx: Context, scope: AgentModuleScope): Promise<readonly AnyAgentTool[]> => {
             const agentId = assertAgentId(scope.agent.id);
             this.#attachInBackground(ctx, agentId);
-            const servers = await this.#listAllServers(ctx, agentId, scope.agent.permissionMode);
+            const servers = await this.#listAllServers(ctx, agentId);
             const connected = servers.filter((server) => server.status === "connected");
             const loadedTools: AnyAgentTool[] = [];
             for (const server of connected) {
@@ -484,7 +479,7 @@ export class McpModule implements AgentModule {
                           .map((server) => ({ name: server.name })),
                   );
             return [
-                listMcpServersTool(this, agentId, scope.agent.permissionMode, quarantined),
+                listMcpServersTool(this, agentId, quarantined),
                 ...createMcpConfigurationTools(this, agentId),
                 startMcpAuthTool(this, agentId),
                 ...merged.tools,
@@ -978,7 +973,6 @@ export class McpModule implements AgentModule {
         _ctx: Context,
         agentId: string,
         query: McpServerPageQuery = {},
-        _permissionMode: McpPermissionMode = "auto",
     ): Promise<McpServerPage> {
         assertAgentId(agentId);
         if (!Value.Check(mcpServerPageQuerySchema, query)) {
@@ -1014,9 +1008,8 @@ export class McpModule implements AgentModule {
         ctx: Context,
         agentId: string,
         query: McpServerPageQuery = {},
-        permissionMode: McpPermissionMode = "auto",
     ): Promise<readonly McpServerSummary[]> {
-        return (await this.listServerPage(ctx, agentId, query, permissionMode)).servers;
+        return (await this.listServerPage(ctx, agentId, query)).servers;
     }
 
     async listToolPage(
@@ -1460,23 +1453,14 @@ export class McpModule implements AgentModule {
         return tools;
     }
 
-    async #listAllServers(
-        ctx: Context,
-        agentId: string,
-        permissionMode: McpPermissionMode,
-    ): Promise<readonly McpServerSummary[]> {
+    async #listAllServers(ctx: Context, agentId: string): Promise<readonly McpServerSummary[]> {
         const servers: McpServerSummary[] = [];
         let cursor: string | undefined;
         for (let pageCount = 0; pageCount < MAX_MCP_PAGE_SIZE; pageCount += 1) {
-            const page = await this.listServerPage(
-                ctx,
-                agentId,
-                {
-                    ...(cursor === undefined ? {} : { cursor }),
-                    limit: this.#maxPageSize,
-                },
-                permissionMode,
-            );
+            const page = await this.listServerPage(ctx, agentId, {
+                ...(cursor === undefined ? {} : { cursor }),
+                limit: this.#maxPageSize,
+            });
             servers.push(...page.servers);
             if (page.nextCursor === undefined) {
                 assertUnique(
@@ -1502,7 +1486,7 @@ export class McpModule implements AgentModule {
         agentId: string,
         serverName: string,
     ): Promise<McpToolPolicy | undefined> {
-        const server = (await this.#listAllServers(ctx, agentId, "auto")).find(
+        const server = (await this.#listAllServers(ctx, agentId)).find(
             (candidate) => candidate.name === serverName,
         );
         const policy =

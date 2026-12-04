@@ -80,9 +80,9 @@ characters per read; any other file is described.
 
 With `path`, the tool also saves a copy there on the agent's machine through Compute, so local,
 runner, and Docker agents all get a file their own tools can open. Relative paths start from the
-working directory, and missing folders are created. The write runs under the turn's permissions,
-so the sandbox decides in Read only and Workspace write, and in Auto the tool asks for review, then
-full access, exactly when Compute says a write to that path needs it. An existing file is replaced
+working directory, and missing folders are created. The write runs under the turn's permissions:
+in Auto the tool asks for review, then full access, exactly when Compute says a write to that path
+needs it. An existing file is replaced
 only with `overwrite: true`, and files over 512 MiB are not copied. Without `path`, nothing is
 written.
 

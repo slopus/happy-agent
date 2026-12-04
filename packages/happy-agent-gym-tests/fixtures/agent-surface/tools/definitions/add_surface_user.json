@@ -35,7 +35,6 @@
     "type": "object"
   },
   "name": "add_surface_user",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "chatAgentId": {

@@ -637,7 +637,8 @@ describe("ConfigModule edge coverage", () => {
                         effort: "high",
                         instructions: "Use short answers.",
                         modelId: "model-1",
-                        permissionMode: "workspace_write",
+                        // A removed mode written by an earlier version reads as Auto.
+                        permissionMode: "auto",
                         providerId: "codex",
                         serviceTier: "fast",
                     },

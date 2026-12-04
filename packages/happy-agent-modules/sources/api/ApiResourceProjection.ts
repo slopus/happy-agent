@@ -28,6 +28,10 @@ import type { Terminal } from "../terminals/index.js";
 import type { UserInputRequest } from "../userInput/index.js";
 import type { Workspace } from "../workspaces/index.js";
 import { EventsModule, type LatestAgentEvent } from "../events/index.js";
+import {
+    acceptedMessageModeSchema,
+    withNormalizedPermissionMode,
+} from "../impl/permissionModes.js";
 import { apiResourceVersion } from "../utils/apiResourceVersion.js";
 
 export { apiResourceVersion };
@@ -751,5 +755,8 @@ function numericMetadata(value: unknown): number | undefined {
 
 export function agentModeFromConfig(config: AgentConfig): unknown {
     const value = config.metadata?.["lastMode"];
-    return value === undefined ? null : value;
+    if (value === undefined) return null;
+    return Value.Check(acceptedMessageModeSchema, value)
+        ? withNormalizedPermissionMode(value)
+        : value;
 }

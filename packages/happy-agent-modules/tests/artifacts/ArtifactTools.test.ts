@@ -280,7 +280,7 @@ describe("the artifact tools", () => {
         }
     });
 
-    it("reviews only local copies in mixed bundles and refuses read-only inline creation", async () => {
+    it("reviews only local copies in mixed bundles", async () => {
         const w = await world("artifact-inline-permissions");
         w.machine.links.set("/workspace/linked.css", "/etc/outside.css");
         const tool = await w.tool(AGENT, "create_artifact");
@@ -296,11 +296,8 @@ describe("the artifact tools", () => {
             expect(await tool.shouldRunInFullAccessInAutoMode?.(args, w.ctx)).toBe(review);
         }
         const args = { type: "html", title: "Permissions", files: [inline] };
-        await expect(call(withAgentPermissionMode(w.ctx, "read_only"), tool, args)).rejects.toThrow(
-            "Read only",
-        );
         await expect(
-            call(withAgentPermissionMode(w.ctx, "workspace_write"), tool, args),
+            call(withAgentPermissionMode(w.ctx, "auto"), tool, args),
         ).resolves.toMatchObject({ latestVersion: 1, fileCount: 2 });
     });
 
@@ -322,9 +319,6 @@ describe("the artifact tools", () => {
         expect(await call(ctx, tool, args, { remembered })).toEqual(artifact);
         expect(w.events).toHaveLength(1);
         expect(await w.uploadRows()).toBe(0);
-        await expect(call(withAgentPermissionMode(w.ctx, "read_only"), tool, args)).rejects.toThrow(
-            "Read only",
-        );
     });
 
     it("rejects invalid initial content without publishing an artifact", async () => {
@@ -424,9 +418,6 @@ describe("the artifact tools", () => {
         w.networkId.mockResolvedValue("r-moved");
         await expect(call(ctx, tool, nextArgs)).rejects.toThrow("network changed");
         expect((await w.artifacts.list(w.ctx)).artifacts).toHaveLength(1);
-        await expect(call(withAgentPermissionMode(w.ctx, "read_only"), tool, args)).rejects.toThrow(
-            "Read only",
-        );
     });
 
     it("reviews every live update and rejects file changes and stale reviewed versions", async () => {
@@ -1235,30 +1226,11 @@ describe("the artifact tools", () => {
         expect(await update.shouldReviewInAutoMode(outside, w.ctx)).toBe(true);
         expect(await update.shouldRunInFullAccessInAutoMode?.(outside, w.ctx)).toBe(true);
 
-        // Read only writes nothing; Workspace write writes only the agent's own artifacts.
-        const readOnly = withAgentPermissionMode(w.ctx, "read_only");
-        await expect(call(readOnly, writeTool, writeArgs(mine.id), { id: "ro1" })).rejects.toThrow(
-            "Read only mode cannot change artifacts.",
-        );
         await expect(
-            call(readOnly, await w.tool(AGENT, "create_artifact"), {
-                type: "markdown",
-                title: "No",
+            call(withAgentPermissionMode(w.ctx, "auto"), writeTool, writeArgs(mine.id), {
+                id: "own1",
             }),
-        ).rejects.toThrow("Read only mode cannot create artifacts.");
-        const workspaceWrite = withAgentPermissionMode(w.ctx, "workspace_write");
-        await expect(
-            call(workspaceWrite, edit, editArgs(theirs.id), { id: "ww1" }),
-        ).rejects.toThrow(
-            `Workspace write mode cannot change artifact ${theirs.id}, which you did not create.`,
-        );
-        await expect(
-            call(workspaceWrite, update, { artifactId: byPerson.id, title: "No" }, { id: "ww2" }),
-        ).rejects.toThrow("which you did not create");
-        await expect(
-            call(workspaceWrite, writeTool, writeArgs(mine.id), { id: "ww3" }),
         ).resolves.toMatchObject({ changed: true });
-        expect((await w.artifacts.get(w.ctx, theirs.id))?.latestVersion).toBe(1);
         // Auto has reviewed the write before it runs, and Full access needs no review.
         for (const [mode, id] of [
             ["auto", "a1"],

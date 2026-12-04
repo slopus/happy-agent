@@ -45,9 +45,9 @@ every export, with everyone waiting to be let in, without it.
 
 Exports live in `happy_agent_module_exported_bots`, and every change is reconciled into the running
 connections at once, with no reload. Exporting, changing, removing, and approving are reviewed in
-Auto and need Auto or Full access, because a guest can have the bot use whatever it can reach and
+Auto, because a guest can have the bot use whatever it can reach and
 an export reaches outside Rig's sandbox; each review names the bot and the people being let in,
-never a credential. Denying needs the same access but no review, because it only takes access
+never a credential. Denying needs no review, because it only takes access
 away. `get_exported_bot_status` is read-only and skips review.
 
 A Telegram token is checked with `getMe` before it is saved and is read only to talk to Telegram;

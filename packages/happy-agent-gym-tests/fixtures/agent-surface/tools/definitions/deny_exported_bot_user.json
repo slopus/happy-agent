@@ -45,7 +45,6 @@
     "type": "object"
   },
   "name": "deny_exported_bot_user",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

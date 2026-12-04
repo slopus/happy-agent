@@ -40,7 +40,6 @@
     "type": "object"
   },
   "name": "update_surface",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "chatAgentId": {

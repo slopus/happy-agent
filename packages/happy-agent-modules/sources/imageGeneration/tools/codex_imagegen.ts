@@ -50,7 +50,6 @@ Guidelines:
         // Generating an image is billed work that cannot be safely repeated, so an interrupted
         // call becomes an error rather than a second image nobody asked for.
         durable: false,
-        requiresAutoOrFullAccess: true,
         describeAutoPermissionAction: (args) => describeImageGenerationAction(module, args),
         shouldReviewInAutoMode: () => true,
         // A referenced path is read straight off this machine, so an approved call has to carry

@@ -47,10 +47,8 @@ describe("SkillFoldersModule", () => {
         const add = await fixture.tool("add_skill_folder");
         const remove = await fixture.tool("remove_skill_folder");
         expect(list.shouldReviewInAutoMode?.({} as never, {} as never)).toBe(false);
-        expect(list.requiresAutoOrFullAccess).toBeFalsy();
         for (const tool of [add, remove]) {
             expect(tool.durable).toBe(true);
-            expect(tool.requiresAutoOrFullAccess).toBe(true);
             expect(
                 tool.shouldReviewInAutoMode?.({ path: fixture.folder } as never, {} as never),
             ).toBe(true);

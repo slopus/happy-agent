@@ -56,7 +56,6 @@ export function updateSecretTool(secrets: SecretsModule, agentId: string) {
         returnType: updateSecretResultSchema,
         // A retry must not re-read a dotenv file whose contents may have changed.
         durable: false,
-        requiresAutoOrFullAccess: true,
         autoPermissionInstructions:
             "Updating a secret mutates the global secret catalog. Inline values stay in the tool transcript. A dotenv source also reads one absolute host file.",
         describeAutoPermissionAction: ({ secretId, dotenvFile }) => {

@@ -369,52 +369,6 @@
   },
   {
     "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",
-    "id": "permission.read_only",
-    "model": "anthropic/opus-5-5",
-    "placeholders": [
-      "agentId",
-      "globalAgentsMd",
-      "happyHome",
-      "happyPublicHome",
-      "modelId",
-      "modelName",
-      "osVersion",
-      "platform",
-      "projectAgentsMd",
-      "projectSecurityMd",
-      "providerId",
-      "shell",
-      "skillDescription",
-      "workspacePath"
-    ],
-    "providerKind": "claude",
-    "toolCount": 131
-  },
-  {
-    "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",
-    "id": "permission.workspace_write",
-    "model": "anthropic/opus-5-5",
-    "placeholders": [
-      "agentId",
-      "globalAgentsMd",
-      "happyHome",
-      "happyPublicHome",
-      "modelId",
-      "modelName",
-      "osVersion",
-      "platform",
-      "projectAgentsMd",
-      "projectSecurityMd",
-      "providerId",
-      "shell",
-      "skillDescription",
-      "workspacePath"
-    ],
-    "providerKind": "claude",
-    "toolCount": 131
-  },
-  {
-    "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",
     "id": "permission.auto",
     "model": "anthropic/opus-5-5",
     "placeholders": [
@@ -887,54 +841,6 @@
     ],
     "providerKind": "grok",
     "toolCount": 127
-  },
-  {
-    "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",
-    "id": "team.permission.read_only",
-    "model": "anthropic/opus-5-5",
-    "placeholders": [
-      "agentId",
-      "globalAgentsMd",
-      "happyHome",
-      "happyPublicHome",
-      "modelId",
-      "modelName",
-      "osVersion",
-      "ownerUserId",
-      "platform",
-      "projectAgentsMd",
-      "projectSecurityMd",
-      "providerId",
-      "shell",
-      "skillDescription",
-      "workspacePath"
-    ],
-    "providerKind": "claude",
-    "toolCount": 128
-  },
-  {
-    "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",
-    "id": "team.permission.workspace_write",
-    "model": "anthropic/opus-5-5",
-    "placeholders": [
-      "agentId",
-      "globalAgentsMd",
-      "happyHome",
-      "happyPublicHome",
-      "modelId",
-      "modelName",
-      "osVersion",
-      "ownerUserId",
-      "platform",
-      "projectAgentsMd",
-      "projectSecurityMd",
-      "providerId",
-      "shell",
-      "skillDescription",
-      "workspacePath"
-    ],
-    "providerKind": "claude",
-    "toolCount": 128
   },
   {
     "builtBy": "permissions/PermissionsModule.ts:PermissionsModule",

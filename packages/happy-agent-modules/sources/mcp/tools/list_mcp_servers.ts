@@ -7,7 +7,6 @@ import {
     mcpServerPageQuerySchema,
     mcpServerPageSchema,
     mcpServerSummarySchema,
-    type McpPermissionMode,
     type McpServerPage,
     type McpServerPageQuery,
     type McpServerSummary,
@@ -21,7 +20,6 @@ const mcpServerSummaryListSchema = Type.Array(mcpServerSummarySchema, {
 export function listMcpServersTool(
     module: McpModule,
     agentId: string,
-    permissionMode: McpPermissionMode,
     quarantinedServers: readonly McpServerSummary[] = [],
 ) {
     if (!Value.Check(mcpServerSummaryListSchema, quarantinedServers)) {
@@ -40,11 +38,10 @@ export function listMcpServersTool(
         parameters: mcpServerPageQuerySchema,
         returnType: mcpServerPageSchema,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => false,
         autoReview: "never",
         execute: async (ctx, query: McpServerPageQuery): Promise<McpServerPage> => {
-            const page = await module.listServerPage(ctx, agentId, query, permissionMode);
+            const page = await module.listServerPage(ctx, agentId, query);
             if (quarantinedByName.size === 0) return page;
             return {
                 ...page,

@@ -3,19 +3,12 @@
     "Search the web and fetch individual web pages."
   ],
   "defer": true,
-  "description": "Search the current web through Claude. Use it for recent facts and documentation, and cite returned sources.",
+  "description": "Search published web pages through Grok. Use Grok X search for posts and social reaction.",
   "durable": false,
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
-      "allowed_domains": {
-        "items": {
-          "type": "string"
-        },
-        "maxItems": 100,
-        "type": "array"
-      },
-      "blocked_domains": {
+      "include_domains": {
         "items": {
           "type": "string"
         },
@@ -38,9 +31,8 @@
     ],
     "type": "object"
   },
-  "name": "claude_web_search",
+  "name": "grok_web_search",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {
@@ -121,8 +113,8 @@
     "type": "object"
   },
   "searchKeywords": [
-    "Claude web search",
+    "Grok web search",
     "internet current information",
-    "Anthropic search"
+    "xAI search"
   ]
 }

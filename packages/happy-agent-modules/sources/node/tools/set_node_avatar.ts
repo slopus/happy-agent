@@ -27,7 +27,6 @@ export function setNodeAvatarTool(node: NodeModule, agentId: string) {
         returnType: nodeConfigSchema,
         // Replaying a file read could select a different image after interruption.
         durable: false,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: ({ path }, ctx) =>
             node.shouldElevateImageRead(ctx, agentId, path),

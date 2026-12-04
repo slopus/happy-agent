@@ -19,7 +19,6 @@ export function checkConnectionHealthTool(module: ConnectionsModule, agentId: st
         parameters: Type.Object({ id: connectionIdSchema }, { additionalProperties: false }),
         returnType: connectionHealthSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         describeAutoPermissionAction: () =>

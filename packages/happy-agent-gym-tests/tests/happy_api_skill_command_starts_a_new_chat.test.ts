@@ -42,7 +42,7 @@ describe("a skill command as the first action of a new chat", () => {
         const mode = {
             effort: "high",
             modelId: "gym/model-2",
-            permissionMode: "read_only",
+            permissionMode: "full_access",
             providerId: "gym",
             serviceTier: null,
         } as const;

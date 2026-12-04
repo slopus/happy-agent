@@ -58,7 +58,7 @@ only the fields that change:
 }
 ```
 
-The tool runs only in Auto or Full access. In Auto, a change that only narrows — fewer secrets,
+In Auto, a change that only narrows — fewer secrets,
 less reach, moving into a container — is applied directly. A change that widens — allowing a
 secret, removing the allowlist, restoring reach, leaving the container, or changing its image — is
 reviewed first, and the review is shown exactly what widens. The user's own request is the
