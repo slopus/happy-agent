@@ -220,6 +220,7 @@ describe("Universal Speed protocol", () => {
                 {
                     id: "model",
                     enabled: true,
+                    serviceTiers: ["priority"],
                     serviceTierOptions: [explicit, ...invalidOptions, { ...explicit, id: null }],
                 },
             ],
@@ -276,6 +277,83 @@ describe("Universal Speed protocol", () => {
         ).toBe(true);
     });
 
+    it("checks explicit enhanced choices against the route's override or shared model tiers", async () => {
+        const priority = routeOption(paidBilling);
+        const other = {
+            ...priority,
+            id: "other",
+            speed: { ...priority.speed, billing: { ...paidBilling, offerId: "other-offer" } },
+        };
+        const auto = {
+            id: null,
+            label: "Auto",
+            speed: {
+                kind: "auto",
+                change: "same_session",
+                billing: { status: "unknown", basis: "unknown" },
+            },
+        };
+        const menu = [auto, priority, other, genericOption];
+        const shared = { id: "shared", enabled: true, serviceTierOptions: menu };
+        const provider = (...models: object[]) => ({ enabled: true, type: "codex", models });
+        const config = {
+            models: { shared: model },
+            providers: {
+                inherited: provider(shared),
+                disabledTiers: provider({ ...shared, serviceTiers: [] }),
+                override: provider({ ...shared, serviceTiers: ["other"] }),
+                missing: provider(
+                    { ...shared, id: "unknown-model" },
+                    { ...shared, id: "explicit-only", serviceTiers: ["other"] },
+                ),
+                malformed: provider({ ...shared, serviceTiers: "priority" }),
+                pool: {
+                    ...provider(
+                        { ...shared, serviceTiers: [] },
+                        { ...shared, serviceTierOptions: undefined },
+                    ),
+                    type: "smart",
+                    pool: { strategy: "round_robin", members: ["override", "inherited"] },
+                },
+            },
+        };
+        const fetch: typeof globalThis.fetch = async () => Response.json({ config });
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+        const now = vi.spyOn(Date, "now").mockReturnValue(1500);
+        try {
+            const { config: catalog } = await client.getConfig();
+            const references = (id: string) => catalog.providers[id]?.models;
+            expect(catalog.models["shared"]).toEqual(model);
+            expect(references("inherited")?.[0]?.serviceTierOptions).toEqual([
+                auto,
+                priority,
+                genericOption,
+            ]);
+            expect(references("inherited")?.[0]?.serviceTiers).toBeUndefined();
+            expect(references("disabledTiers")?.[0]?.serviceTierOptions).toEqual([
+                auto,
+                genericOption,
+            ]);
+            expect(references("disabledTiers")?.[0]?.serviceTiers).toEqual([]);
+            expect(references("override")?.[0]?.serviceTierOptions).toEqual([
+                auto,
+                other,
+                genericOption,
+            ]);
+            expect(references("missing")?.[0]?.serviceTierOptions).toEqual([auto, genericOption]);
+            expect(references("missing")?.[1]?.serviceTierOptions).toEqual([
+                auto,
+                other,
+                genericOption,
+            ]);
+            expect(references("malformed")?.[0]?.serviceTierOptions).toEqual([auto, genericOption]);
+            expect(references("pool")?.[0]?.serviceTierOptions).toEqual([auto, genericOption]);
+            expect(references("pool")?.[1]?.serviceTierOptions).toBeUndefined();
+        } finally {
+            now.mockRestore();
+        }
+    });
+
     it("exposes only current, valid billing from qualified model references", async () => {
         const now = vi.spyOn(Date, "now").mockReturnValue(1500);
         const fetch: typeof globalThis.fetch = async () =>
@@ -292,13 +370,19 @@ describe("Universal Speed protocol", () => {
                     providers: {
                         work: {
                             models: [
-                                { id: "valid", serviceTierOptions: [routeOption(paidBilling)] },
+                                {
+                                    id: "valid",
+                                    serviceTiers: ["priority"],
+                                    serviceTierOptions: [routeOption(paidBilling)],
+                                },
                                 {
                                     id: "missing",
+                                    serviceTiers: ["priority"],
                                     serviceTierOptions: [routeOption(promotedBilling)],
                                 },
                                 {
                                     id: "overrun",
+                                    serviceTiers: ["priority"],
                                     serviceTierOptions: [
                                         routeOption({
                                             ...paidBilling,
@@ -309,6 +393,7 @@ describe("Universal Speed protocol", () => {
                                 },
                                 {
                                     id: "expired",
+                                    serviceTiers: ["priority"],
                                     serviceTierOptions: [
                                         routeOption({ ...paidBilling, validUntil: 1500 }),
                                     ],

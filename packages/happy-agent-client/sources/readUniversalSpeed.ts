@@ -1,6 +1,7 @@
 import { Value } from "@sinclair/typebox/value";
 
 import {
+    modelDefinitionSchema,
     routeServiceTierOptionSchema,
     serviceTierOptionSchema,
     type DaemonConfig,
@@ -12,7 +13,8 @@ import { runSpeedSchema } from "./protocol/speed.js";
 
 /** Remove unusable speed data from a freshly decoded config while retaining its generic menus. */
 export function readConfigSpeed(config: DaemonConfig | undefined): void {
-    for (const model of Object.values(config?.models ?? {})) {
+    const sharedModels = config?.models ?? {};
+    for (const model of Object.values(sharedModels)) {
         for (const option of model.serviceTierOptions ?? []) {
             if (option && !Value.Check(serviceTierOptionSchema, option as unknown)) {
                 delete option.speed;
@@ -24,9 +26,24 @@ export function readConfigSpeed(config: DaemonConfig | undefined): void {
     for (const provider of Object.values(config?.providers ?? {})) {
         for (const model of provider.models ?? []) {
             if (model.serviceTierOptions === undefined) continue;
+            // An empty override disables all explicit tiers on this route.
+            const tiers =
+                model.serviceTiers === undefined
+                    ? sharedModels[model.id]?.serviceTiers
+                    : model.serviceTiers;
+            const effectiveTiers = Value.Check(modelDefinitionSchema.properties.serviceTiers, tiers)
+                ? tiers
+                : [];
             model.serviceTierOptions = model.serviceTierOptions.flatMap(
                 (option): RouteServiceTierOption[] => {
                     if (!Value.Check(routeServiceTierOptionSchema, option)) return [];
+                    if (
+                        option.speed !== undefined &&
+                        option.id !== null &&
+                        !effectiveTiers.includes(option.id)
+                    ) {
+                        return [];
+                    }
                     const validUntil = option.speed?.billing.validUntil;
                     if (validUntil === undefined || validUntil > now) return [option];
                     const { speed: _expired, ...generic } = option;
