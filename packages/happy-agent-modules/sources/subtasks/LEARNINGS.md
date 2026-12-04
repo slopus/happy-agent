@@ -149,13 +149,3 @@ link ever be written with empty link text, because a reader that does not fill i
 nothing. The tool's result now carries the title the subtask was created with, and the link is
 `[title](happy://agents/<agentId>)`. A result recorded before titles were kept is mentioned as
 "this subtask".
-
-## A report wakes its coordinator, so coordinators may end their turn
-
-The instructions once said "there is no wait tool" and "do not wait for subtasks", and never said
-that a report arrives on its own. A coordinator meant to loop forever (start subtasks, react to
-their reports, start the next round) had no stated way to keep going, so it leaned on goals that
-nudged it every turn. A subtask's or collaborator's final report is steered into its creator and
-wakes it even when idle, and the create_subtask description, the bot, task, and subtask
-instructions, and the collaborators notice now say so: after starting work a coordinator may
-simply end its turn. A periodic safety check is a repeating `set_timer`, not a busy turn.
