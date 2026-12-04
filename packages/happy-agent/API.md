@@ -6440,8 +6440,9 @@ adds nothing to any daemon request, response, or event.
 
 An agent's files are on the computer it works on. Every file route takes a required `computerId`,
 the UUID of that computer, and reads the agent's working directory there: the folder its commands
-start in. Every `path` is relative to that folder; absolute paths, `..`, and symlinks escaping it are
-rejected. The responses are exactly those of the workspace routes of the same name.
+start in. Every `path` is relative to that folder, or written `/computer/<computerId>/...` for the
+same folder; other absolute paths, `..`, and symlinks escaping it are rejected. The responses are
+exactly those of the workspace routes of the same name.
 
 Every route in this chapter is refused with:
 
@@ -6450,6 +6451,9 @@ Every route in this chapter is refused with:
 - `409 no_compute` — the agent has no computer to read from.
 - `501 unsupported` — the computer cannot serve the request.
 - `503 runner_unavailable` — the computer is away.
+
+The file routes also refuse, with `400 invalid`, a missing or malformed `computerId`, and a `path`
+of the form `/computer/<id>/...` whose `<id>` is not `computerId`.
 
 ### `GET /v0/agents/:agentId/file-tree`
 
