@@ -820,12 +820,18 @@ export function isKnownMessageFailure(failure: MessageFailure): failure is Known
 }
 
 /** Service notices that are not failures; unknown kinds render the message text. */
-export const knownServiceNoticeKindSchema = Type.Literal("context_reset");
+export const knownServiceNoticeKindSchema = Type.Union([
+    Type.Literal("context_reset"),
+    Type.Literal("member_left"),
+    Type.Literal("member_joined"),
+]);
 export type KnownServiceNoticeKind = Static<typeof knownServiceNoticeKindSchema>;
 
 /** A typed service notice, protocol 30 or newer. */
 export const serviceNoticeSchema = Type.Object({
     kind: Type.String({ minLength: 1, maxLength: 64 }),
+    /** The member who left or joined, on `member_left` and `member_joined` task notices. */
+    userId: Type.Optional(userIdSchema),
 });
 export type ServiceNotice = Static<typeof serviceNoticeSchema>;
 

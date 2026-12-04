@@ -7,6 +7,8 @@ import {
     isKnownMessageFailure,
     messageFailureResolutionSchema,
     messageFailureSchema,
+    knownServiceNoticeKindSchema,
+    serviceNoticeSchema,
     type AgentRetrying,
     type FailureResolutionResponse,
     type MessageFailure,
@@ -134,6 +136,15 @@ describe("typed message failures", () => {
     ])("never narrows a malformed $kind to its known type", (failure) => {
         expect(Value.Check(messageFailureSchema, failure)).toBe(true);
         expect(isKnownMessageFailure(failure)).toBe(false);
+    });
+
+    it("accepts membership notices naming the member", () => {
+        for (const kind of ["member_left", "member_joined"]) {
+            expect(Value.Check(knownServiceNoticeKindSchema, kind)).toBe(true);
+            expect(Value.Check(serviceNoticeSchema, { kind, userId: "u1x2y3" })).toBe(true);
+        }
+        expect(Value.Check(serviceNoticeSchema, { kind: "context_reset" })).toBe(true);
+        expect(Value.Check(serviceNoticeSchema, { kind: "member_left", userId: 7 })).toBe(false);
     });
 
     it("narrows every well-formed known kind", () => {

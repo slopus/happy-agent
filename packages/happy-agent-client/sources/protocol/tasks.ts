@@ -56,6 +56,11 @@ export const taskSchema = Type.Object({
     shortName: Type.Optional(taskNameSchema),
     /** The person the task belongs to; `null` in standalone mode or when nobody was identified. */
     ownerUserId: Nullable(userIdSchema),
+    /**
+     * When the owner left the task, taking it out of their own list; `null` while the owner is a
+     * member. Absent from older daemons and daemons that do not track it.
+     */
+    ownerLeftAt: Type.Optional(Nullable(timestampSchema)),
     status: Type.Union([Type.Literal("active"), Type.Literal("archived")]),
     updatedAt: timestampSchema,
     version: resourceVersionSchema,

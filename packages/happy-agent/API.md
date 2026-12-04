@@ -8929,6 +8929,13 @@ exactly like an incompatible model switch, records a `service` message with
 `kind: "context_too_long"`, and retries the turn once. Only if that retry overflows too does the
 failure appear. A cancelled run creates no failure.
 
+A task's conversation also records membership notices: each time a member leaves the task or
+joins it again, a daemon that records them adds a `service` message with
+`notice: { "kind": "member_left", "userId": "..." }` or
+`notice: { "kind": "member_joined", "userId": "..." }`, `userId` being the member's Happy user ID.
+Clients resolve it through `GET /v0/users` for the person's name. Additive: older compatible
+daemons record no such messages.
+
 `no_account_available` may carry `members`, what happened to each account of the pool:
 
 ```json
@@ -13182,7 +13189,8 @@ the task.
     "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e",
     "createdAt": 1755300000000,
     "updatedAt": 1755400000000,
-    "archivedAt": null
+    "archivedAt": null,
+    "ownerLeftAt": null
 }
 ```
 
@@ -13212,6 +13220,10 @@ Fields:
 - `version` — the UUIDv7 concurrency version; see the basics.
 - `createdAt`, `updatedAt`, `archivedAt` — lifecycle timestamps; `archivedAt` is `null` while
   active.
+- `ownerLeftAt` — when the owner left the task, taking it out of their own list, or `null` while
+  the owner is a member. The owner rejoining sets it back to `null`. Changes arrive in
+  `task.updated` `changes` together with `updatedAt`. Additive and optional: older compatible
+  daemons, and daemons that do not track it, omit it; clients treat it as absent, not as `null`.
 
 ### The membership object
 
@@ -13370,8 +13382,9 @@ own events, as `POST /v0/feed/seen` does without `through`.
 
 Takes the task out of the caller's list. The body is `{}` or `{ "mutationId": "..." }`.
 Idempotent: leaving a task the caller has not joined changes nothing and emits no event. Leaving
-does not change the task, its owner, or anyone else's membership, and it never archives the task,
-even when the owner or the last member leaves.
+does not change the task's owner or anyone else's membership, and it never archives the task,
+even when the owner or the last member leaves. When the owner leaves, a daemon that tracks
+`ownerLeftAt` sets it and emits `task.updated`; when the owner joins again it clears it.
 
 Response — `200`: `{ "task": { ... }, "membership": null }`. A removed membership emits
 `task.left` after commit, echoing `mutationId`. `404` when no such task exists.
@@ -17095,7 +17108,8 @@ event is idempotent by attachment ID.
 - `task.created` — a task was created, with its dedicated workspace, folder, and one agent; the
   agent also emits its own `agent.created`.
     - `task` (full task object).
-- `task.updated` — rename, automatic naming, archive, or unarchive. The embedded agent's own
+- `task.updated` — rename, automatic naming, archive, unarchive, or the owner leaving or
+  rejoining (`ownerLeftAt`). The embedded agent's own
   state changes travel as `agent.updated` and do not advance the task. A task's workspace has no
   `workspace.*` events of its own; it follows the task.
     - `taskId` (ID string), `previousVersion`, `version`, `changes`.
