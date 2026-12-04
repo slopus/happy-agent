@@ -138,7 +138,7 @@ without making you rebuild the setup for every model, machine, or repository.
   Claude receives Claude Code-style prompts and tools; Grok receives the
   open-source Grok Build prompt and tool contracts.
 - **One dependable workflow.** Sessions, permissions, MCP, Docker, background
-  commands, reviews, and headless execution work through one interface.
+  commands, reviews, goals, and headless execution work through one interface.
 - **Thoughtful defaults.** A fresh install is useful immediately, while global
   and project-local configuration remain available when you need them.
 - **Ready for other clients.** A local daemon, persisted sessions, and a durable
@@ -246,7 +246,7 @@ Codex, or Claude Code. This table focuses on the local coding-agent experience.
 | Subagents              | Built in, with provider-aligned controls and saved transcripts                                               | Intentionally extension-driven                               | Built-in multi-agent tools                | Built-in subagents and agent teams                      |
 | Permissions            | Unified Auto and Full access modes                                                                           | Intentionally extension- or container-driven                 | Native approvals and sandboxing           | Native permission modes                                 |
 | MCP                    | Built-in stdio and streamable HTTP                                                                           | Available through extensions                                 | Built in                                  | Built in                                                |
-| Long-running work      | Managed shells, workflows, and background subagents                                                          | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
+| Long-running work      | Managed shells, workflows, persistent goals, and background subagents                                        | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
 | Headless and embedding | Daemon protocol, typed client, and durable events                                                            | Print, JSON, RPC, and a TypeScript SDK                       | Non-interactive mode, SDK, and app server | Print mode and Agent SDK                                |
 | Best fit               | One local harness across model families and client apps                                                      | Building a deeply customized agent                           | The first-party OpenAI experience         | The first-party Anthropic experience                    |
 
@@ -299,7 +299,11 @@ records are written to `~/.happy/agent/observation/agent.log`, including every n
 its duration, failures, and a warning when a step is still running after one second.
 `HAPPY_HOME_DIR` moves the whole `.happy` root, including both logs and `daemon.pid`.
 
-### Code review
+### Persistent goals and code review
+
+`/goal <objective>` starts work that can continue across multiple agent turns.
+Use `/goal` to check it, `/goal pause`, `/goal resume`, or `/goal clear` to manage
+it. Goals survive daemon restarts and resumed sessions.
 
 `/review` asks the agent to review staged, unstaged, and untracked changes and
 instructs it not to modify files.

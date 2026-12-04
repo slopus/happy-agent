@@ -104,6 +104,7 @@ const displayArgumentsSchema = Type.Object(
         id: Type.Optional(nonEmptyString),
         input: Type.Optional(Type.Unknown()),
         name: Type.Optional(Type.String()),
+        objective: Type.Optional(Type.String()),
         path: Type.Optional(Type.String()),
         pattern: Type.Optional(Type.String()),
         presenceId: Type.Optional(Type.String()),
@@ -391,6 +392,14 @@ function exactToolDescription(
             return targetDescription("Archiving collaborator", args.targetAgentId);
         case "read_agent_history":
             return targetDescription("Reading history for", args.target ?? args.agent_id);
+        case "create_goal":
+            return namedDescription("Creating goal", args.objective);
+        case "get_goal":
+            return "Checking the current goal";
+        case "update_goal":
+            return namedDescription("Updating goal", args.status);
+        case "clear_goal":
+            return "Clearing the current goal";
         case "create_task":
             return namedDescription("Creating task", args.name);
         case "list_tasks":

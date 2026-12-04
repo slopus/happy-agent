@@ -4,13 +4,17 @@
     "auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -142,13 +146,17 @@
     "auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -287,13 +295,17 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -800,6 +812,10 @@
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -983,13 +999,17 @@
     "team.auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1125,13 +1145,17 @@
     "team.auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1278,13 +1302,17 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.04f834efd100"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1592,6 +1620,10 @@
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",

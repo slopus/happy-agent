@@ -40,8 +40,8 @@
 - The history module now records who actually sent each incoming message: an accepted message is
   archived as `role: "user"` only when its metadata carries the positive `messageOrigin: "user"`
   stamp this module trusts, and as `role: "agent"` otherwise, with `senderAgentId` naming the
-  specific sending agent when the sender identified itself (collaboration deliveries and scheduled
-  wake-ups now stamp it via `senderAgentIdMetadata`). Provenance is therefore no longer the
+  specific sending agent when the sender identified itself (collaboration deliveries and goal
+  continuations now stamp it via `senderAgentIdMetadata`). Provenance is therefore no longer the
   reason the evidence archive exists. The archive is still needed for the human-owned portion of
   interactive answers, generation stamping tied to compaction, fail-closed archive health, and the
   exact trusted/untrusted classification, so it stays.
@@ -115,7 +115,7 @@
   its FIFO slot. Check the request signal again after installing its listener too: a signal aborted
   during evidence or instruction preparation will not replay its abort event for a listener added
   later, and that stopped review must never be sent.
-- The `messageOrigin` marker is no longer this module's file. Collaboration, history and
+- The `messageOrigin` marker is no longer this module's file. Collaboration, goal, history and
   scheduling all stamp or read it, so it now lives at the package's `sources/impl/messageOrigin.ts`
   as a shared, module-neutral utility and is exported from the package index rather than from
   `auto/index.ts`. The trust rule is unchanged and still belongs to this module; only the

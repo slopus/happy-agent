@@ -132,7 +132,7 @@ A session is one conversation with an agent, and it is the unit of durability.
 The essentials:
 
 - `InMemorySession` is the model. It runs turns, streams output, handles
-  permissions, aborts, rewinds, subagents, and metadata.
+  permissions, aborts, rewinds, goals, subagents, and metadata.
 - `SessionEventLog` is the per-session append-only event history, plus the
   derived indexes a session needs to answer questions quickly (message identity,
   permission reviews, shell command state, provider quotas, retention window).

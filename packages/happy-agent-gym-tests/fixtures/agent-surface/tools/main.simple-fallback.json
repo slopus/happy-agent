@@ -1,8 +1,12 @@
 [
-  "read_agent_history.879b31c51da5",
+  "read_agent_history.f86258c83f84",
   "get_presence",
   "list_presences",
   "set_presence",
+  "create_goal",
+  "get_goal",
+  "update_goal",
+  "clear_goal",
   "get_usage",
   "get_agent_tree_usage",
   "read_system_monitor",

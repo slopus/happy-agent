@@ -1,7 +1,7 @@
 # Happy Agent event reference
 
 Happy Agent emits session events for transcript changes, run lifecycle, configuration,
-interactive input, subagents, and workflows. This document lists
+interactive input, goals, subagents, and workflows. This document lists
 every event in the session protocol and every lower-level event carried by
 `agent_event`.
 
@@ -53,9 +53,10 @@ event queue. Durable events remain available after a server restart.
 | `provider_quota_observed`       | An account quota snapshot is captured before or after a primary-session provider run.                 | `observationId`, `phase`, `providerId`, `quota`, `runId`                                                   | **No** |
 | `run_error`                     | A run fails outside the normal completion path, or an accepted queued run is stopped before starting. | `runId`, `errorMessage`, `modelLocked`                                                                     | Yes    |
 | `abort_requested`               | An active or queued run is asked to stop.                                                             | Optional `runId`                                                                                           | Yes    |
+| `subagents_suspended`           | Descendant agents are retained when their parent goal is paused.                                      | `displayText`                                                                                              | Yes    |
 | `session_reset`                 | The transcript and active session work are reset.                                                     | `snapshot`: reset `AgentSnapshot`                                                                          | Yes    |
 | `session_rewound`               | The transcript is rewound to before a selected user message.                                          | `messageId`, `snapshot`: resulting `AgentSnapshot`                                                         | Yes    |
-| `session_title_changed`         | Delayed session metadata generation starts, succeeds, or fails.                                       | `status`, optional `title`, `recap`, `metadataUpdatedAt`, `metadataRunId`, or `errorMessage`               | Yes    |
+| `session_title_changed`         | Delayed session metadata generation starts, succeeds, or fails, or a goal supplies a title.           | `status`, optional `title`, `recap`, `metadataUpdatedAt`, `metadataRunId`, or `errorMessage`               | Yes    |
 | `session_configuration_changed` | The model, reasoning effort, or inference service tier changes, together or separately.               | `changed`: the fields that moved; `modelId`, `serviceTier` (tier or `null`), optional `effort`, `snapshot` | Yes    |
 | `permission_mode_changed`       | The session permission mode is applied.                                                               | `permissionMode`                                                                                           | Yes    |
 | `session_draft_changed`         | A client stores or clears the session's unsent composer text.                                         | `updatedAt`; optional `draft` and `origin`                                                                 | **No** |
@@ -63,6 +64,7 @@ event queue. Durable events remain available after a server restart.
 | `user_input_requested`          | The agent opens a structured question for the user.                                                   | Complete `UserInputRequest`, including `requestId` and `questions`                                         | Yes    |
 | `user_input_resolved`           | A structured question is answered or cancelled.                                                       | `requestId`, `status`, optional `answers`                                                                  | Yes    |
 | `mcp_servers_changed`           | The session's active MCP server set changes.                                                          | `servers`                                                                                                  | Yes    |
+| `goal_changed`                  | A goal is created, changes status, completes, or is cleared.                                          | `goal`: current `SessionGoal` or `null`                                                                    | Yes    |
 | `subagent_changed`              | A child agent's summary changes and its parent is notified.                                           | `subagent`: current `SubagentSummary`                                                                      | Yes    |
 | `workflow_changed`              | A workflow starts, advances, logs, completes, errors, or stops.                                       | `update`: incremental `WorkflowRunUpdate`                                                                  | Yes    |
 

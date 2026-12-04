@@ -137,7 +137,7 @@ export function readAgentHistoryTool(history: HistoryModule, agentId: string, st
                     ]),
                     {
                         description:
-                            'Return only messages with one of these roles. "user" is a message the person actually sent; "agent" is a system-generated message such as a scheduled wake-up or another agent\'s delivery.',
+                            'Return only messages with one of these roles. "user" is a message the person actually sent; "agent" is a system-generated message such as a goal continuation or another agent\'s delivery.',
                         maxItems: 5,
                         minItems: 1,
                         uniqueItems: true,
