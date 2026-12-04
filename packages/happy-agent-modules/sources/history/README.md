@@ -14,13 +14,13 @@ narrow exceptions: the tool-call index updates the inference message that owns t
 ID.
 
 The record keeps who actually sent each incoming message. An actual system-role message remains
-`role: "system"`, as does a timer's notice. Collaboration deliveries and some other generated messages
+`role: "system"`. Scheduled wake-ups, collaboration deliveries, and some other generated messages
 reach the model wearing the user role; history records those under their real sender instead. A
 user-role message the host positively stamped as an end-user submission (the same `messageOrigin`
 provenance metadata the automatic permission reviewer trusts) is recorded as `role: "user"`;
 every other user-role message, including an unstamped one, is recorded as `role: "agent"`, with
 `senderAgentId` naming the specific sending agent when its metadata named one — the collaboration
-module names the sending collaborator.
+module names the sending collaborator, and a message an agent sent itself names that agent.
 When the sender also gave a one-line `senderAgentExplanation`, it is recorded beside the ID.
 This fails closed: a forgetful path under-attributes rather than a synthetic message being
 recorded as the person.

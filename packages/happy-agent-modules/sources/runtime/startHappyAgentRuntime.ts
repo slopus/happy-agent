@@ -664,7 +664,7 @@ export async function startHappyAgentRuntime(
             botSettings,
             runners,
         );
-        const scheduling = new SchedulingModule(userEnvironment);
+        const scheduling = new SchedulingModule(botSettings, history);
         const cleanup = new CleanupModule(
             config,
             runners,

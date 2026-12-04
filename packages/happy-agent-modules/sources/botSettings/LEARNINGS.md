@@ -9,7 +9,8 @@ count as permission widenings.
 
 ## Settings live in a leaf module keyed by the bot's agent
 
-Secrets, compute, history, collaboration, projects, workspaces, tasks, and subtasks all enforce a part of a bot's settings, and most of them are built before the bots catalog, which
+Secrets, compute, history, collaboration, projects, workspaces, tasks, subtasks, and scheduling all
+enforce a part of a bot's settings, and most of them are built before the bots catalog, which
 depends on several of them. None of them can take `BotsModule` as a constructor dependency. The
 settings therefore live in this module, which needs nothing but the agent collection, and are
 keyed by the bot's own agent ID rather than its bot ID. Every enforcing module takes this module

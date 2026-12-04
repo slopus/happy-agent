@@ -36,8 +36,8 @@ capability enforces its part, so no restriction is prompt text:
 - **Secrets** bounds `list_secrets`, `reference_secret`, `attach_secret`, `detach_secret`, and
   `update_secret` by the allowlist, refuses `create_secret` under any allowlist, and filters every
   command's resolution, so inherited project and workspace attachments cannot get around it.
-- **Collaboration** and **history** refuse messages and history reads aimed outside the bot's tree
-  when reach is off.
+- **Collaboration**, **scheduling**, and **history** refuse messages, scheduled messages (when
+  scheduled and again when due), and history reads aimed outside the bot's tree when reach is off.
 - **Projects**, **workspaces**, **tasks**, and the **bots** roster withhold their tools when reach is
   off; `send_bot_message` is refused as well.
 - **Subtasks** refuses a workspace-bound subtask when reach is off. Subtasks that share the bot's

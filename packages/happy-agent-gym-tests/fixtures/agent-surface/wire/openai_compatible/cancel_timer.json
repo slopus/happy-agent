@@ -1,1 +1,0 @@
-{"type":"function","function":{"name":"cancel_timer","description":"Cancel one of your timers by its ID, so it never fires again.","parameters":{"additionalProperties":false,"type":"object","required":["timerId"],"properties":{"timerId":{"minLength":2,"maxLength":32,"pattern":"^[a-z][a-z0-9]*$","type":"string"}}}}}

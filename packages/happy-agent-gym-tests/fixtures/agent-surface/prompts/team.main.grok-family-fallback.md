@@ -175,7 +175,7 @@ Tool capabilities:
 - Archive a direct subtask together with its own workspace, preserving conversation history.
 - Switch a direct subtask to another model, effort, or provider.
 - Run, inspect, pause, resume, and cancel multi-agent workflows.
-- Wait, and set durable timers that wake the agent later.
+- Wait and schedule durable messages for future delivery.
 - Ask the user structured questions and manage pending requests.
 - Discover and use configured MCP servers, resources, prompts, and tools.
 - Configure Happy Agent MCP servers and reload them without restarting the daemon.

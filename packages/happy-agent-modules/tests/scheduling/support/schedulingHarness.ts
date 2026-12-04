@@ -3,17 +3,15 @@ import { vi } from "vitest";
 
 import type { SchedulingEventListener } from "../../../sources/scheduling/SchedulingEvent.js";
 import { SchedulingModule } from "../../../sources/scheduling/SchedulingModule.js";
-import type { UserEnvironmentModule } from "../../../sources/userEnvironment/index.js";
 import { moduleDatabase, type ModuleDatabase } from "../../support/moduleDatabase.js";
 import { resolveModuleHooks } from "../../support/moduleHooks.js";
 
 /** The moment every scheduling test starts from, so due times are exact numbers to assert on. */
 export const START_TIME = 1_000;
 
-/** One notice the fake collection was asked to steer into an agent. */
-export interface SteeredMessage {
+/** One message the fake collection was asked to deliver. */
+export interface DeliveredMessage {
     readonly agentId: string;
-    readonly role: string;
     readonly text: string;
     readonly id: string | undefined;
     readonly metadata: Record<string, unknown> | undefined;
@@ -46,66 +44,44 @@ export function armedAlarms(): number {
     return vi.getTimerCount();
 }
 
-/** A stand-in for the agent collection: it records steered notices and answers about agents. */
+/** A stand-in for the agent collection: it records deliveries and answers about parentage. */
 export class TestAgents {
-    readonly steered: SteeredMessage[] = [];
+    readonly delivered: DeliveredMessage[] = [];
     readonly #parents: Map<string, string | null>;
-    readonly #archived = new Set<string>();
-    readonly #missing = new Set<string>();
     #failure: string | undefined;
-    #beforeSteer: (() => void) | undefined;
+    readonly #accepted = new Set<string>();
 
     constructor(parents: Readonly<Record<string, string | null>> = {}) {
         this.#parents = new Map(Object.entries(parents));
     }
 
-    failNextSteers(reason: string | undefined): void {
+    failNextDeliveries(reason: string): void {
         this.#failure = reason;
-    }
-
-    /** Run something inside the next steer's transaction, before it succeeds or fails. */
-    beforeNextSteer(action: () => void): void {
-        this.#beforeSteer = action;
-    }
-
-    archive(agentId: string): void {
-        this.#archived.add(agentId);
-    }
-
-    remove(agentId: string): void {
-        this.#missing.add(agentId);
     }
 
     async parentOf(_ctx: unknown, agentId: string): Promise<string | null> {
         return this.#parents.get(agentId) ?? null;
     }
 
-    async config(
+    async send(
         _ctx: unknown,
         agentId: string,
-    ): Promise<{ readonly metadata: Record<string, unknown> } | undefined> {
-        if (this.#missing.has(agentId)) return undefined;
-        return { metadata: this.#archived.has(agentId) ? { archivedAt: 1 } : {} };
-    }
-
-    async steer(
-        _ctx: unknown,
-        agentId: string,
-        message: { readonly role: string; readonly content: readonly { readonly text?: string }[] },
+        message: { readonly content: readonly { readonly text?: string }[] },
         options?: { readonly id?: string; readonly metadata?: Record<string, unknown> },
-    ): Promise<{ readonly id: string | undefined }> {
-        const before = this.#beforeSteer;
-        this.#beforeSteer = undefined;
-        before?.();
+    ): Promise<{ readonly accepted: string }> {
         if (this.#failure !== undefined) throw new Error(this.#failure);
-        this.steered.push({
+        // Agent Base accepts one message per identity; the fake says so too.
+        if (options?.id !== undefined && this.#accepted.has(options.id)) {
+            return { accepted: "existing" };
+        }
+        if (options?.id !== undefined) this.#accepted.add(options.id);
+        this.delivered.push({
             agentId,
-            role: message.role,
             text: message.content.map((block) => block.text ?? "").join(""),
             id: options?.id,
             metadata: options?.metadata,
         });
-        return { id: options?.id };
+        return { accepted: "created" };
     }
 
     get ref(): AgentSystemRef {
@@ -126,27 +102,19 @@ export interface SchedulingHarnessOptions {
     readonly database?: ModuleDatabase;
     /** Subscribed before the module starts, so it also sees what startup recovery announces. */
     readonly listener?: SchedulingEventListener;
-    /** Stop after beforeStart, as the system does until the agent collection is open. */
-    readonly beforeStartOnly?: boolean;
-    /** Where the person's time zone comes from; without it timers write their times in UTC. */
-    readonly userEnvironment?: UserEnvironmentModule;
 }
 
-/**
- * A started scheduling module over a real SQLite database, with delivery in hand. It is started as
- * the system starts it: `beforeStart`, then `afterStart` once the agent collection is open.
- */
+/** A started scheduling module over a real SQLite database, with delivery in hand. */
 export async function schedulingHarness(
     name: string,
     options: SchedulingHarnessOptions = {},
 ): Promise<SchedulingHarness> {
     const agents = options.agents ?? new TestAgents();
-    const module = new SchedulingModule(options.userEnvironment);
+    const module = new SchedulingModule();
     if (options.listener !== undefined) module.onEventTransactional(options.listener);
     const database = options.database ?? moduleDatabase(module.migrations, name);
     await database.ready;
     const hooks = await resolveModuleHooks(database.context, module, agents.ref);
-    if (options.beforeStartOnly !== true) await hooks.afterStart?.(database.context, agents.ref);
     return {
         agents,
         database,

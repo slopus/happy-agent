@@ -112,7 +112,7 @@ export type HistoryClientMetadata = ClientMetadata;
 /**
  * Who a recorded message came from. The six roles a reader may filter on.
  *
- * Collaboration hand-offs and some other generated messages reach the model
+ * Scheduled wake-ups, collaboration hand-offs, and some other generated messages reach the model
  * wearing the user role. The history records who actually sent those: `"user"` is a message the
  * person actually submitted, and `"agent"` is one an agent generated on its behalf. A message
  * that actually has the system role remains `"system"`.
@@ -556,8 +556,9 @@ const historyMessageFields = {
     userId: Type.Optional(userIdSchema),
     /**
      * The specific agent that sent an agent- or system-role message, when its metadata named the
-     * sender — a collaboration delivery names the collaborator. Absent when the sender did not
-     * identify itself, and on person or model-authored roles.
+     * sender — a collaboration delivery names the collaborator, a message an agent sent itself
+     * names that agent. Absent when the sender did not identify itself, and on person or
+     * model-authored roles.
      */
     senderAgentId: Type.Optional(historyAgentIdSchema),
     /** That sender's message in far fewer words, up to four lines, when it gave it. */

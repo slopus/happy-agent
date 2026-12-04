@@ -1,6 +1,6 @@
 [
   "ToolSearch",
-  "read_agent_history.3912f62a8e26",
+  "read_agent_history.879b31c51da5",
   "get_presence",
   "list_presences",
   "set_presence",
@@ -78,9 +78,6 @@
   "workflow_logs",
   "wait",
   "wait_until",
-  "set_timer",
-  "list_timers",
-  "cancel_timer",
   "request_user_input",
   "read_user_input",
   "cancel_ask",
