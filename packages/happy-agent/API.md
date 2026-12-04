@@ -536,6 +536,13 @@ version. Older daemons omit it; a client that shows remaining context counts dow
 The provider verification `failure` is additive and does not increment the protocol version.
 Older daemons omit it; a client then reports a failed verification without a reason.
 
+The permission modes are `"auto"` and `"full_access"`. The Read only and Workspace write modes are
+removed without incrementing the protocol version. A daemon still accepts `"read_only"` and
+`"workspace_write"` wherever a request names a permission mode, so older clients keep working, and
+runs them as `"auto"`; it never returns either value. Stored conversations, drafts, defaults, and
+configuration that still name a removed mode are read as `"auto"`. A client that meets a removed
+mode from an older compatible daemon shows and sends `"auto"` in its place.
+
 Tasks are additive and do not increment the protocol version. Clients detect them through
 `GET /v0/tasks`: `404` means the daemon has no tasks, not that the list is empty. The bootstrap
 `tasks` and `taskMemberships` fields and the `task.*` events are absent on older compatible
@@ -9439,8 +9446,7 @@ clients draw it inline without looking up an artifact. Its identity is the enclo
 tool-call ID. Live events, history reads (including `omitToolData=true`), and restart retain the
 same presentation. It appears only on success, never on a running or failed call. The model
 receives a short confirmation, not the compiled document. No artifact, file,
-catalog mutation, independent action endpoint, or new run is created by showing it. It is also
-available in Read only mode because it only presents the agent's response. An inline view is Gen
+catalog mutation, independent action endpoint, or new run is created by showing it. An inline view is Gen
 UI, not an artifact: clients never label, list, count, or open it as an artifact, and it never
 reaches the artifact catalog, search, or the Feed. When an agent wants to show a native view, its
 instructions steer it to this inline tool; a `gen_ui` artifact is for a view people must find
@@ -10334,8 +10340,9 @@ Request:
 
 - `mode` — required: the model selection and permission mode this message runs with. It has
   five required fields: `providerId` (1–128 characters), `modelId` (1–512), `effort` (1–64),
-  `serviceTier` (`null` or 1–64 characters), and `permissionMode` (`"read_only"`,
-  `"workspace_write"`, `"auto"`, or `"full_access"`). The output-only `account` and
+  `serviceTier` (`null` or 1–64 characters), and `permissionMode` (`"auto"` or
+  `"full_access"`). The removed `"read_only"` and `"workspace_write"` are still accepted from
+  older clients and run as `"auto"`. The output-only `account` and
   `providerType` of an echoed execution snapshot are accepted and discarded; any other field is
   `400 invalid_request`. The selection is then checked against the live model catalog: the
   provider must offer the model as enabled, `effort` must be one of the model's `efforts`, and a
@@ -12799,14 +12806,14 @@ such a path makes a new version of the artifact with that file added or replaced
   its `index.html`, `index.md`, or `index.genui.json`.
 
 Read tools are never reviewed. Writes change shared data that keeps its history and Trash, so,
-as for artifacts an agent made, they are not reviewed: Workspace write, Auto, and Full access allow
-them, and Read only refuses every vault write. Moving to the Trash is reversible, so deletion is not
+as for artifacts an agent made, they are not reviewed: Auto and Full access allow them. Moving to
+the Trash is reversible, so deletion is not
 reviewed either. `import_vault_file` and `write_vault_artifact` with `fromPath` read the agent's
 machine through Compute's ordinary file boundary, with Auto review and temporary Full access only
 for a path outside the workspace or a symbolic link leaving it, as artifact `fromPath` copies do.
 `export_vault_file` writes the agent's machine under the ordinary file-write policy: inside the
-workspace in Workspace write and Auto, reviewed with temporary Full access in Auto outside it or
-at a protected path, refused in Read only. No vault write needs or grants Full access on its own.
+workspace in Auto, reviewed with temporary Full access in Auto outside it or at a protected path.
+No vault write needs or grants Full access on its own.
 
 Every writing tool is durable and keyed by its call ID: a call repeated after a restart finds the
 folders, files, and versions it made and returns its result without making another one or another
@@ -13433,10 +13440,9 @@ most 100 versions of one artifact in any hour through its tools; a write beyond 
 the agent to make its changes in fewer calls.
 
 Reading is never reviewed, since every agent can read every artifact. Writing follows the
-permission mode. Read only refuses every artifact write. An agent writes artifacts it created
-itself without review in Workspace write, Auto, and Full access. Writing an artifact the agent did
-not create — one a person or another agent made — is refused in Workspace write, reviewed in Auto
-as a new version of that artifact visible to everyone using the installation, and allowed in Full
+permission mode. An agent writes artifacts it created itself without review in Auto and Full
+access. Writing an artifact the agent did not create — one a person or another agent made — is
+reviewed in Auto as a new version of that artifact visible to everyone using the installation, and allowed in Full
 access. An artifact write never needs or grants Full access to the agent's machine; only reading a
 `files` copy from outside the agent's workspace does.
 
@@ -14919,7 +14925,7 @@ list ordered by mark time, oldest first, ties broken by artifact ID. Each entry 
 `happy://artifacts/<artifactId>` link. A marked document that is missing, deleted, or not a
 `rich_document` artifact is left out. Documents marked while they were Surfaces stay marked under
 the same ID. Changes apply from each agent's next model request. Authority is checked at tool
-selection and again at execution. Mark and unmark are durable, require Auto or Full access, and
+selection and again at execution. Mark and unmark are durable and
 always own Auto review as an installation-wide instruction change with no filesystem elevation.
 Listing needs no review. Marking and unmarking change the artifact's `promptDocument` field but no
 artifact version, and emit no event.
