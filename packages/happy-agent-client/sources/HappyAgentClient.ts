@@ -4455,17 +4455,19 @@ export class HappyAgentClient {
      * The message is pending until inference accepts it; the acceptance travels
      * inside a `run.started` or `run.boundary` event, and the `runId` it brings
      * is the handle for `abortAgent`.
-     * Execution provenance is omitted from outbound modes.
+     * Execution provenance is omitted from outbound modes. Only include a speed offer
+     * after the person accepts it and this daemon reports `capabilities.universalSpeed`.
      */
     async sendMessage(
         agentId: Cuid2,
         request: SendMessageRequest,
         options: RequestOptions = {},
     ): Promise<SendMessageResponse> {
+        const { speedOfferId } = request.mode;
         return await this.#json({
             method: "POST",
             path: `v0/agents/${encodeURIComponent(agentId)}/send`,
-            json: { ...request, mode: requestedMode(request.mode) },
+            json: { ...request, mode: { ...requestedMode(request.mode), speedOfferId } },
             signal: options.signal,
         });
     }
@@ -5294,9 +5296,16 @@ function rangeHeader(range: ByteRange): string {
     return `bytes=${String(range.start)}-${range.end === undefined ? "" : String(range.end)}`;
 }
 
-/** Provenance is output-only, and older compatible daemons reject it in request modes. */
-function requestedMode<T extends MessageMode>(mode: T): Omit<T, "account" | "providerType"> {
-    const { account: _account, providerType: _providerType, ...requested } = mode;
+/** Execution provenance and send-only offers do not belong in reusable modes. */
+function requestedMode<T extends MessageMode & { speedOfferId?: string }>(
+    mode: T,
+): Omit<T, "account" | "providerType" | "speedOfferId"> {
+    const {
+        account: _account,
+        providerType: _providerType,
+        speedOfferId: _speedOfferId,
+        ...requested
+    } = mode;
     return requested;
 }
 

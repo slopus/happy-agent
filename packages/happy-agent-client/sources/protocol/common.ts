@@ -86,7 +86,7 @@ export const messageModeSchema = Type.Object({
     account: Type.Optional(Nullable(messageAccountSchema)),
     modelId: Type.String(),
     effort: effortSchema,
-    /** `null` means the provider's default tier. */
+    /** `null` selects Auto on Universal Speed routes and the default tier elsewhere. */
     serviceTier: Nullable(serviceTierSchema),
     permissionMode: permissionModeSchema,
 });

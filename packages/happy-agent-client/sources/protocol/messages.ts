@@ -26,6 +26,7 @@ import { mediaLayoutStyleSchema } from "./mediaLayoutStyle.js";
 import { mediaIdSchema } from "./media.js";
 import { genUiPresentationSchema } from "./genUi.js";
 import { mediaPreviewSchema } from "./mediaMetadata.js";
+import { type RunSpeed, speedOfferIdSchema, speedTierIdSchema } from "./speed.js";
 import type { UsageBreakdown } from "./usage.js";
 import { userIdSchema } from "./users.js";
 
@@ -1093,6 +1094,8 @@ export interface Run {
     endedAt: Timestamp | null;
     usage: UsageBreakdown;
     costUsd: number | null;
+    /** The requested and effective speed, when assessed by the daemon. */
+    speed?: RunSpeed;
     /**
      * Absent for a turn of the agent; protocol 35 or newer. A client treats a value it does not
      * know as absent.
@@ -1105,6 +1108,21 @@ export interface HistoryRun extends Run {
     /** Oldest first. */
     messages: Message[];
 }
+
+/** Request-only mode; an offer never becomes part of a returned or persisted public mode. */
+export const sendMessageModeSchema = Type.Object(
+    {
+        ...messageModeSchema.properties,
+        providerId: Type.String({ minLength: 1, maxLength: 128 }),
+        modelId: Type.String({ minLength: 1, maxLength: 512 }),
+        effort: Type.String({ minLength: 1, maxLength: 64 }),
+        serviceTier: Nullable(speedTierIdSchema),
+        /** Present only after the person accepts a current additional-usage offer. */
+        speedOfferId: Type.Optional(speedOfferIdSchema),
+    },
+    { additionalProperties: false },
+);
+export type SendMessageMode = Static<typeof sendMessageModeSchema>;
 
 /** `POST /v0/agents/:agentId/send` */
 export interface SendMessageRequest {
@@ -1131,7 +1149,7 @@ export interface SendMessageRequest {
     /** Opaque context profile. Omitted and `null` both select the default profile. */
     profile?: string | null;
     /** The model selection and permission mode this message runs with. */
-    mode: MessageMode;
+    mode: SendMessageMode;
 }
 
 /** `POST /v0/agents/:agentId/send` */

@@ -1,7 +1,6 @@
 /** The daemon itself: its greeting, health, configuration, and debug surface. */
 
 import { type Static, Type } from "@sinclair/typebox";
-
 import {
     effortSchema,
     instanceIdSchema,
@@ -11,6 +10,7 @@ import {
     timestampSchema,
 } from "./common.js";
 import { providerCredentialSchema } from "./providerSignIn.js";
+import { serviceTierSpeedSchema } from "./speed.js";
 
 /**
  * The newest wire protocol this client was built for.
@@ -172,6 +172,8 @@ export const healthResponseSchema = Type.Object({
             providerClis: Type.Optional(Type.Boolean()),
             /** True when the daemon serves `/v0/provider-routes`, described under Provider routes. */
             providerRoutes: Type.Optional(Type.Boolean()),
+            /** True when the daemon supports route speed metadata, send offers, and run evidence. */
+            universalSpeed: Type.Optional(Type.Boolean()),
             /**
              * True when the daemon serves `/v0/providers/:providerId/sign-in`, the token route,
              * `provider_sign_in.updated`, and provider `credential`, under Provider sign-in.
@@ -494,6 +496,8 @@ export type PresenceConfig = Static<typeof presenceConfigSchema>;
 export const serviceTierOptionSchema = Type.Object({
     id: Nullable(serviceTierSchema),
     label: Type.String(),
+    /** Only supplied by a route-specific menu. */
+    speed: Type.Optional(serviceTierSpeedSchema),
 });
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
 

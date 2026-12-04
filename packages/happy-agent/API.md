@@ -681,6 +681,12 @@ always includes `userSettings` in desktop bootstrap and never answers `GET /v0/u
 `404`. Older compatible daemons omit the bootstrap field, answer the user-settings routes with
 `404`, and never emit `user_settings.updated`; clients then keep those preferences on the device.
 
+Universal Speed is additive and does not increment the protocol version. A daemon with
+`capabilities.universalSpeed: true` in health supports route-specific speed metadata, the send
+mode's `speedOfferId`, and run speed summaries. Missing or false means unavailable. Clients
+check this capability on the destination daemon before sending `speedOfferId`; older daemons
+reject unknown mode fields. Existing catalog choices and sends remain valid wire shapes.
+
 User environments are additive and do not increment the protocol version. A daemon that serves
 them reports `capabilities.userEnvironment: true` from health, accepts `PUT /v0/environment`,
 accepts `deviceId` on `POST /v0/agents/:agentId/send`, and emits `user_environment.updated`.
@@ -1711,7 +1717,8 @@ Fields:
   Surface catalog and members. `providerClis: true` advertises the routes under
   `/v0/provider-clis` and the `provider_cli.updated` event, described under Provider CLIs.
   `providerRoutes: true` advertises the routes under `/v0/provider-routes`, described under
-  Provider routes. `providerSignIn: true` advertises the routes under
+  Provider routes. `universalSpeed: true` advertises Universal Speed. `providerSignIn: true`
+  advertises the routes under
   `/v0/providers/:providerId/sign-in` and `/v0/providers/:providerId/token`, the
   `provider_sign_in.updated` event, and `credential` on `GET /v0/config` provider entries,
   described under Provider sign-in; unlike `providerClis`, it is reported in team mode too.
@@ -2246,6 +2253,58 @@ New clients use `api` for daemon reachability, independently of mobile pairing.
   files synced into new workspaces.
 
 Tokens, API keys, environment values, and paths to credential files are never returned.
+
+#### Universal Speed
+
+For a route that supports Universal Speed, an entry in its provider-model `serviceTierOptions`
+may additionally carry `speed`. The route's menu replaces the shared menu as usual. Shared model
+definitions never supply `speed` or confer account eligibility. A routed provider can advertise
+an assessment only for the route it can substantiate; the daemon checks the account and harness
+that actually handle each request. Clients refetch the menu on `config.updated` and when a
+billing assessment expires. An option without current metadata supplies no billing evidence.
+
+```json
+{
+    "id": "priority",
+    "label": "Fast",
+    "speed": {
+        "kind": "fast",
+        "change": "same_session",
+        "billing": {
+            "status": "standard_rate",
+            "basis": "plan_allowance",
+            "multiplier": 1,
+            "validUntil": 1798761600000,
+            "promotion": { "label": "Fast at the Standard rate", "endsAt": 1798761600000 }
+        }
+    }
+}
+```
+
+- `kind` is `auto`, `standard`, `fast`, or `ultrafast`. Clients send the option ID unchanged.
+  Auto has `id: null`. Where the route can explicitly enforce Standard, it advertises Standard
+  with a non-null ID. Non-null IDs still belong to the route's effective `serviceTiers`.
+- `change` is `same_session` or `new_session`. A speed-only `same_session` change preserves
+  effort and provider conversation identity. Clients disclose `new_session` before submission.
+- `billing.status` is `standard_rate`, `additional_usage`, or `unknown`. `billing.basis` is
+  `plan_allowance`, `credits`, `api_tokens`, or `unknown`. An optional positive `multiplier`
+  compares consumption with Standard on the same route and basis. An absent multiplier is
+  unknown. Standard-rate acceleration can still debit credits or incur metered usage.
+- Optional `billing.validUntil` is the earliest known expiration of the current assessment.
+  Optional `billing.promotion` carries a display `label` (1–256 characters) and `endsAt`; a
+  promotional assessment includes `validUntil` at or before `endsAt`. Both timestamps are
+  nonnegative UTC Unix milliseconds no greater than the largest safe JSON integer. Optional
+  `billing.sourceUrl` is a public HTTPS source (at most 2,048 characters), without credentials.
+  The example illustrates the wire shape.
+- Optional `billing.offerId` (1–128 characters) identifies an additional-usage offer with a
+  verified basis, multiplier, and expiration (`validUntil`). It is private to the authenticated
+  viewer and bound to that person, the actual provider account, model, harness, option, and
+  terms. Changed terms or eligibility invalidate the offer. Receiving an offer conveys no
+  approval to spend.
+
+On enhanced routes, Auto can use verified acceleration at the Standard rate or enforce
+explicit Standard. Auto never opts into additional usage or inherits accelerated execution
+with unknown billing. When neither safe choice is available, the daemon stops before inference.
 
 ### `PATCH /v0/config`
 
@@ -3289,6 +3348,15 @@ and follow events after that response's `cursor`. A snapshot replaces the whole 
 each `user_settings.updated`, keep the entry with the greater `version` for its key. After a cursor
 gap or daemon replacement, read the settings again. Send a change made while offline with the
 `updatedAt` of when the person made it, and adopt the entry the response returns.
+
+Universal Speed clients use the ordinary per-person settings flow for their speed preference.
+The key is `speed.preference.v1.` followed by the lowercase SHA-256 hex digest of the UTF-8
+compact JSON array `[harnessId, providerId, modelId]`. Use the stable requested route identifiers,
+not the transient fallback account. The value is `{ "serviceTier": null }` for Auto or
+`{ "serviceTier": "<opaque option id>" }` for an explicit choice (1–64 characters); `value: null`
+clears it. Clients revalidate a restored choice against the current route menu before sending.
+Preferences carry no offer ID or account credentials, and a synced preference confers no consent
+to additional usage. Daemons without user settings keep the existing device-local fallback.
 
 ### The setting object
 
@@ -8414,6 +8482,9 @@ Every run has the same metadata:
 - `costUsd` — the provider-reported US-dollar cost accumulated inside this run, or `null` when
   its providers do not report monetary cost. The daemon never invents a price from a local
   table.
+- `speed` — an optional bounded summary of Universal Speed, including requests after tool
+  batches. Older daemons and runs without an assessment omit it. The terminal summary is durable
+  and is returned in history and in `run.finished` or the `finishedRun` of `run.boundary`.
 - `kind` — optional; protocol 35 or newer. Absent for a turn of the agent. `"standalone"` marks a
   run stored already finished, outside any turn: it never started and was never the agent's
   active run. The daemon stores a message it writes itself while no run is open this way.
@@ -8426,6 +8497,30 @@ the `message.created` of every message in it. It never changes whether the agent
 agent that was working when it appeared is still working, and an idle one is still idle. A client
 therefore leaves the agent's activity as it was and shows no end of a turn for it. A maintenance
 run, such as explicit compaction's, starts and finishes like a turn and carries no `kind`.
+
+When `speed` is present, its fields are:
+
+- `requestedTier` — the accepted tier ID or `null` for Auto. Omitted if the run has no known
+  choice or accepted choices differ.
+- `resolvedTier` — the single explicit tier submitted for all requests in the run, when known.
+  Absent or `null` makes no claim about one common submitted tier.
+- `effectiveTier` — the tier confirmed by the provider across every submitted inference request,
+  or `null` when one final tier cannot be established. Running snapshots, mixed or blocked runs,
+  and runs with partially observed evidence report `null`. Explicit Standard uses its route's Standard
+  ID. All non-null tier IDs are opaque strings of 1–64 characters.
+- `evidence` — `provider_reported` when all submitted requests have provider-tier evidence,
+  `harness_acknowledged` when the harness acknowledged the configuration but provider evidence is
+  incomplete, or `unavailable` otherwise. Only `provider_reported` can accompany a non-null
+  `effectiveTier`. Capability advertising, send acceptance, and harness acknowledgements do not
+  prove provider execution or billing.
+- `outcome` — `confirmed` for a final uniform provider-confirmed result without adjustment,
+  `unconfirmed` when no such final result is known, `adjusted` for a known change before or
+  during inference (even if `effectiveTier` is `null`), `blocked` for work stopped by a speed
+  check, or `mixed` when accepted choices, submitted tiers, or confirmed results differ across
+  requests. An optional `reason` gives a stable snake_case code (1–128 characters), such as
+  `promotion_expired`, `route_changed`, `cost_unconfirmed`, `offer_expired`, `unsupported_tier`,
+  `offer_required`, `provider_reported_different_tier`, or `provider_did_not_report`. Clients
+  keep unknown reasons readable using the outcome. The summary does not change `costUsd`.
 
 The boundary transitions are atomic in the event journal:
 
@@ -10336,10 +10431,35 @@ Request:
   five required fields: `providerId` (1–128 characters), `modelId` (1–512), `effort` (1–64),
   `serviceTier` (`null` or 1–64 characters), and `permissionMode` (`"read_only"`,
   `"workspace_write"`, `"auto"`, or `"full_access"`). The output-only `account` and
-  `providerType` of an echoed execution snapshot are accepted and discarded; any other field is
+  `providerType` of an echoed execution snapshot are accepted and discarded. An optional
+  `speedOfferId` is accepted only by daemons advertising Universal Speed. Any other field is
   `400 invalid_request`. The selection is then checked against the live model catalog: the
   provider must offer the model as enabled, `effort` must be one of the model's `efforts`, and a
   non-null `serviceTier` must be one of its `serviceTiers`. Any failure is `400 invalid_request`.
+
+    Include `speedOfferId` only when the person explicitly accepted the current offer for this
+    explicit selection on this daemon. The daemon verifies the offer and stores the validated
+    approval privately with the accepted or queued message. The approval only applies to work
+    covered by that message and within the verified scope, terms, and lifetime. Duplicate sends
+    preserve the original approval. The ID never appears in public modes, preferences, run
+    metadata or model context; drafts and slash-command modes do not accept it.
+
+    Enhanced speed policy applies to every execution on an enhanced route, including older
+    clients' sends and composer modes from drafts. The daemon checks the requested option and
+    billing at send and rechecks against the actual route before each inference, including after
+    queueing, resume, restart or a routing change. Unknown accelerated cost and additional usage
+    without matching approval stop before transmission. A speed-policy rejection at send is
+    `409` with a stable `code` (`cost_unconfirmed`, `offer_required`, `offer_expired`,
+    `route_changed`, or `unsupported_tier` for stale route capability after catalog validation).
+    After acceptance, a failed check ends the run as `failed/error` with the speed summary's
+    reason and, when present, the error service message's matching error code.
+
+    If a verified promotion expires or eligibility is proven lost after acceptance, an
+    accelerated choice authorized only at the Standard rate may fall back to explicit Standard
+    when the actual route can enforce it. Record the adjustment before transmission. If it
+    cannot enforce Standard, stop with `promotion_expired` or `route_changed`. Other unresolved
+    billing changes stop instead of silently switching speed or charging a different account.
+    Provider-reported changes are recorded in the run summary and do not replay a request.
 
 The request body accepts only the fields above; an unknown field is `400 invalid_request`.
 
