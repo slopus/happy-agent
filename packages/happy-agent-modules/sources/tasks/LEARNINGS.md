@@ -203,6 +203,15 @@ neighbour, so a list taking work at the top grows keys with the logarithm of its
 `006-task-order-keys-renumbered` gives a list that already holds a key past half the bound fresh,
 short keys in its existing order; nothing else changes, and only those lists are read.
 
+This solved repeated joins but not a drag between consecutive 64-digit ranks. Task ranks now
+use Cloud's extensible base62 fractional indexing. Migration 009 rewrites each member's whole
+list once in its previous `(order_key, task_id)` order. Only ranks change. The new daemon starts
+with a fresh event journal: clients with a pre-upgrade cursor reload their bootstrap instead
+of combining cached decimal ranks with new ranks. No wire field or other catalog changed.
+
+Keep a verified pre-upgrade backup before rolling out the migration. An older daemon refuses
+a database with migration 009 in its ledger; restoring a backup also restores its point in time.
+
 ## A task an agent opens never runs wider than that agent
 
 `create_task` and an agent's first message to a never-run task always gave the task Auto, so a

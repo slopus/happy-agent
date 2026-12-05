@@ -39,7 +39,6 @@ import { SecretsModule } from "../../sources/secrets/index.js";
 import {
     STANDALONE_TASK_MEMBER,
     taskMigrations,
-    taskOrderKeySchema,
     TaskConflictError,
     TaskInputError,
     TaskNotFoundError,
@@ -1825,8 +1824,7 @@ describe("TasksModule", () => {
             const after = await list("standalone");
             expect(after.map((row) => row.task_id)).toEqual(before);
             expect(Math.max(...after.map((row) => row.order_key.length))).toBeLessThanOrEqual(4);
-            for (const row of after)
-                expect(Value.Check(taskOrderKeySchema, row.order_key)).toBe(true);
+            for (const row of after) expect(row.order_key).toMatch(/^[0-9]{1,64}$/);
             expect((await list(OWNER)).map((row) => row.order_key)).toEqual(["5", "7"]);
         } finally {
             database.close();
@@ -1861,6 +1859,7 @@ describe("TasksModule", () => {
                 "006-task-order-keys-renumbered",
                 "007-task-member-unread",
                 "008-task-short-name",
+                "009-task-base62-ranks",
             ]);
         } finally {
             database.close();

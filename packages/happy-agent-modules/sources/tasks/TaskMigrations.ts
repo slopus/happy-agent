@@ -8,6 +8,7 @@ import type { Context } from "@steve.kite/stdlib";
 
 import { renumberLongOrderKeys } from "../utils/renumberLongOrderKeys.js";
 import { MAX_TASK_ORDER_KEY_LENGTH } from "./Task.js";
+import { migrateTaskRanks } from "./persistence/migrateTaskRanks.js";
 
 export const TASKS_TABLE = "happy_agent_module_tasks";
 export const TASK_MEMBERS_TABLE = "happy_agent_module_task_members";
@@ -151,4 +152,5 @@ export const taskMigrations = [
             );
         },
     ],
+    ["009-task-base62-ranks", migrateTaskRanks],
 ] as const;

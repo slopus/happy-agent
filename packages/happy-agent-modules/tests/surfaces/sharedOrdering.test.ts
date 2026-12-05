@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { orderKeyBetween, orderKeyJustBefore } from "../../sources/utils/orderKeyBetween.js";
 import { renumberLongOrderKeys } from "../../sources/utils/renumberLongOrderKeys.js";
 import { orderKeyBetween as workspaceKey } from "../../sources/workspaces/store/workspaceOrdering.js";
-import { taskOrderKeyBetween } from "../../sources/tasks/impl/taskOrderKeyBetween.js";
 import { connectionOrderKeyBetween } from "../../sources/connections/impl/connectionOrderKey.js";
 import { subtaskOrderKeyBetween } from "../../sources/subtasks/subtaskOrderKeyBetween.js";
 import { surfaceOrderKey } from "../../sources/surfaces/impl/surfaceOrderKey.js";
@@ -15,7 +14,6 @@ describe("one decimal fractional ordering implementation", () => {
     it("keeps existing domain entry points on the same function", () => {
         for (const key of [
             workspaceKey,
-            taskOrderKeyBetween,
             connectionOrderKeyBetween,
             subtaskOrderKeyBetween,
             surfaceOrderKey,

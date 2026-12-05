@@ -3,11 +3,16 @@ import { messageModeSchema } from "@slopus/happy-agent-client";
 import { Type, type Static } from "@sinclair/typebox";
 
 export const taskStatusSchema = Type.Union([Type.Literal("active"), Type.Literal("archived")]);
+/** Historical precision bound used by released migration 006, never by new task ranks. */
 export const MAX_TASK_ORDER_KEY_LENGTH = 64;
+// The integer head selects its width (Z/a: one digit, Y/b: two, …, A/z: 26).
+// The optional fractional suffix cannot end in zero. The bare minimum integer is reserved.
+const integerRanks = Array.from(
+    { length: 26 },
+    (_, i) => `[${String.fromCharCode(90 - i)}${String.fromCharCode(97 + i)}][0-9A-Za-z]{${i + 1}}`,
+).join("|");
 export const taskOrderKeySchema = Type.String({
-    minLength: 1,
-    maxLength: MAX_TASK_ORDER_KEY_LENGTH,
-    pattern: "^[0-9]+$",
+    pattern: `^(?!A0{26}$)(?:${integerRanks})(?:[0-9A-Za-z]*[1-9A-Za-z])?(?![\\s\\S])`,
 });
 export const taskVersionSchema = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 export const taskTimestampSchema = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
