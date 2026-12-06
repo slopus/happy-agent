@@ -28,7 +28,6 @@ export function createHappyTeamTool(module: HappyTeamsModule, actingAgentId: str
         returnType: happyTeamSchema,
         // A remote creation may have committed before an interruption, so it cannot be replayed.
         durable: false,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ endpoint, name }: CreateHappyTeamInput) =>
             `creating Happy team ${quoteVisibleExact(name)} at ${quoteVisibleExact(endpoint)} for the connected Happy Cloud user. Access: external Happy Cloud API and WorkOS organization write`,

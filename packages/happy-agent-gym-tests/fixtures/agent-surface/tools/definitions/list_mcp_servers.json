@@ -23,7 +23,6 @@
   },
   "name": "list_mcp_servers",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

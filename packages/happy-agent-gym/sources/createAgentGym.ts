@@ -110,6 +110,10 @@ export interface GymSendOptions {
     readonly effort?: string;
     readonly modelId?: string;
     readonly providerId?: string;
+    /**
+     * Also takes the removed Read only and Workspace write, so a scenario can send what an older
+     * client still might.
+     */
     readonly permissionMode?: AgentPermissionMode;
     /** Optional client-chosen message identity. */
     readonly id?: string;

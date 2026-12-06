@@ -141,12 +141,10 @@ conversation's permission mode. When the agent asks before an action, Happy answ
 Antigravity is different: Happy removes its own tools, so it acts only through Happy's, inside
 Happy's sandbox (below).
 
-| Happy mode      | Claude Code             | Codex CLI                               | Antigravity                        | Asks the agent makes                                       |
-| --------------- | ----------------------- | --------------------------------------- | ---------------------------------- | ---------------------------------------------------------- |
-| Read only       | `plan`                  | `read-only`, never asks                 | `default`, Happy's Read only       | refused without asking anyone                              |
-| Workspace write | `acceptEdits`           | `workspace-write`, asks the person      | `default`, Happy's Workspace write | go to the person                                           |
-| Auto            | `auto` (its classifier) | `workspace-write`, its Guardian reviews | `default`, Happy's Auto            | Happy's Auto reviewer decides; the person only if it fails |
-| Full access     | `bypassPermissions`     | `danger-full-access`, never asks        | `default`, Happy's Full access     | allowed without asking                                     |
+| Happy mode  | Claude Code             | Codex CLI                               | Antigravity                    | Asks the agent makes                                       |
+| ----------- | ----------------------- | --------------------------------------- | ------------------------------ | ---------------------------------------------------------- |
+| Auto        | `auto` (its classifier) | `workspace-write`, its Guardian reviews | `default`, Happy's Auto        | Happy's Auto reviewer decides; the person only if it fails |
+| Full access | `bypassPermissions`     | `danger-full-access`, never asks        | `default`, Happy's Full access | allowed without asking                                     |
 
 A question to the person comes from that harness (`permissionRequest.source = "harness"`), with
 Allow once, Allow for this session when the agent offers it, and Deny. Stop withdraws an open
@@ -159,8 +157,7 @@ for the session. Refused, it is denied: Claude Code's model is told Happy's refu
 Codex carries no reason over its protocol and only learns the action was refused. Refusals count
 toward the same limit as Happy's own (3 in a row, or 10 of the last 50, stop the turn). Only when
 the reviewer decides nothing — every reviewer model unavailable, or no answer in 120 seconds —
-does the ask go to the person, as it would in Workspace write; a sub-agent then waits for an
-answer. An ask too long for the reviewer to read in full also goes to the person.
+does the ask go to the person; a sub-agent then waits for an answer. An ask too long for the reviewer to read in full also goes to the person.
 
 The reviewer runs on a harness only as a last resort. It uses the account's own reviewer model
 when it has one (Sonnet on a Claude account, Codex Auto Review or GPT-5.4 on a Codex account),
@@ -172,8 +169,7 @@ works, and on Antigravity only when no other account does.
 
 Happy's own tools reach the agent as MCP tools. The agent's ask about one is always approved, and
 Happy decides the call when it runs, exactly as it decides its own loop's calls under the
-conversation's mode: Read only and Workspace write contain it, Auto reviews it, and a refusal
-reaches the agent as the tool's result. Tools Happy never reviews (reading history, listing
+conversation's mode: Auto reviews it, and a refusal reaches the agent as the tool's result. Tools Happy never reviews (reading history, listing
 projects, and the like) are also approved in advance on Claude Code and Codex CLI; the user's other
 MCP servers are not.
 
@@ -182,13 +178,12 @@ each agent's own reviewer is more permissive than Happy's. Seen against the pinn
 
 - Claude Code's `auto` classifier allowed a force push, `rm` outside the project, and writes to
   `.git/hooks` without asking anyone.
-- Codex's Guardian decides alone. Codex's `workspace-write` sandbox, used in Workspace write and
-  Auto, also leaves `/tmp` writable and blocks the network.
+- Codex's Guardian decides alone. Codex's `workspace-write` sandbox, used in Auto, also leaves `/tmp` writable and blocks the network.
 - Antigravity's own `auto` took commands out of its sandbox without asking when its own review
   model called them reversible, which is why Happy no longer lets it use its own tools at all.
 
-Workspace write puts the most in front of the person, but it does not put everything there. The
-agent still acts without asking where its own rules allow it: reading outside the project,
+Even when Happy's reviewer cannot decide and asks go to the person, not everything reaches them.
+The agent still acts without asking where its own rules allow it: reading outside the project,
 writing to `/tmp` where its sandbox allows that, commands it judges safe, and anything its own
 settings allow. Claude Code reads the user's and the project's settings, so a repository's
 `.claude/settings.json` allow rules apply. The agent's own sub-agents (Claude Code's Task tool,
@@ -261,9 +256,9 @@ A `command` configured for Antigravity runs as it is, with agy's own tools and p
 
 With only Antigravity signed in, Auto reviews on Antigravity. Happy cannot call Gemini directly, so
 the reviewer runs as its own agy session on `gemini-4-hydrogen` at low effort, started with
-`tools: []` (none of agy's tools, not even web search) and always in Read only, with the same
+`tools: []` (none of agy's tools, not even web search) and always read-only, with the same
 reviewer prompt, transcript, `SECURITY.md` and verdict as on any other model. Over MCP it gets
-only the reviewer's read-only tools: Bash, Read, Glob, Grep and BashInput under Read only,
+only the reviewer's read-only tools: Bash, Read, Glob, Grep and BashInput in a read-only sandbox,
 `read_agent_history`, and `ask_parent` for a sub-agent. Live, it allowed a user-authorized write
 outside the project in about 4 seconds and refused a force push in 11–15. If even it cannot run,
 the action is refused and the agent is told that no reviewer could run, or, with no Antigravity
@@ -288,10 +283,7 @@ Sonnet 5.5. Each row is the sub-agent's tool calls as Happy recorded them.
 | Start a sub-agent with `create_agent`                   | agent_options, create_agent                      | never reviewed                                    | the grandchild answered `PONG`              |
 
 agy's conversation databases recorded only `call_mcp_tool` and `search_web` steps, and its logs no
-fallback; no agy tool touched a file or ran a command. In Workspace write and Read only, Happy's
-sandbox refused writes and commands outside the project and the network with no question to
-anyone, Read only refused the in-project write, and reads outside the project went ahead as
-Happy's own reads do.
+fallback; no agy tool touched a file or ran a command.
 
 ## Antigravity from Happy
 
@@ -314,8 +306,8 @@ The quota is shown to agents only; the app's usage panel does not show Antigravi
 
 A generic agent gets Happy's tools only if it accepts HTTP MCP servers over ACP. Its model
 selector must be an ACP session config option of category `model`. Its permission requests
-follow the [table above](#permissions): Read only refuses them, Full access allows them, Auto
-puts them to Happy's reviewer first, and otherwise they reach the person. Everything the agent does without asking follows its own
+follow the [table above](#permissions): Full access allows them, and Auto puts them to Happy's
+reviewer first and to the person only when it decides nothing. Everything the agent does without asking follows its own
 settings, so set those to match what the user expects.
 
 ## Check

@@ -194,8 +194,7 @@ major always marks something new. Versions made before labels existed read as 1.
 
 Every agent can read every artifact, so reading is never reviewed. An agent writes artifacts it
 created as freely as its own files. Writing one someone else made, an agent or a person, publishes
-a version everyone sees. Auto reviews that, Workspace write refuses it, and Read only refuses every
-artifact write. The catalog is not the agent's machine, so a reviewed write is never lent Full
+a version everyone sees. Auto reviews that. The catalog is not the agent's machine, so a reviewed write is never lent Full
 access. Only a `fromPath` read from outside the workspace is. This replaced reviewing every call of
 the old `edit_artifact_files`, which Kirill flagged for letting any agent publish over anyone's
 work.

@@ -34,7 +34,6 @@ export function listHappyTeamsTool(module: HappyTeamsModule, actingAgentId: stri
         returnType: listHappyTeamsResultSchema,
         durable: true,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: () =>
             "listing the connected Happy Cloud user's WorkOS organizations and their Happy Agent endpoints. Access: external Happy Cloud API",

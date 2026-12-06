@@ -94,6 +94,20 @@ describe("tasks protocol", () => {
         expect(Value.Check(taskSchema, { ...task, canArchive: "yes" })).toBe(false);
     });
 
+    it("carries when the owner left, optionally, in tasks and task.updated changes", () => {
+        expect(Value.Check(taskSchema, { ...task, ownerLeftAt: null })).toBe(true);
+        expect(Value.Check(taskSchema, { ...task, ownerLeftAt: updatedAt })).toBe(true);
+        expect(Value.Check(taskSchema, { ...task, ownerLeftAt: "yesterday" })).toBe(false);
+        expect(
+            Value.Check(taskUpdatedPayloadSchema, {
+                changes: { ownerLeftAt: updatedAt, updatedAt },
+                previousVersion: version,
+                taskId: task.id,
+                version: nextVersion,
+            }),
+        ).toBe(true);
+    });
+
     it("keeps tasks and memberships optional and additive in desktop bootstrap", () => {
         const required = desktopBootstrapResponseSchema.required ?? [];
         expect(required).not.toContain("tasks");

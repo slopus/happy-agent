@@ -7,6 +7,7 @@ import type { AgentDraftSnapshot } from "@slopus/happy-agent-client";
 import { isAgentPermissionMode } from "@slopus/happy-agent-base";
 import type { ProviderUsage } from "@slopus/happy-providers";
 
+import { normalizePermissionMode } from "../impl/permissionModes.js";
 import type { UserInputRequest } from "../userInput/index.js";
 import {
     createHappyAgentState,
@@ -1134,7 +1135,9 @@ export class HappySessionClient {
                     ...(incoming.selection.modelId === undefined
                         ? {}
                         : { modelId: incoming.selection.modelId }),
-                    ...(isAgentPermissionMode(permissionMode) ? { permissionMode } : {}),
+                    ...(isAgentPermissionMode(permissionMode)
+                        ? { permissionMode: normalizePermissionMode(permissionMode) }
+                        : {}),
                     ...(incoming.selection.providerId === undefined
                         ? {}
                         : { providerId: incoming.selection.providerId }),

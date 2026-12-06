@@ -1,14 +1,8 @@
 import { createAgentGym, type AgentGym, type GymTurn } from "@slopus/happy-agent-gym";
 import { afterEach, describe, expect, it } from "vitest";
 
+/** A mode a message may carry: the two current ones, or a removed one an older client sends. */
 type PermissionMode = "read_only" | "workspace_write" | "auto" | "full_access";
-
-const LABELS: Record<PermissionMode, string> = {
-    read_only: "Read only",
-    workspace_write: "Workspace write",
-    auto: "Auto",
-    full_access: "Full access",
-};
 
 const running = new Set<AgentGym>();
 afterEach(async () => {
@@ -71,11 +65,23 @@ async function harness() {
     };
     const collaborator = (title: string, flags: Record<string, boolean> = {}) => ({
         name: "create_agent",
-        arguments: { ...model, title, text: `Work on ${title}.`, ...flags },
+        arguments: {
+            ...model,
+            title,
+            text: `Work on ${title}.`,
+            textShort: `Work on ${title}.`,
+            ...flags,
+        },
     });
     const subtask = (title: string, flags: Record<string, boolean> = {}) => ({
         name: "create_subtask",
-        arguments: { ...model, title, text: `Work on ${title}.`, ...flags },
+        arguments: {
+            ...model,
+            title,
+            text: `Work on ${title}.`,
+            textShort: `Work on ${title}.`,
+            ...flags,
+        },
     });
 
     /** The mode a created child reports and the one its first inference was told it runs in. */
@@ -99,9 +105,15 @@ const createdAgentId = (text: string) =>
     })();
 
 describe("agent-created children and the creator's permission mode", () => {
-    it.each(["read_only", "workspace_write", "auto", "full_access"] as const)(
-        "runs a collaborator and a subtask created by a %s agent in that mode",
-        async (mode) => {
+    it.each([
+        ["auto", "auto", "Auto"],
+        ["full_access", "full_access", "Full access"],
+        // An older client may still send a removed mode; the agent and its children run in Auto.
+        ["read_only", "auto", "Auto"],
+        ["workspace_write", "auto", "Auto"],
+    ] as const)(
+        "runs a collaborator and a subtask created by a %s agent in %s",
+        async (mode, recorded, told) => {
             const { gym, inMode, collaborator, subtask, childMode } = await harness();
 
             const [agent, task] = await inMode(mode, [
@@ -110,28 +122,20 @@ describe("agent-created children and the creator's permission mode", () => {
             ]);
 
             for (const result of [agent!, task!]) {
-                expect(await childMode(createdAgentId(result.text))).toEqual({
-                    told: LABELS[mode],
-                    recorded: mode,
-                });
+                expect(await childMode(createdAgentId(result.text))).toEqual({ told, recorded });
             }
             expect(gym.errors).toEqual([]);
         },
         60_000,
     );
 
-    it("lets read_only narrow a child and full_mode widen it only from Full access", async () => {
+    it("lets full_mode widen a child only from Full access", async () => {
         const { gym, bot, inMode, collaborator, subtask, childMode } = await harness();
 
-        const [narrowed, full, fullTask] = await inMode("full_access", [
-            collaborator("Narrowed helper", { read_only: true }),
+        const [full, fullTask] = await inMode("full_access", [
             collaborator("Full helper", { full_mode: true }),
             subtask("Full subtask", { full_mode: true }),
         ]);
-        expect(await childMode(createdAgentId(narrowed!.text))).toEqual({
-            told: "Read only",
-            recorded: "read_only",
-        });
         for (const result of [full!, fullTask!]) {
             expect(await childMode(createdAgentId(result.text))).toEqual({
                 told: "Full access",
@@ -142,7 +146,6 @@ describe("agent-created children and the creator's permission mode", () => {
         const refused = await inMode("auto", [
             collaborator("Refused helper", { full_mode: true }),
             subtask("Refused subtask", { full_mode: true }),
-            collaborator("Contradictory helper", { read_only: true, full_mode: true }),
         ]);
         expect(refused.map((result) => result!.text)).toEqual([
             expect.stringContaining(
@@ -151,14 +154,12 @@ describe("agent-created children and the creator's permission mode", () => {
             expect.stringContaining(
                 "full_mode is allowed only while you are in Full access yourself",
             ),
-            expect.stringContaining("Set read_only or full_mode, not both."),
         ]);
         const children = (await gym.client.getAgentActivity(bot.agent.id)).subagents.map(
             (child) => child.title,
         );
         expect(children).not.toContain("Refused helper");
         expect(children).not.toContain("Refused subtask");
-        expect(children).not.toContain("Contradictory helper");
         expect(gym.errors).toEqual([]);
     }, 60_000);
 });

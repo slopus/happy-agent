@@ -10,11 +10,12 @@ import {
     type AgentSystemRef,
 } from "@slopus/happy-agent-base";
 import type { SessionReasoningEffort } from "@slopus/happy-providers";
-import { messageModeSchema, type MessageMode } from "@slopus/happy-agent-client";
+import type { MessageMode } from "@slopus/happy-agent-client";
 import { Value } from "@sinclair/typebox/value";
 import type { Context } from "@steve.kite/stdlib";
 
 import { narrowerPermissionMode } from "./delegatedPermissionMode.js";
+import { acceptedMessageModeSchema } from "./permissionModes.js";
 
 /**
  * The mode one agent's message gives a conversation that has never been given one.
@@ -42,13 +43,13 @@ export async function agentDeliveryMode(
     toAgentId: string,
 ): Promise<AgentDeliveryMode | undefined> {
     const config = await agents.config(ctx, toAgentId);
-    if (Value.Check(messageModeSchema, config?.metadata?.["lastMode"])) {
+    if (Value.Check(acceptedMessageModeSchema, config?.metadata?.["lastMode"])) {
         return undefined;
     }
     const senderPermissionMode = agentPermissionMode(ctx);
     const initialModeRaw = config?.metadata?.["initialMode"];
-    if (Value.Check(messageModeSchema, initialModeRaw)) {
-        const initialMode = initialModeRaw as MessageMode;
+    if (Value.Check(acceptedMessageModeSchema, initialModeRaw)) {
+        const initialMode = initialModeRaw;
         const model = models.find(
             (candidate) =>
                 candidate.providerId === initialMode.providerId &&

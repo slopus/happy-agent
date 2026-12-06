@@ -277,8 +277,8 @@ export class SubtasksModule implements AgentModule {
      * Create a subtask and send its opening task. `unreported` is for a calling module that tells
      * the coordinator about the subtask's work itself, so its replies are not reported again.
      * `creatorPermissionMode` is the coordinator's persistent mode when an agent asks: the subtask
-     * runs in it unless the input sets `read_only`, or `full_mode`, which requires the coordinator to
-     * be in Full access. A module creating a subtask of its own omits it and gets the product
+     * runs in it unless the input sets `full_mode`, which requires the coordinator to be in Full
+     * access. A module creating a subtask of its own omits it and gets the product
      * default.
      */
     async create(
@@ -309,7 +309,6 @@ export class SubtasksModule implements AgentModule {
             title: _title,
             text: _text,
             textShort: _textShort,
-            read_only: _readOnly,
             full_mode: _fullMode,
             ...choice
         } = task;
@@ -704,14 +703,14 @@ export class SubtasksModule implements AgentModule {
                     const role = Value.Check(conversationSubtaskMetadataSchema, config?.metadata)
                         ? "You are a user-visible subtask holding one conversation for your parent; users may talk to you directly."
                         : "You are a user-visible subtask managed by your parent; users may talk to you directly. Keep your assigned work in this subtask and its workspace. Your parent receives only your final message when you stop, so put your findings, diffs, verification, and anything still open there.";
-                    return `${role} Prefer create_subtask by default only for substantial, distinct workstreams, such as changes across projects; handle small steps inline. Usually create second-level subtasks only on explicit user request. If the user explicitly asks for a subtask, use create_subtask within the two-level limit below your bot or task; explain if blocked. Coordinate via send_agent_message and archive_subtask. Each subtask's and collaborator's final report wakes you, so after starting work you may simply end your turn; for a periodic safety check, use set_timer with repeats. Switch a subtask's model with switch_subtask_model only when its model is failing or wrong for the work. Keep delegated work in the child subtask: ask its agent for progress, findings, diffs, verification, or follow-up changes instead of directly inspecting or modifying its files or running commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews. Archival stops the task and descendants and archives the task with its own workspace, if it has one; a shared folder stays. History is kept, but archival is final.\n\n${SUBTASK_REFERENCE_INSTRUCTIONS}`;
+                    return `${role} Prefer create_subtask by default only for substantial, distinct workstreams, such as changes across projects; handle small steps inline. Usually create second-level subtasks only on explicit user request. If the user explicitly asks for a subtask, use create_subtask within the two-level limit below your bot or task; explain if blocked. Coordinate via send_agent_message and archive_subtask; do not wait for subtasks. Switch a subtask's model with switch_subtask_model only when its model is failing or wrong for the work. Keep delegated work in the child subtask: ask its agent for progress, findings, diffs, verification, or follow-up changes instead of directly inspecting or modifying its files or running commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews. Archival stops the task and descendants and archives the task with its own workspace, if it has one; a shared folder stays. History is kept, but archival is final.\n\n${SUBTASK_REFERENCE_INSTRUCTIONS}`;
                 }
                 if (
                     (await this.#bots.forAgent(ctx, scope.agent.id)) !== undefined ||
                     (await this.#tasks.forAgent(ctx, scope.agent.id)) !== undefined
                 ) {
                     return (
-                        "Reserve subtasks for substantial, distinct workstreams, such as changes across projects; handle small steps inline. Usually create second-level subtasks only on explicit user request. Subtasks share your folder or use new project workspaces. Only bots, tasks, and subtasks create them: at most two levels below a bot or task, not two siblings. Coordinate via send_agent_message and archive_subtask. Each subtask's and collaborator's final report wakes you, so after starting work you may simply end your turn; for a periodic safety check, use set_timer with repeats. Switch a subtask's model with switch_subtask_model only when its model is failing or wrong for the work. Keep delegated work in its subtask: ask its agent for progress, findings, diffs, verification, or follow-up changes instead of directly inspecting or modifying its files or running commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews. Archival stops the task and descendants and archives the task with its own workspace, if it has one; a shared folder stays. History is kept, but archival is final.\n\n" +
+                        "Reserve subtasks for substantial, distinct workstreams, such as changes across projects; handle small steps inline. Usually create second-level subtasks only on explicit user request. Subtasks share your folder or use new project workspaces. Only bots, tasks, and subtasks create them: at most two levels below a bot or task, not two siblings. Coordinate via send_agent_message and archive_subtask; do not wait. Switch a subtask's model with switch_subtask_model only when its model is failing or wrong for the work. Keep delegated work in its subtask: ask its agent for progress, findings, diffs, verification, or follow-up changes instead of directly inspecting or modifying its files or running commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews. Archival stops the task and descendants and archives the task with its own workspace, if it has one; a shared folder stays. History is kept, but archival is final.\n\n" +
                         SUBTASK_REFERENCE_INSTRUCTIONS
                     );
                 }
@@ -836,12 +835,7 @@ export class SubtasksModule implements AgentModule {
             // Creation already settled the mode against the coordinator's own and recorded it, so
             // the opening task runs in exactly that mode; a start written before modes were
             // recorded keeps the product default.
-            const {
-                workspace: _workspace,
-                read_only: _readOnly,
-                full_mode: _fullMode,
-                ...task
-            } = request.input;
+            const { workspace: _workspace, full_mode: _fullMode, ...task } = request.input;
             await this.#collaboration.createAgent(
                 txCtx,
                 request.parentAgentId,

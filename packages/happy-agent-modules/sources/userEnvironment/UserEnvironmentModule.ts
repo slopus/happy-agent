@@ -13,11 +13,7 @@ import { afterCommit, type Context } from "@steve.kite/stdlib";
 import type { TasksModule } from "../tasks/index.js";
 import { TeamAuthenticationError, type TeamModule, teamUser } from "../team/index.js";
 
-import {
-    environmentChangeNotice,
-    environmentNotice,
-    zonedTime,
-} from "./impl/environmentNotices.js";
+import { environmentChangeNotice, environmentNotice } from "./impl/environmentNotices.js";
 import { mergeUserEnvironment } from "./impl/mergeUserEnvironment.js";
 import { changedAspects, toldEnvironment, toldEnvironmentSchema } from "./impl/toldEnvironment.js";
 import { queryLatestUserDeviceEnvironment } from "./persistence/queryLatestUserDeviceEnvironment.js";
@@ -93,18 +89,6 @@ export class UserEnvironmentModule implements AgentModule {
      */
     async environment(ctx: Context, deviceId?: string): Promise<StoredUserEnvironment | undefined> {
         return await this.#effective(ctx, this.#owner(ctx), deviceId);
-    }
-
-    /**
-     * A moment as the person behind an agent reads it, in the zone of the device they reported
-     * from most recently: `Thursday 2026-12-03 09:00 (UTC-8)`. Without a known zone, such as for a
-     * shared bot in team mode, it is UTC: `Thursday 2026-12-03 17:00 (UTC)`.
-     */
-    async timeForAgent(ctx: Context, agentId: string, at: number): Promise<string> {
-        const owner = await this.#agentOwner(ctx, agentId);
-        const device =
-            owner === undefined ? undefined : await this.#effective(ctx, owner, undefined);
-        return zonedTime(device?.environment.timeZone, at);
     }
 
     /**

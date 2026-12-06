@@ -104,12 +104,13 @@ const displayArgumentsSchema = Type.Object(
         id: Type.Optional(nonEmptyString),
         input: Type.Optional(Type.Unknown()),
         name: Type.Optional(Type.String()),
+        objective: Type.Optional(Type.String()),
         path: Type.Optional(Type.String()),
         pattern: Type.Optional(Type.String()),
         presenceId: Type.Optional(Type.String()),
         query: Type.Optional(Type.String()),
-        repeats: Type.Optional(Type.Boolean()),
         requestId: Type.Optional(nonEmptyString),
+        scheduleId: Type.Optional(nonEmptyString),
         secretId: Type.Optional(nonEmptyString),
         server: Type.Optional(nonEmptyString),
         session_id: Type.Optional(Type.Number()),
@@ -119,7 +120,6 @@ const displayArgumentsSchema = Type.Object(
         task_id: Type.Optional(nonEmptyString),
         task_ids: Type.Optional(Type.Array(nonEmptyString)),
         taskId: Type.Optional(nonEmptyString),
-        timerId: Type.Optional(nonEmptyString),
         title: Type.Optional(Type.String()),
         toAgentId: Type.Optional(nonEmptyString),
         tool: Type.Optional(Type.String()),
@@ -392,6 +392,14 @@ function exactToolDescription(
             return targetDescription("Archiving collaborator", args.targetAgentId);
         case "read_agent_history":
             return targetDescription("Reading history for", args.target ?? args.agent_id);
+        case "create_goal":
+            return namedDescription("Creating goal", args.objective);
+        case "get_goal":
+            return "Checking the current goal";
+        case "update_goal":
+            return namedDescription("Updating goal", args.status);
+        case "clear_goal":
+            return "Clearing the current goal";
         case "create_task":
             return namedDescription("Creating task", args.name);
         case "list_tasks":
@@ -454,12 +462,12 @@ function workspaceAndServiceDescription(
             return "Waiting";
         case "wait_until":
             return namedDescription("Waiting until", formatScalar(args.at));
-        case "set_timer":
-            return args.repeats === true ? "Setting a repeating timer" : "Setting a timer";
-        case "list_timers":
-            return "Listing timers";
-        case "cancel_timer":
-            return targetDescription("Cancelling timer", args.timerId);
+        case "schedule_message":
+            return targetDescription("Scheduling a message for", args.agent_id ?? nested?.agent_id);
+        case "list_scheduled_messages":
+            return "Listing scheduled messages";
+        case "cancel_scheduled_message":
+            return targetDescription("Cancelling scheduled message", args.scheduleId);
         case "request_user_input":
             return "Waiting for your answer";
         case "cancel_ask":

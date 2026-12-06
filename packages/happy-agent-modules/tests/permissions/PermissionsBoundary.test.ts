@@ -62,7 +62,6 @@ function testTool(
     name: string,
     options: {
         readonly namespace?: string;
-        readonly requiresAutoOrFullAccess?: boolean;
         readonly shouldReviewInAutoMode?: (
             args: unknown,
             toolCtx: Context,
@@ -79,9 +78,6 @@ function testTool(
         ...(options.namespace === undefined ? {} : { namespace: options.namespace }),
         returnType: emptyResult,
         shouldReviewInAutoMode: options.shouldReviewInAutoMode ?? (() => false),
-        ...(options.requiresAutoOrFullAccess === undefined
-            ? {}
-            : { requiresAutoOrFullAccess: options.requiresAutoOrFullAccess }),
         ...(options.shouldRunInFullAccessInAutoMode === undefined
             ? {}
             : { shouldRunInFullAccessInAutoMode: options.shouldRunInFullAccessInAutoMode }),
@@ -208,16 +204,16 @@ describe("permissions boundary contracts", () => {
             second.push(event);
         });
         const hooks = await resolveModuleRuntime(ctx, permissions).then((runtime) => runtime.hooks);
-        const change = { previousMode: "auto", mode: "read_only" } as const;
+        const change = { previousMode: "full_access", mode: "auto" } as const;
 
-        await hooks.permissionModeChanged?.(ctx, scope("subscriber-agent", "read_only"), change);
+        await hooks.permissionModeChanged?.(ctx, scope("subscriber-agent", "auto"), change);
         expect(first).toHaveLength(1);
         expect(second).toHaveLength(1);
 
         stopFirst();
         // Ending a subscription twice is not an error, and does not end anyone else's.
         stopFirst();
-        await hooks.permissionModeChanged?.(ctx, scope("subscriber-agent", "read_only"), change);
+        await hooks.permissionModeChanged?.(ctx, scope("subscriber-agent", "auto"), change);
         expect(first).toHaveLength(1);
         expect(second).toHaveLength(2);
     });
@@ -319,18 +315,13 @@ describe("permissions boundary contracts", () => {
         expect(autoPermissionPolicyDenialReason(deniedDecision("host denial"))).toBe("host denial");
     });
 
-    it("keeps all four mode guidance surfaces honest and bounds generated instructions", () => {
-        const readOnly = permissionModeGuidance("read_only");
-        const workspaceWrite = permissionModeGuidance("workspace_write");
+    it("keeps both mode guidance surfaces honest and bounds generated instructions", () => {
         const auto = permissionModeGuidance("auto");
         const fullAccess = permissionModeGuidance("full_access");
 
-        expect(readOnly).toContain("Read only mode");
-        expect(readOnly).toContain("Nothing on the host is writable");
-        expect(workspaceWrite).toContain("Workspace write mode");
-        expect(workspaceWrite).toContain("Writes are confined to the working directory");
-        expect(workspaceWrite).toContain("Git control paths are read-only");
         expect(auto).toContain("Auto mode");
+        expect(auto).toContain("Writes are confined to the working directory");
+        expect(auto).toContain("Git control paths are read-only");
         expect(auto).toContain("reviewed automatically");
         expect(fullAccess).toContain("Full access mode");
         expect(fullAccess).not.toContain("Shell commands run in a sandbox");
@@ -343,8 +334,8 @@ describe("permissions boundary contracts", () => {
         );
         expect(bounded.length).toBeLessThanOrEqual(MAX_PERMISSION_GUIDANCE_CHARACTERS);
         expect(bounded).toContain("[Additional permission guidance omitted.]");
-        expect(permissionModeChangeNotice("read_only")).toContain(
-            "The permission mode has been changed to Read only.",
+        expect(permissionModeChangeNotice("full_access")).toContain(
+            "The permission mode has been changed to Full access.",
         );
     });
 
@@ -385,9 +376,8 @@ describe("permissions boundary contracts", () => {
         ).toThrow();
     });
 
-    it("never reviews or elevates calls outside Auto mode", async () => {
+    it("never reviews or elevates calls in Full access", async () => {
         const seen: PermissionReviewRequest[] = [];
-        const ranModes: AgentPermissionMode[] = [];
         const reviewer: PermissionReviewer = {
             review: (_reviewCtx, request) => {
                 seen.push(request);
@@ -403,58 +393,40 @@ describe("permissions boundary contracts", () => {
             shouldRunInFullAccessInAutoMode: () => true,
         });
 
-        for (const mode of ["read_only", "workspace_write", "full_access"] as const) {
-            const decision = await hooks.beforeToolCall?.(
-                ctx,
-                scope(`mode-${mode}`, mode),
-                call(reviewTool),
-            );
-            expect(decision).toBeUndefined();
-            ranModes.push(mode);
-        }
-        expect(ranModes).toEqual(["read_only", "workspace_write", "full_access"]);
+        const decision = await hooks.beforeToolCall?.(
+            ctx,
+            scope("mode-full-access", "full_access"),
+            call(reviewTool),
+        );
+        expect(decision).toBeUndefined();
         expect(seen).toEqual([]);
     });
 
-    it("refuses non-containable tools in both restricted modes without spending the circuit", async () => {
-        const events: PermissionEvent[] = [];
-        const reviewer = reviewerAnswering(() => allowedDecision());
-        const { hooks } = await resolvedHooks({
-            reviewer,
-            onEvent: (_eventCtx, event) => {
-                events.push(event);
-            },
-        });
-        const external = testTool("server", {
-            namespace: "mcp",
-            requiresAutoOrFullAccess: true,
-            shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: () => "Call the external server.",
-        });
+    it.each(["read_only", "workspace_write"] as const)(
+        "reviews a call from a conversation still in the removed %s mode as Auto, and runs it as Auto",
+        async (mode) => {
+            const reviewer = reviewerAnswering(() => allowedDecision());
+            const { hooks } = await resolvedHooks({ reviewer });
+            const routine = testTool("routine");
+            const external = testTool("server", {
+                namespace: "mcp",
+                shouldReviewInAutoMode: () => true,
+                describeAutoPermissionAction: () => "Call the external server.",
+            });
 
-        for (const mode of ["read_only", "workspace_write"] as const) {
-            const decision = await hooks.beforeToolCall?.(
-                ctx,
-                scope(`restricted-${mode}`, mode),
-                call(external, {}, `call-${mode}`),
-            );
-            expect(decision?.type).toBe("answer");
-            expect(JSON.stringify(decision)).toContain(`mcp/server`);
-        }
-        expect(reviewer.seen).toEqual([]);
-        expect(events).toEqual([
-            expect.objectContaining({
-                type: "permission_action_out_of_mode",
-                tool: "mcp/server",
-                mode: "read_only",
-            }),
-            expect.objectContaining({
-                type: "permission_action_out_of_mode",
-                tool: "mcp/server",
-                mode: "workspace_write",
-            }),
-        ]);
-    });
+            expect(
+                await hooks.beforeToolCall?.(ctx, scope(`legacy-${mode}`, mode), call(routine)),
+            ).toEqual({ type: "run", permissionMode: "auto" });
+            expect(
+                await hooks.beforeToolCall?.(
+                    ctx,
+                    scope(`legacy-${mode}`, mode),
+                    call(external, {}, `call-${mode}`),
+                ),
+            ).toEqual({ type: "run", permissionMode: "auto" });
+            expect(reviewer.seen.map((request) => request.mode)).toEqual(["auto"]);
+        },
+    );
 
     it("allows a reviewed action without elevation and reports that it stayed sandboxed", async () => {
         const events: PermissionEvent[] = [];
@@ -852,7 +824,7 @@ describe("permissions boundary contracts", () => {
         expect(maximumActive).toBe(2);
     });
 
-    it("does not charge malformed predicates or out-of-mode calls to the refusal circuit", async () => {
+    it("does not charge malformed predicates to the refusal circuit", async () => {
         const events: PermissionEvent[] = [];
         const reviewer = reviewerAnswering(() => deniedDecision());
         const { hooks } = await resolvedHooks({
@@ -867,23 +839,13 @@ describe("permissions boundary contracts", () => {
             },
             describeAutoPermissionAction: () => "Never reviewed.",
         });
-        const restricted = testTool("restricted", {
-            requiresAutoOrFullAccess: true,
-            shouldReviewInAutoMode: () => true,
-            describeAutoPermissionAction: () => "Restricted.",
-        });
-        // Far more of both than the bound, so a circuit that charged them would have tripped long
+        // Far more than the bound, so a circuit that charged them would have tripped long
         // before the reviewed refusals below.
         for (let index = 0; index < PERMISSION_REFUSALS_BEFORE_STOPPING + 2; index += 1) {
             await hooks.beforeToolCall?.(
                 ctx,
                 scope("circuit-agent", "auto"),
                 call(malformed, {}, `malformed-call-${index}`),
-            );
-            await hooks.beforeToolCall?.(
-                ctx,
-                scope("circuit-agent", "read_only"),
-                call(restricted, {}, `restricted-call-${index}`),
             );
         }
         expect(events.some((event) => event.type === "permission_turn_stopped")).toBe(false);
@@ -916,15 +878,17 @@ describe("permissions boundary contracts", () => {
         // Every agent in this test has two commands running under the wider mode.
         for (const suffix of [0, 1, 2]) compute.running(`reduction-${suffix}`, [11, 12]);
         for (const suffix of [0, 1, 2, 3]) compute.running(`no-reduction-${suffix}`, [21]);
+        // A removed mode runs as Auto, so leaving Full access for one is a reduction too, and
+        // moving between Auto and a removed mode changes nothing at all.
         const reductions: readonly AgentBasePermissionModeChange[] = [
             { previousMode: "full_access", mode: "auto" },
-            { previousMode: "auto", mode: "workspace_write" },
-            { previousMode: "workspace_write", mode: "read_only" },
+            { previousMode: "full_access", mode: "workspace_write" },
+            { previousMode: "full_access", mode: "read_only" },
         ];
         const noReductions: readonly AgentBasePermissionModeChange[] = [
-            { previousMode: "read_only", mode: "workspace_write" },
-            { previousMode: "workspace_write", mode: "auto" },
             { previousMode: "auto", mode: "full_access" },
+            { previousMode: "read_only", mode: "full_access" },
+            { previousMode: "workspace_write", mode: "auto" },
             { previousMode: "auto", mode: "auto" },
         ];
 
@@ -951,14 +915,25 @@ describe("permissions boundary contracts", () => {
             { agentId: "reduction-2", commandId: 11 },
             { agentId: "reduction-2", commandId: 12 },
         ]);
-        expect(events.map((event) => event.type)).toEqual([
-            "permission_mode_changed",
-            "permission_mode_changed",
-            "permission_mode_changed",
-            "permission_mode_changed",
-            "permission_mode_changed",
-            "permission_mode_changed",
-            "permission_mode_changed",
+        expect(events).toEqual([
+            ...reductions.map((_change, index) => ({
+                type: "permission_mode_changed",
+                agentId: `reduction-${index}`,
+                previousMode: "full_access",
+                mode: "auto",
+            })),
+            {
+                type: "permission_mode_changed",
+                agentId: "no-reduction-0",
+                previousMode: "auto",
+                mode: "full_access",
+            },
+            {
+                type: "permission_mode_changed",
+                agentId: "no-reduction-1",
+                previousMode: "auto",
+                mode: "full_access",
+            },
         ]);
     });
 
@@ -979,15 +954,15 @@ describe("permissions boundary contracts", () => {
             },
         });
 
-        await hooks.permissionModeChanged?.(ctx, scope("hostile-cleanup-agent", "read_only"), {
-            previousMode: "auto",
-            mode: "read_only",
+        await hooks.permissionModeChanged?.(ctx, scope("hostile-cleanup-agent", "auto"), {
+            previousMode: "full_access",
+            mode: "auto",
         });
         expect(events).toContainEqual({
             type: "permission_mode_cleanup_failed",
             agentId: "hostile-cleanup-agent",
-            previousMode: "auto",
-            mode: "read_only",
+            previousMode: "full_access",
+            mode: "auto",
             reason: "The reviewer failed without a readable error.",
         });
     });
@@ -1005,10 +980,10 @@ describe("permissions boundary contracts", () => {
                 observed.push(event);
             },
         });
-        const testScope = scope("phase-agent", "read_only");
+        const testScope = scope("phase-agent", "auto");
         await hooks.permissionModeChangedTransact?.(ctx, testScope, {
-            previousMode: "auto",
-            mode: "read_only",
+            previousMode: "full_access",
+            mode: "auto",
         });
         expect(transactional).toHaveLength(1);
         expect(observed).toHaveLength(0);
@@ -1040,8 +1015,8 @@ describe("permissions boundary contracts", () => {
             onEvent: journal.record.bind(journal),
             onEventTransactional: journal.recordTransactional.bind(journal),
         });
-        const testScope = scope("receiver-agent", "read_only");
-        const change = { previousMode: "auto", mode: "read_only" } as const;
+        const testScope = scope("receiver-agent", "auto");
+        const change = { previousMode: "full_access", mode: "auto" } as const;
 
         await hooks.permissionModeChangedTransact?.(ctx, testScope, change);
         await hooks.permissionModeChanged?.(ctx, testScope, change);
@@ -1077,8 +1052,8 @@ describe("permissions boundary contracts", () => {
 
         const changed = hooks.permissionModeChanged?.(
             loggingContext,
-            scope("wedged-listener-agent", "read_only"),
-            { previousMode: "auto", mode: "read_only" },
+            scope("wedged-listener-agent", "auto"),
+            { previousMode: "full_access", mode: "auto" },
         );
         await listenerEntered;
         await vi.advanceTimersByTimeAsync(PERMISSION_ANNOUNCE_TIMEOUT_MS);
@@ -1160,9 +1135,9 @@ describe("permissions boundary contracts", () => {
             ctx,
             {
                 role: "user",
-                content: [{ type: "text", text: permissionModeChangeNotice("read_only") }],
+                content: [{ type: "text", text: permissionModeChangeNotice("full_access") }],
             },
-            { permissionMode: "read_only" },
+            { permissionMode: "full_access" },
         );
         await accepted;
         await agent.waitForIdle();

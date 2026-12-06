@@ -71,7 +71,7 @@ export function kimiBashTool(compute: Compute) {
         ),
         durable: false,
         autoPermissionInstructions:
-            "Commands stay sandboxed by default. sandbox_permissions: require_escalated requests review and temporary Full access for one command. Secret selection is reviewed separately and stays sandboxed. Read only and Workspace write never elevate.",
+            "Commands stay sandboxed by default. sandbox_permissions: require_escalated requests review and temporary Full access for one command. Secret selection is reviewed separately and stays sandboxed.",
         describeAutoPermissionAction: (input) =>
             `Running ${JSON.stringify(input.command)} in ${JSON.stringify(input.cwd ?? compute.cwd)} ${input.sandbox_permissions === "require_escalated" ? "outside the workspace sandbox with unrestricted filesystem and network access" : "inside the current workspace sandbox"}. Secret bundles: ${JSON.stringify(input.secrets ?? [])}.${input.justification === undefined ? "" : ` Reason: ${input.justification}`}`,
         shouldReviewInAutoMode: (input) =>

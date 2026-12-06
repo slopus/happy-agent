@@ -28,7 +28,7 @@ field.
 
 It takes a prompt, and for an edit either up to five `referenced_image_paths` or
 `num_last_images_to_include` — never both. It is `durable: false`, because a generation is billed
-work that cannot safely be repeated, requires Auto or Full access, and always asks for review;
+work that cannot safely be repeated, and always asks for review;
 elevation is requested only when the call names a local path to read.
 
 ## Accounts

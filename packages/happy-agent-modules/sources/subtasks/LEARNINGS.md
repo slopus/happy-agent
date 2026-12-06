@@ -135,7 +135,7 @@ the calling module writes the one message its coordinator should see.
 ## A subtask runs in its coordinator's permission mode
 
 Subtasks always started in Auto. `create_subtask` now settles the mode from the coordinator's
-persistent mode, with the same `read_only` and `full_mode` rules as `create_agent`, when the tool runs,
+persistent mode, with the same `full_mode` rule as `create_agent`, when the tool runs,
 and records it with the durable start: the start runs later on a context that names no agent, so
 it cannot read the coordinator's mode itself. A start recorded before modes were kept uses the
 product default. Module-owned subtasks (Voice) and exported-bot conversations keep
@@ -149,13 +149,3 @@ link ever be written with empty link text, because a reader that does not fill i
 nothing. The tool's result now carries the title the subtask was created with, and the link is
 `[title](happy://agents/<agentId>)`. A result recorded before titles were kept is mentioned as
 "this subtask".
-
-## A report wakes its coordinator, so coordinators may end their turn
-
-The instructions once said "there is no wait tool" and "do not wait for subtasks", and never said
-that a report arrives on its own. A coordinator meant to loop forever (start subtasks, react to
-their reports, start the next round) had no stated way to keep going, so it leaned on goals that
-nudged it every turn. A subtask's or collaborator's final report is steered into its creator and
-wakes it even when idle, and the create_subtask description, the bot, task, and subtask
-instructions, and the collaborators notice now say so: after starting work a coordinator may
-simply end its turn. A periodic safety check is a repeating `set_timer`, not a busy turn.

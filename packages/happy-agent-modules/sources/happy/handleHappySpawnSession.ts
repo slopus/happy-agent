@@ -8,6 +8,7 @@ import { isAgentPermissionMode, type AgentPermissionMode } from "@slopus/happy-a
 import { botNameSchema, taskNameSchema } from "@slopus/happy-agent-client";
 import type { Context } from "@steve.kite/stdlib";
 
+import { normalizePermissionMode } from "../impl/permissionModes.js";
 import { createHappySpawnSessionId } from "./createHappySpawnSessionId.js";
 import type { HappyModel, HappySpawnRequest, HappySpawnTarget } from "./HappySession.js";
 
@@ -184,17 +185,19 @@ export async function handleHappySpawnSession(options: {
         if (!model.effortLevels.includes(effort)) {
             throw new Error("That reasoning level is not available for this model.");
         }
-        const permissionMode = request.permissionMode ?? "auto";
-        if (!isAgentPermissionMode(permissionMode)) {
+        const requestedMode = request.permissionMode ?? "auto";
+        if (!isAgentPermissionMode(requestedMode)) {
             throw new Error("That permission mode is not one Happy Agent has.");
         }
+        // A phone that still offers Read only or Workspace write gets Auto.
+        const permissionMode = normalizePermissionMode(requestedMode);
         const sessionId = createHappySpawnSessionId(options.machineId, request.clientRequestId);
         options.signal?.throwIfAborted();
         const started = await options.operations.spawnSession(options.ctx, {
             cwd: directory,
             effort,
             modelId: model.id,
-            permissionMode: permissionMode as AgentPermissionMode,
+            permissionMode,
             providerId: model.providerId,
             sessionId,
         });
@@ -250,11 +253,12 @@ async function handleHappyAgentSpawn(
         if (!model.effortLevels.includes(effort)) {
             throw new Error("That reasoning level is not available for this model.");
         }
-        const permissionMode =
+        const requestedMode =
             configuration?.permissionMode ?? options.operations.defaultSpawnPermissionMode();
-        if (!isAgentPermissionMode(permissionMode)) {
+        if (!isAgentPermissionMode(requestedMode)) {
             throw new Error("That permission mode is not one Happy Agent has.");
         }
+        const permissionMode = normalizePermissionMode(requestedMode);
         const sessionId = createHappySpawnSessionId(options.machineId, request.clientRequestId);
         const workspaceId = createHappySpawnSessionId(
             options.machineId,

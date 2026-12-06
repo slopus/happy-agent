@@ -102,7 +102,7 @@ describe("Kimi tool-owned permissions", () => {
         );
     });
 
-    it.each(["auto-allow", "auto-deny", "read_only", "workspace_write"] as const)(
+    it.each(["auto-allow", "auto-deny", "full_access"] as const)(
         "carries %s through execution and restores the next call's boundary",
         async (mode) => {
             const compute = new FakeCompute();
@@ -114,8 +114,6 @@ describe("Kimi tool-owned permissions", () => {
             vi.spyOn(compute.fs, "writeFile").mockImplementation(
                 async (permissions, path, content) => {
                     writes.push({ path, mode: permissions.mode });
-                    if (permissions.mode === "read_only")
-                        throw new Error("Read only cannot write files.");
                     await write(permissions, path, content);
                 },
             );

@@ -439,7 +439,6 @@ describe("SkillsModule", () => {
         for (const tool of tools) {
             expect(tool.reloadable).toBe(true);
             expect(tool.shouldReviewInAutoMode({ name: "anything" } as never, ctx)).toBe(false);
-            expect(tool.requiresAutoOrFullAccess).toBeUndefined();
             expect(tool.shouldRunInFullAccessInAutoMode).toBeUndefined();
         }
     });

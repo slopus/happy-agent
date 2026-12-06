@@ -3,16 +3,18 @@ import { Value } from "@sinclair/typebox/value";
 import type { Context } from "@steve.kite/stdlib";
 
 import {
-    MAX_SCHEDULING_TIMERS_PER_AGENT,
+    MAX_SCHEDULING_PAGE_SIZE,
     schedulingAgentIdSchema,
-    schedulingTimerIdSchema,
-    schedulingTimerSchema,
+    schedulingMessageIdSchema,
+    schedulingSchedulePageQuerySchema,
+    schedulingSchedulePageSchema,
+    schedulingScheduledMessageSchema,
     schedulingTimestampSchema,
-    schedulingWaitIdSchema,
     schedulingWaitRecordSchema,
     schedulingWaitResultSchema,
     schedulingWaitingRecordSchema,
-    type SchedulingTimer,
+    type SchedulingSchedulePage,
+    type SchedulingScheduledMessage,
     type SchedulingWaitRecord,
     type SchedulingWaitResult,
 } from "./Scheduling.js";
@@ -23,19 +25,13 @@ export const schedulingContextSchema = Type.Unsafe<Context>(
 
 const voidPromiseSchema = Type.Promise(Type.Void());
 
-/** How many pending timers one recovery pass arms, so a large catalog cannot flood startup. */
+/** How many pending messages one recovery pass arms, so a large catalog cannot flood startup. */
 export const MAX_SCHEDULING_RECOVERY_BATCH = 1_000;
 
 export const schedulingPendingQuerySchema = Type.Object(
     {
         limit: Type.Integer({ minimum: 1, maximum: MAX_SCHEDULING_RECOVERY_BATCH }),
-        /** The last timer of the previous page; pages run in due time, then ID, order. */
-        after: Type.Optional(
-            Type.Object(
-                { dueAt: schedulingTimestampSchema, id: schedulingTimerIdSchema },
-                { additionalProperties: false },
-            ),
-        ),
+        afterDueAt: Type.Optional(schedulingTimestampSchema),
     },
     { additionalProperties: false },
 );
@@ -43,7 +39,7 @@ export const schedulingPendingQuerySchema = Type.Object(
 export const schedulingStoreSchema = Type.Object(
     {
         readWait: Type.Function(
-            [schedulingContextSchema, schedulingAgentIdSchema, schedulingWaitIdSchema],
+            [schedulingContextSchema, schedulingAgentIdSchema, schedulingMessageIdSchema],
             Type.Promise(Type.Union([schedulingWaitRecordSchema, Type.Undefined()])),
         ),
         writeWait: Type.Function(
@@ -58,33 +54,25 @@ export const schedulingStoreSchema = Type.Object(
             [schedulingContextSchema],
             Type.Promise(Type.Array(schedulingAgentIdSchema)),
         ),
-        readTimer: Type.Function(
-            [schedulingContextSchema, schedulingTimerIdSchema],
-            Type.Promise(Type.Union([schedulingTimerSchema, Type.Undefined()])),
+        readSchedule: Type.Function(
+            [schedulingContextSchema, schedulingMessageIdSchema],
+            Type.Promise(Type.Union([schedulingScheduledMessageSchema, Type.Undefined()])),
         ),
-        writeTimer: Type.Function(
-            [schedulingContextSchema, schedulingTimerSchema],
+        writeSchedule: Type.Function(
+            [schedulingContextSchema, schedulingScheduledMessageSchema],
             voidPromiseSchema,
         ),
-        /** One agent's pending timers, soonest first. */
-        listAgentTimers: Type.Function(
-            [schedulingContextSchema, schedulingAgentIdSchema],
-            Type.Promise(Type.Array(schedulingTimerSchema)),
+        listSchedules: Type.Function(
+            [schedulingContextSchema, schedulingSchedulePageQuerySchema],
+            Type.Promise(schedulingSchedulePageSchema),
         ),
-        listPendingTimers: Type.Function(
+        listPendingSchedules: Type.Function(
             [schedulingContextSchema, schedulingPendingQuerySchema],
             Type.Promise(
-                Type.Array(schedulingTimerSchema, { maxItems: MAX_SCHEDULING_RECOVERY_BATCH }),
+                Type.Array(schedulingScheduledMessageSchema, {
+                    maxItems: MAX_SCHEDULING_RECOVERY_BATCH,
+                }),
             ),
-        ),
-        /** Forget one agent's fired and cancelled timers that were last due before a moment. */
-        deleteSettledTimers: Type.Function(
-            [schedulingContextSchema, schedulingAgentIdSchema, schedulingTimestampSchema],
-            voidPromiseSchema,
-        ),
-        deleteAgentTimers: Type.Function(
-            [schedulingContextSchema, schedulingAgentIdSchema],
-            voidPromiseSchema,
         ),
     },
     { additionalProperties: false },
@@ -123,35 +111,36 @@ export function assertSchedulingWaitRecord(value: unknown): asserts value is Sch
     }
 }
 
-export function assertSchedulingTimer(value: unknown): asserts value is SchedulingTimer {
-    if (!Value.Check(schedulingTimerSchema, value)) {
-        throw new Error("Scheduling store returned an invalid timer.");
+export function assertSchedulingScheduledMessage(
+    value: unknown,
+): asserts value is SchedulingScheduledMessage {
+    if (!Value.Check(schedulingScheduledMessageSchema, value)) {
+        throw new Error("Scheduling store returned an invalid scheduled message.");
     }
-    const timer = value as SchedulingTimer;
-    if (timer.createdAt > timer.updatedAt || timer.dueAt < timer.createdAt) {
-        throw new Error("Timer has invalid timestamp ordering.");
+    const schedule = value as SchedulingScheduledMessage;
+    if (schedule.createdAt > schedule.updatedAt || schedule.dueAt < schedule.createdAt) {
+        throw new Error("Scheduled message has invalid timestamp ordering.");
     }
-    if (timer.status === "fired" && (timer.repeats || timer.lastFiredAt === undefined)) {
-        throw new Error("Only a one-shot timer can have fired, and it records when.");
-    }
-    if (timer.lastFiredAt !== undefined && timer.lastFiredAt < timer.createdAt) {
-        throw new Error("Timer fired before it was set.");
-    }
-}
-
-/** The pending timers of one agent: its own, pending, and no more than an agent may hold. */
-export function assertSchedulingPendingTimers(
-    agentId: string,
-    value: readonly unknown[],
-): asserts value is readonly SchedulingTimer[] {
-    if (value.length > MAX_SCHEDULING_TIMERS_PER_AGENT) {
-        throw new Error("Scheduling returned more pending timers than an agent may hold.");
-    }
-    for (const timer of value) {
-        assertSchedulingTimer(timer);
-        if (timer.agentId !== agentId || timer.status !== "pending") {
-            throw new Error("Scheduling returned a timer that is not this agent's pending timer.");
+    if (schedule.status === "delivered") {
+        if (schedule.deliveredAt === undefined || schedule.failure !== undefined) {
+            throw new Error("Delivered message has inconsistent delivery fields.");
         }
+        if (
+            schedule.deliveredAt < schedule.createdAt ||
+            schedule.deliveredAt < schedule.dueAt ||
+            schedule.deliveredAt > schedule.updatedAt
+        ) {
+            throw new Error("Delivered message has an invalid delivery timestamp.");
+        }
+    } else if (schedule.deliveredAt !== undefined) {
+        throw new Error("Non-delivered message has deliveredAt.");
+    }
+    if (schedule.status === "undelivered") {
+        if (schedule.failure === undefined || schedule.updatedAt < schedule.dueAt) {
+            throw new Error("Undelivered message has invalid failure detail.");
+        }
+    } else if (schedule.failure !== undefined) {
+        throw new Error("Only undelivered messages may include failure detail.");
     }
 }
 
@@ -168,5 +157,21 @@ export function assertSchedulingWaitResult(value: unknown): asserts value is Sch
     }
     if (result.outcome === "elapsed" && result.endedAt < result.dueAt) {
         throw new Error("An elapsed wait ended before its requested due time.");
+    }
+}
+
+export function assertSchedulingPage(
+    value: unknown,
+    requestedLimit: number,
+): asserts value is SchedulingSchedulePage {
+    if (!Value.Check(schedulingSchedulePageSchema, value)) {
+        throw new Error("Scheduling store returned an invalid schedule page.");
+    }
+    const page = value as SchedulingSchedulePage;
+    if (
+        page.limit > Math.min(requestedLimit, MAX_SCHEDULING_PAGE_SIZE) ||
+        page.schedules.length > page.limit
+    ) {
+        throw new Error("Scheduling store returned more records than requested.");
     }
 }

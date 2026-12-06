@@ -18,8 +18,12 @@ afterEach(async () => {
     running.clear();
 });
 
-/** A daemon running a scripted ACP agent with a permission system of its own. */
-async function gymWithScriptedHarness(): Promise<AgentGym> {
+/**
+ * A daemon running a scripted ACP agent with a permission system of its own. In Auto a harness's
+ * ask goes to Happy's reviewer first; with `reviewerDown` that reviewer cannot answer, so the ask
+ * goes on to the person.
+ */
+async function gymWithScriptedHarness(reviewerDown = true): Promise<AgentGym> {
     const gym = await createAgentGym({
         config: [
             "[harnesses.scripted]",
@@ -30,6 +34,14 @@ async function gymWithScriptedHarness(): Promise<AgentGym> {
             "",
         ].join("\n"),
         liveProviders: ["scripted"],
+        ...(reviewerDown
+            ? {
+                  inference: (request) =>
+                      request.sessionId.startsWith("naming:")
+                          ? { content: [{ type: "text", text: "<title>Harness ask</title>" }] }
+                          : { error: { message: "The reviewer's provider is down." } },
+              }
+            : {}),
     });
     running.add(gym);
     // The daemon never asks a test-owned catalog's agents for their models; give it the one.
@@ -81,74 +93,76 @@ function lastText(history: Awaited<ReturnType<AgentGym["history"]>>): string {
 }
 
 describe("A foreign harness's own permission asks", () => {
-    it("reach the person as a question from that harness, and their answer decides", async () => {
-        const gym = await gymWithScriptedHarness();
-        const allowing = await gym.send("Please write granted.txt.", {
-            ...select,
-            permissionMode: "workspace_write",
-            wait: false,
-        });
-        const question = await pendingQuestion(gym);
-        expect(question.permissionRequest).toEqual({
-            source: "harness",
-            server: "scripted",
-            serverTitle: "Scripted Agent",
-        });
-        expect(question.context).toContain("Write granted.txt");
-        expect(question.questions).toEqual([
-            expect.objectContaining({
-                id: "permission",
-                question: "Allow Scripted Agent to do this?",
-                multiSelect: false,
-                options: [
-                    expect.objectContaining({ label: "Allow once" }),
-                    expect.objectContaining({ label: "Allow for this session" }),
-                    expect.objectContaining({ label: "Deny" }),
-                ],
-            }),
-        ]);
-        expect(await gym.exists("granted.txt")).toBe(false);
-        await gym.client.answerQuestion(gym.defaultSessionId, question.id, {
-            answers: { permission: ["Allow for this session"] },
-            mutationId: randomUUID(),
-        });
-        await gym.waitForRun(allowing.runId);
-        expect(await gym.readFile("granted.txt")).toBe("always");
+    // An older client may still send the removed Workspace write, which runs as Auto.
+    it.each(["auto", "workspace_write"] as const)(
+        "reach the person as a question from that harness in %s when Happy's reviewer cannot answer, and their answer decides",
+        async (permissionMode) => {
+            const gym = await gymWithScriptedHarness();
+            const allowing = await gym.send("Please write granted.txt.", {
+                ...select,
+                permissionMode,
+                wait: false,
+            });
+            const question = await pendingQuestion(gym);
+            expect(question.permissionRequest).toEqual({
+                source: "harness",
+                server: "scripted",
+                serverTitle: "Scripted Agent",
+            });
+            expect(question.context).toContain("Write granted.txt");
+            expect(question.questions).toEqual([
+                expect.objectContaining({
+                    id: "permission",
+                    question: "Allow Scripted Agent to do this?",
+                    multiSelect: false,
+                    options: [
+                        expect.objectContaining({ label: "Allow once" }),
+                        expect.objectContaining({ label: "Allow for this session" }),
+                        expect.objectContaining({ label: "Deny" }),
+                    ],
+                }),
+            ]);
+            expect(await gym.exists("granted.txt")).toBe(false);
+            await gym.client.answerQuestion(gym.defaultSessionId, question.id, {
+                answers: { permission: ["Allow for this session"] },
+                mutationId: randomUUID(),
+            });
+            await gym.waitForRun(allowing.runId);
+            expect(await gym.readFile("granted.txt")).toBe("always");
 
-        // Auto puts the ask to Happy's reviewer first; see
-        // foreign_harness_asks_meet_happys_reviewer_in_auto.test.ts.
-        const denying = await gym.send("Please write granted.txt again.", {
-            ...select,
-            permissionMode: "workspace_write",
-            wait: false,
-        });
-        const second = await pendingQuestion(gym);
-        await gym.client.answerQuestion(gym.defaultSessionId, second.id, {
-            answers: { permission: ["Deny"] },
-            mutationId: randomUUID(),
-        });
-        await gym.waitForRun(denying.runId);
-        expect(lastText(await gym.history())).toBe("permission=no");
-        expect(await gym.readFile("granted.txt")).toBe("always");
-        expect(gym.errors).toEqual([]);
-    }, 60_000);
+            // A reviewer that answers decides alone; see
+            // foreign_harness_asks_meet_happys_reviewer_in_auto.test.ts.
+            const denying = await gym.send("Please write granted.txt again.", {
+                ...select,
+                permissionMode,
+                wait: false,
+            });
+            const second = await pendingQuestion(gym);
+            await gym.client.answerQuestion(gym.defaultSessionId, second.id, {
+                answers: { permission: ["Deny"] },
+                mutationId: randomUUID(),
+            });
+            await gym.waitForRun(denying.runId);
+            expect(lastText(await gym.history())).toBe("permission=no");
+            expect(await gym.readFile("granted.txt")).toBe("always");
+            expect(gym.errors).toEqual([]);
+        },
+        60_000,
+    );
 
-    it("are refused in Read only and allowed in Full access without asking anyone", async () => {
+    it("are allowed in Full access without asking anyone", async () => {
         const gym = await gymWithScriptedHarness();
-        await gym.send("Please write granted.txt.", { ...select, permissionMode: "read_only" });
-        expect(lastText(await gym.history())).toBe("permission=no");
-        expect(await gym.exists("granted.txt")).toBe(false);
         await gym.send("Please write granted.txt.", { ...select, permissionMode: "full_access" });
         expect(await gym.readFile("granted.txt")).toBe("once");
         expect(await questionsAsked(gym)).toBe(0);
     }, 60_000);
 
     it("let a Happy tool call through in every mode, since Happy decides it when it runs", async () => {
-        const gym = await gymWithScriptedHarness();
+        const gym = await gymWithScriptedHarness(false);
         await gym.writeFile("inside.txt", "inside");
         const inside = join(await realpath(gym.workspacePath), "inside.txt");
         // present_files reviews paths outside the workspace, but only once the call reaches Happy.
-        for (const permissionMode of ["read_only", "workspace_write", "auto"] as const) {
+        for (const permissionMode of ["auto", "full_access"] as const) {
             for (const path of [inside, "/etc/hosts"]) {
                 await gym.send(`PRESENT=${path}`, { ...select, permissionMode });
                 expect(lastText(await gym.history())).toBe("permission=once");
@@ -161,7 +175,6 @@ describe("A foreign harness's own permission asks", () => {
         const gym = await gymWithScriptedHarness();
         const run = await gym.send("Please write granted.txt.", {
             ...select,
-            permissionMode: "workspace_write",
             wait: false,
         });
         const question = await pendingQuestion(gym);

@@ -73,7 +73,6 @@ export function updateBotSettingsTool(
         returnType: updateBotSettingsResultSchema,
         durable: true,
         transactional: true,
-        requiresAutoOrFullAccess: true,
         autoPermissionInstructions:
             "Changing a bot's settings changes what that bot and every agent working under it can reach. A change that widens secrets, reach, or compute isolation is reviewed; one that only narrows is not.",
         shouldReviewInAutoMode: (input: UpdateBotSettingsInput) => widenings(input).length > 0,

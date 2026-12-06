@@ -249,6 +249,9 @@ import type {
     EventStreamOptions,
 } from "./protocol/events.js";
 import type {
+    AgentFileQuery,
+    AgentFileRevisionQuery,
+    AgentFileTreeQuery,
     FileContentResponse,
     FileRevisionQuery,
     FileRevisionResponse,
@@ -4095,6 +4098,37 @@ export class HappyAgentClient {
     }
 
     /**
+     * The URL of `CONNECT /v0/agents/:agentId/proxy`: the agent's own network, addressed by the
+     * agent alone. The cluster's replacement for `workspaceAgentProxyUrl`.
+     */
+    agentProxyUrl(agentId: Cuid2): string {
+        return endpointUrl(this.#endpoint, `v0/agents/${encodeURIComponent(agentId)}/proxy`);
+    }
+
+    /** The URL of the WebSocket twin of `agentProxyUrl`. */
+    agentProxyWebSocketUrl(agentId: Cuid2): string {
+        return endpointUrl(
+            this.#endpoint,
+            `v0/agents/${encodeURIComponent(agentId)}/proxy/websocket`,
+        );
+    }
+
+    /**
+     * `GET /v0/agents/:agentId/proxy` — the network that agent's connections leave from. The
+     * cluster's replacement for `getWorkspaceAgentNetwork`.
+     */
+    async getAgentNetwork(
+        agentId: Cuid2,
+        options: RequestOptions = {},
+    ): Promise<WorkspaceAgentNetworkResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/agents/${encodeURIComponent(agentId)}/proxy`,
+            signal: options.signal,
+        });
+    }
+
+    /**
      * The URL of `CONNECT /v0/networks/:networkId/proxy`: the same tunnel, opened in the network
      * that `getWorkspaceAgentNetwork` named.
      */
@@ -4330,6 +4364,56 @@ export class HappyAgentClient {
             method: "GET",
             path: `v0/workspaces/${encodeURIComponent(workspaceId)}/file-revision`,
             query: { path: query.path, revision: query.revision },
+            signal: options.signal,
+        });
+    }
+
+    /**
+     * `GET /v0/agents/:agentId/file-tree` — one directory level of the agent's files on
+     * `computerId`, paginated. A cluster route; `404` when the agent is not on that computer now.
+     */
+    async getAgentFileTree(
+        agentId: Cuid2,
+        query: AgentFileTreeQuery,
+        options: RequestOptions = {},
+    ): Promise<FileTreeResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/agents/${encodeURIComponent(agentId)}/file-tree`,
+            query: {
+                computerId: query.computerId,
+                path: query.path,
+                cursor: query.cursor,
+                limit: query.limit,
+            },
+            signal: options.signal,
+        });
+    }
+
+    /** `GET /v0/agents/:agentId/file` — base64 content and its sha256, read on `computerId`. */
+    async readAgentFile(
+        agentId: Cuid2,
+        query: AgentFileQuery,
+        options: RequestOptions = {},
+    ): Promise<FileContentResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/agents/${encodeURIComponent(agentId)}/file`,
+            query: { computerId: query.computerId, path: query.path },
+            signal: options.signal,
+        });
+    }
+
+    /** `GET /v0/agents/:agentId/file-revision` — one file as of a revision, read on `computerId`. */
+    async readAgentFileRevision(
+        agentId: Cuid2,
+        query: AgentFileRevisionQuery,
+        options: RequestOptions = {},
+    ): Promise<FileRevisionResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/agents/${encodeURIComponent(agentId)}/file-revision`,
+            query: { computerId: query.computerId, path: query.path, revision: query.revision },
             signal: options.signal,
         });
     }

@@ -81,12 +81,10 @@ describe("node display configuration through the public API", () => {
         expect((await gym.client.getConfig()).config.node).toEqual(node);
     });
 
-    it.each(["read_only", "workspace_write", "auto-deny", "auto-allow"] as const)(
+    it.each(["auto-deny", "auto-allow"] as const)(
         "enforces %s on real admin-tool execution",
         async (mode) => {
-            const permissionMode = mode.startsWith("auto")
-                ? ("auto" as const)
-                : (mode as "read_only" | "workspace_write");
+            const permissionMode = "auto" as const;
             let adminId = "";
             let called = false;
             const reviews: string[] = [];
@@ -133,13 +131,9 @@ describe("node display configuration through the public API", () => {
                 mode === "auto-allow" ? "Reviewed Mac" : "Studio",
             );
             expect(await updates(gym, cursor)).toHaveLength(mode === "auto-allow" ? 1 : 0);
-            if (mode.startsWith("auto")) {
-                expect(reviews).toHaveLength(1);
-                expect(reviews[0]).toContain(
-                    "Rename this Happy Agent installation to Reviewed Mac.",
-                );
-                expect(reviews[0]).toContain("installation-wide");
-            } else expect(reviews).toEqual([]);
+            expect(reviews).toHaveLength(1);
+            expect(reviews[0]).toContain("Rename this Happy Agent installation to Reviewed Mac.");
+            expect(reviews[0]).toContain("installation-wide");
             expect(gym.errors).toEqual([]);
         },
     );

@@ -536,6 +536,13 @@ version. Older daemons omit it; a client that shows remaining context counts dow
 The provider verification `failure` is additive and does not increment the protocol version.
 Older daemons omit it; a client then reports a failed verification without a reason.
 
+The permission modes are `"auto"` and `"full_access"`. The Read only and Workspace write modes are
+removed without incrementing the protocol version. A daemon still accepts `"read_only"` and
+`"workspace_write"` wherever a request names a permission mode, so older clients keep working, and
+runs them as `"auto"`; it never returns either value. Stored conversations, drafts, defaults, and
+configuration that still name a removed mode are read as `"auto"`. A client that meets a removed
+mode from an older compatible daemon shows and sends `"auto"` in its place.
+
 Tasks are additive and do not increment the protocol version. Clients detect them through
 `GET /v0/tasks`: `404` means the daemon has no tasks, not that the list is empty. The bootstrap
 `tasks` and `taskMemberships` fields and the `task.*` events are absent on older compatible
@@ -6503,6 +6510,74 @@ when a manager deletes it:
 - `cluster_secret.removed` — `{ "secretId", "previousVersion", "reason"? }`. `reason` is
   `"expired"` when the cluster removed an expired secret.
 
+## Cluster agent files and proxy
+
+A cluster has no workspaces. It addresses an agent's files and network by the agent alone. **Only a
+cluster serves this chapter.** The Happy Agent daemon does not implement these routes and answers
+them with `404`; its clients keep using the workspace file routes and the workspace and agent proxy
+routes in the Workspaces chapter. A client picks the chapter by the server it talks to.
+
+This chapter is additive and does not change the protocol version, which describes the daemon. It
+adds nothing to any daemon request, response, or event.
+
+An agent's files are on the computer it works on. Every file route takes a required `computerId`,
+the UUID of that computer, and reads the agent's working directory there: the folder its commands
+start in. Every `path` is relative to that folder, or written `/computer/<computerId>/...` for the
+same folder; other absolute paths, `..`, and symlinks escaping it are rejected. The responses are
+exactly those of the workspace routes of the same name.
+
+Every route in this chapter is refused with:
+
+- `404 not_found` — the agent is unknown, the agent is not on that computer now, or the path does
+  not exist (at that revision, for `file-revision`).
+- `409 no_compute` — the agent has no computer to read from.
+- `501 unsupported` — the computer cannot serve the request.
+- `503 runner_unavailable` — the computer is away.
+
+The file routes also refuse, with `400 invalid`, a missing or malformed `computerId`, and a `path`
+of the form `/computer/<id>/...` whose `<id>` is not `computerId`.
+
+### `GET /v0/agents/:agentId/file-tree`
+
+One directory level of the agent's files, sorted by name, paginated, as
+`GET /v0/workspaces/:workspaceId/file-tree`.
+
+Query parameters: `computerId` (required), `path` (optional, default the agent's working
+directory), `cursor`, `limit`.
+
+Response — `200`: `{ "entries": [ ... ], "nextCursor": null }`, with the entry object of
+`GET /v0/workspaces/:workspaceId/file-tree`.
+
+### `GET /v0/agents/:agentId/file`
+
+Reads one file. Query parameters: `computerId` and `path` (both required).
+
+Response — `200`: `{ "content": "<base64>", "hash": "<sha256 hex>" }`.
+
+### `GET /v0/agents/:agentId/file-revision`
+
+Reads one file as of a git revision, for diff views. Query parameters: `computerId`, `path`, and
+`revision` (a commit-ish), all required.
+
+Response — `200`: `{ "content": "<base64>" }`.
+
+### `CONNECT /v0/agents/:agentId/proxy`
+
+The cluster's agent tunnel, replacing `CONNECT /v0/workspaces/:workspaceId/agents/:agentId/proxy`.
+It is that tunnel, addressed by the agent alone: every connection on it is opened from the agent's
+own machine and nowhere else, and it behaves as that route does. The `CONNECT` is refused, before
+the tunnel opens, with the statuses above.
+
+Its WebSocket twin is `GET /v0/agents/:agentId/proxy/websocket`, admitted and carried exactly as the
+twins under "WebSocket tunnels".
+
+### `GET /v0/agents/:agentId/proxy`
+
+Names the network that agent's connections leave from, replacing
+`GET /v0/workspaces/:workspaceId/agents/:agentId/proxy`. Response — `200`:
+`{ "networkId": "...", "kind": "host" }`, with the fields and the refusals of that route and of the
+`CONNECT` above.
+
 ## Projects and workspaces
 
 A project is where work lives: a folder on this machine, registered with the daemon, or a
@@ -8967,6 +9042,13 @@ exactly like an incompatible model switch, records a `service` message with
 `kind: "context_too_long"`, and retries the turn once. Only if that retry overflows too does the
 failure appear. A cancelled run creates no failure.
 
+A task's conversation also records membership notices: each time a member leaves the task or
+joins it again, a daemon that records them adds a `service` message with
+`notice: { "kind": "member_left", "userId": "..." }` or
+`notice: { "kind": "member_joined", "userId": "..." }`, `userId` being the member's Happy user ID.
+Clients resolve it through `GET /v0/users` for the person's name. Additive: older compatible
+daemons record no such messages.
+
 `no_account_available` may carry `members`, what happened to each account of the pool:
 
 ```json
@@ -9552,8 +9634,7 @@ clients draw it inline without looking up an artifact. Its identity is the enclo
 tool-call ID. Live events, history reads (including `omitToolData=true`), and restart retain the
 same presentation. It appears only on success, never on a running or failed call. The model
 receives a short confirmation, not the compiled document. No artifact, file,
-catalog mutation, independent action endpoint, or new run is created by showing it. It is also
-available in Read only mode because it only presents the agent's response. An inline view is Gen
+catalog mutation, independent action endpoint, or new run is created by showing it. An inline view is Gen
 UI, not an artifact: clients never label, list, count, or open it as an artifact, and it never
 reaches the artifact catalog, search, or the Feed. When an agent wants to show a native view, its
 instructions steer it to this inline tool; a `gen_ui` artifact is for a view people must find
@@ -10447,8 +10528,9 @@ Request:
 
 - `mode` — required: the model selection and permission mode this message runs with. It has
   five required fields: `providerId` (1–128 characters), `modelId` (1–512), `effort` (1–64),
-  `serviceTier` (`null` or 1–64 characters), and `permissionMode` (`"read_only"`,
-  `"workspace_write"`, `"auto"`, or `"full_access"`). The output-only `account` and
+  `serviceTier` (`null` or 1–64 characters), and `permissionMode` (`"auto"` or
+  `"full_access"`). The removed `"read_only"` and `"workspace_write"` are still accepted from
+  older clients and run as `"auto"`. The output-only `account` and
   `providerType` of an echoed execution snapshot are accepted and discarded. An optional
   `speedOfferId` is accepted only by daemons advertising Universal Speed. Any other field is
   `400 invalid_request`. The selection is then checked against the live model catalog: the
@@ -12942,14 +13024,14 @@ such a path makes a new version of the artifact with that file added or replaced
   its `index.html`, `index.md`, or `index.genui.json`.
 
 Read tools are never reviewed. Writes change shared data that keeps its history and Trash, so,
-as for artifacts an agent made, they are not reviewed: Workspace write, Auto, and Full access allow
-them, and Read only refuses every vault write. Moving to the Trash is reversible, so deletion is not
+as for artifacts an agent made, they are not reviewed: Auto and Full access allow them. Moving to
+the Trash is reversible, so deletion is not
 reviewed either. `import_vault_file` and `write_vault_artifact` with `fromPath` read the agent's
 machine through Compute's ordinary file boundary, with Auto review and temporary Full access only
 for a path outside the workspace or a symbolic link leaving it, as artifact `fromPath` copies do.
 `export_vault_file` writes the agent's machine under the ordinary file-write policy: inside the
-workspace in Workspace write and Auto, reviewed with temporary Full access in Auto outside it or
-at a protected path, refused in Read only. No vault write needs or grants Full access on its own.
+workspace in Auto, reviewed with temporary Full access in Auto outside it or at a protected path.
+No vault write needs or grants Full access on its own.
 
 Every writing tool is durable and keyed by its call ID: a call repeated after a restart finds the
 folders, files, and versions it made and returns its result without making another one or another
@@ -13250,7 +13332,8 @@ the task.
     "version": "01991f3a-5c1e-7000-8000-2f9a1b3c4d5e",
     "createdAt": 1755300000000,
     "updatedAt": 1755400000000,
-    "archivedAt": null
+    "archivedAt": null,
+    "ownerLeftAt": null
 }
 ```
 
@@ -13280,6 +13363,10 @@ Fields:
 - `version` — the UUIDv7 concurrency version; see the basics.
 - `createdAt`, `updatedAt`, `archivedAt` — lifecycle timestamps; `archivedAt` is `null` while
   active.
+- `ownerLeftAt` — when the owner left the task, taking it out of their own list, or `null` while
+  the owner is a member. The owner rejoining sets it back to `null`. Changes arrive in
+  `task.updated` `changes` together with `updatedAt`. Additive and optional: older compatible
+  daemons, and daemons that do not track it, omit it; clients treat it as absent, not as `null`.
 
 ### The membership object
 
@@ -13438,8 +13525,9 @@ own events, as `POST /v0/feed/seen` does without `through`.
 
 Takes the task out of the caller's list. The body is `{}` or `{ "mutationId": "..." }`.
 Idempotent: leaving a task the caller has not joined changes nothing and emits no event. Leaving
-does not change the task, its owner, or anyone else's membership, and it never archives the task,
-even when the owner or the last member leaves.
+does not change the task's owner or anyone else's membership, and it never archives the task,
+even when the owner or the last member leaves. When the owner leaves, a daemon that tracks
+`ownerLeftAt` sets it and emits `task.updated`; when the owner joins again it clears it.
 
 Response — `200`: `{ "task": { ... }, "membership": null }`. A removed membership emits
 `task.left` after commit, echoing `mutationId`. `404` when no such task exists.
@@ -13576,10 +13664,9 @@ most 100 versions of one artifact in any hour through its tools; a write beyond 
 the agent to make its changes in fewer calls.
 
 Reading is never reviewed, since every agent can read every artifact. Writing follows the
-permission mode. Read only refuses every artifact write. An agent writes artifacts it created
-itself without review in Workspace write, Auto, and Full access. Writing an artifact the agent did
-not create — one a person or another agent made — is refused in Workspace write, reviewed in Auto
-as a new version of that artifact visible to everyone using the installation, and allowed in Full
+permission mode. An agent writes artifacts it created itself without review in Auto and Full
+access. Writing an artifact the agent did not create — one a person or another agent made — is
+reviewed in Auto as a new version of that artifact visible to everyone using the installation, and allowed in Full
 access. An artifact write never needs or grants Full access to the agent's machine; only reading a
 `files` copy from outside the agent's workspace does.
 
@@ -15062,7 +15149,7 @@ list ordered by mark time, oldest first, ties broken by artifact ID. Each entry 
 `happy://artifacts/<artifactId>` link. A marked document that is missing, deleted, or not a
 `rich_document` artifact is left out. Documents marked while they were Surfaces stay marked under
 the same ID. Changes apply from each agent's next model request. Authority is checked at tool
-selection and again at execution. Mark and unmark are durable, require Auto or Full access, and
+selection and again at execution. Mark and unmark are durable and
 always own Auto review as an installation-wide instruction change with no filesystem elevation.
 Listing needs no review. Marking and unmarking change the artifact's `promptDocument` field but no
 artifact version, and emit no event.
@@ -17164,7 +17251,8 @@ event is idempotent by attachment ID.
 - `task.created` — a task was created, with its dedicated workspace, folder, and one agent; the
   agent also emits its own `agent.created`.
     - `task` (full task object).
-- `task.updated` — rename, automatic naming, archive, or unarchive. The embedded agent's own
+- `task.updated` — rename, automatic naming, archive, unarchive, or the owner leaving or
+  rejoining (`ownerLeftAt`). The embedded agent's own
   state changes travel as `agent.updated` and do not advance the task. A task's workspace has no
   `workspace.*` events of its own; it follows the task.
     - `taskId` (ID string), `previousVersion`, `version`, `changes`.

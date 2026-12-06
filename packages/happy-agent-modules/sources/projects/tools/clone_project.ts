@@ -36,7 +36,6 @@ export function cloneProjectTool(projects: ProjectsModule) {
         parameters: cloneProjectInputSchema,
         returnType: projectSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         describeAutoPermissionAction: ({ name, source }: CloneProjectInput) =>

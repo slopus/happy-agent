@@ -155,7 +155,7 @@ transport = "sse"`,
         const mode = {
             ...writerMode,
             serviceTier: "priority",
-            permissionMode: "read_only" as const,
+            permissionMode: "full_access" as const,
         };
         await owner.sendMessage(agent.id, { text: "Fail before switching.", mode });
         const failures = async () =>

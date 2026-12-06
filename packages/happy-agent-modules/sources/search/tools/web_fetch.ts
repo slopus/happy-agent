@@ -15,7 +15,6 @@ export function webFetchTool(search: SearchModule, agentId: string) {
         returnType: fetchResultSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ url }) =>
             `fetching "${url}". Access: external network outside the local sandbox`,

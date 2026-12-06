@@ -15,7 +15,6 @@ export function setVoiceSettingsTool(live: LiveModule, agentId: string) {
         returnType: voiceConfigSchema,
         // Applying the same settings again is harmless.
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: (patch) =>
             `changing this Happy Agent installation's voice settings (${

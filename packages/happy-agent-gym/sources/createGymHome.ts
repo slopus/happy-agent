@@ -13,7 +13,7 @@ export interface GymHomeOptions {
     /** Extra `happy.toml` content, appended after whatever the gym itself configures. */
     readonly config?: string;
     /** The default permission mode for messages whose composer mode does not override it. */
-    readonly permissionMode?: "read_only" | "workspace_write" | "auto" | "full_access";
+    readonly permissionMode?: "auto" | "full_access";
 }
 
 export interface GymHome {

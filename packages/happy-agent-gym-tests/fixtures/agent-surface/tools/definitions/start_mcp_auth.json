@@ -22,7 +22,6 @@
     "type": "object"
   },
   "name": "start_mcp_auth",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

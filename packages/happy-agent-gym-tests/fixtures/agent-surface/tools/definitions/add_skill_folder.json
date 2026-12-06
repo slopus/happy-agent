@@ -22,7 +22,6 @@
     "type": "object"
   },
   "name": "add_skill_folder",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

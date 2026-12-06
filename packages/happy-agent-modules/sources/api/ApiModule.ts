@@ -145,7 +145,6 @@ import {
     type AgentRetrying,
     type AuthenticationResponse,
     type DrainWaitingFor,
-    messageModeSchema,
     type MessageFailure,
     type MessageMode,
     type UserDeviceEnvironment,
@@ -267,6 +266,11 @@ import {
 } from "../history/index.js";
 import { USER_MESSAGE_ORIGIN_METADATA } from "../impl/messageOrigin.js";
 import { mutationIdOf } from "../impl/mutationEcho.js";
+import {
+    acceptedMessageModeSchema,
+    normalizePermissionMode,
+    withNormalizedPermissionMode,
+} from "../impl/permissionModes.js";
 import { RunMutationOwners } from "./RunMutationOwners.js";
 import { decodeRequestProfile, requestProfilesForAgent } from "../impl/requestProfile.js";
 import {
@@ -4777,7 +4781,9 @@ export class ApiModule implements AgentModule {
             // The mode the person last sent with names the route being retried.
             const config = await this.#agentSystem().config(ctx, agentId);
             const mode = config === undefined ? undefined : agentModeFromConfig(config);
-            const provider = Value.Check(messageModeSchema, mode) ? mode.providerId : undefined;
+            const provider = Value.Check(acceptedMessageModeSchema, mode)
+                ? mode.providerId
+                : undefined;
             const retrying: AgentRetrying = {
                 ...(contextReset
                     ? { attempt: 1, maxAttempts: 1, kind: "context_too_long" }
@@ -6136,11 +6142,12 @@ export class ApiModule implements AgentModule {
                 providerId: model.providerId,
                 modelId: model.id,
                 effort,
-                permissionMode:
+                permissionMode: normalizePermissionMode(
                     stored.error?.mode?.permissionMode ??
-                    (Value.Check(messageModeSchema, previousMode)
-                        ? previousMode.permissionMode
-                        : DEFAULT_AGENT_PERMISSION_MODE),
+                        (Value.Check(acceptedMessageModeSchema, previousMode)
+                            ? previousMode.permissionMode
+                            : DEFAULT_AGENT_PERMISSION_MODE),
+                ),
                 // Keep an explicit tier only when the new model supports it.
                 serviceTier:
                     failedTier != null && model.serviceTiers?.includes(failedTier)
@@ -6296,7 +6303,10 @@ export class ApiModule implements AgentModule {
         const value = config.metadata?.["draft"] ?? null;
         const updatedAt = config.metadata?.["draftUpdatedAt"];
         return {
-            value: Value.Check(draftBodySchema.properties.draft, value) ? value : null,
+            value:
+                value !== null && Value.Check(draftBodySchema.properties.draft, value)
+                    ? withNormalizedPermissionMode(value)
+                    : null,
             updatedAt:
                 typeof updatedAt === "number" && Number.isSafeInteger(updatedAt) && updatedAt >= 0
                     ? updatedAt

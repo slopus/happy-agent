@@ -30,7 +30,7 @@ export function kimiPathPolicy(compute: Compute, write: boolean, operation: stri
         shouldReviewComputePath(compute, input.path ?? ".", { write }, ctx);
     return {
         autoPermissionInstructions:
-            "sandbox_permissions: require_escalated requests reviewed Full access for one call. Outside-workspace, symlink-escaping, and protected write paths are also reviewed automatically. Read only and Workspace write never elevate.",
+            "sandbox_permissions: require_escalated requests reviewed Full access for one call. Outside-workspace, symlink-escaping, and protected write paths are also reviewed automatically.",
         describeAutoPermissionAction: (input: PathInput) =>
             describeComputePathAction(compute, input.path ?? ".", operation, {
                 write,

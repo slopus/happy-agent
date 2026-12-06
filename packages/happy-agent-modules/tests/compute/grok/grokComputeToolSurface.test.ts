@@ -151,7 +151,6 @@ describe("Grok's compute tool surface", () => {
 
         for (const tool of tools) {
             expect(typeof tool.shouldReviewInAutoMode).toBe("function");
-            expect(tool.requiresAutoOrFullAccess).toBeUndefined();
         }
         // Everything but the three that only touch work Happy Agent itself started can be reviewed.
         for (const name of [

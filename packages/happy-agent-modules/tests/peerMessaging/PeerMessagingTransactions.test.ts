@@ -79,7 +79,6 @@ describe("peer settings durable transaction boundary", () => {
         ]);
         const debug = tools.find((tool) => tool.name === "debug_peer_connections")!;
         const configure = tools.find((tool) => tool.name === "configure_peer_messaging")!;
-        expect(configure.requiresAutoOrFullAccess).toBe(true);
         expect(configure.transactional).toBe(true);
         expect(configure.shouldRunInFullAccessInAutoMode).toBeDefined();
         expect(configure.shouldReviewInAutoMode).toBeDefined();

@@ -102,7 +102,7 @@ interface AgentGymOptions {
     models?: readonly AgentModel[];
     routeConfiguredProviders?: boolean;
     liveProviders?: readonly string[];
-    permissionMode?: "read_only" | "workspace_write" | "auto" | "full_access";
+    permissionMode?: "auto" | "full_access";
     timeoutMs?: number;
     version?: string;
 }

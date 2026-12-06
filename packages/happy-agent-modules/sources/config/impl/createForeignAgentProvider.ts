@@ -13,6 +13,7 @@ import {
 } from "@slopus/happy-providers";
 import type { Context } from "@steve.kite/stdlib";
 
+import { normalizePermissionMode } from "../../impl/permissionModes.js";
 import type { HappyAgentConfigValues, HappyAgentConfiguration } from "../ConfigModule.js";
 import type { HarnessPermissionDecision } from "../HarnessPermission.js";
 import {
@@ -251,7 +252,10 @@ function codexHome(authFile: string): string {
 function foreignAgentTurnEnvironment(ctx: Context, stateDirectory: string): AcpTurnEnvironment {
     const compute = agentModuleConfig(ctx, "compute");
     if (typeof compute?.["cwd"] === "string" && compute["cwd"].length > 0) {
-        return { cwd: compute["cwd"], permissionMode: agentPermissionMode(ctx) };
+        return {
+            cwd: compute["cwd"],
+            permissionMode: normalizePermissionMode(agentPermissionMode(ctx)),
+        };
     }
     const cwd = join(stateDirectory, "detached");
     mkdirSync(cwd, { recursive: true, mode: 0o700 });

@@ -603,7 +603,7 @@ describe("public message and history matrix", () => {
         const accepted = await gym.send("mode check", {
             effort: "high",
             modelId: "gym/model-2",
-            permissionMode: "workspace_write",
+            permissionMode: "full_access",
         });
         const history = await gym.client.getMessages(gym.defaultSessionId);
         const user = history.runs[0]?.messages.find((message) => message.role === "user");
@@ -612,7 +612,7 @@ describe("public message and history matrix", () => {
             mode: {
                 effort: "high",
                 modelId: "gym/model-2",
-                permissionMode: "workspace_write",
+                permissionMode: "full_access",
                 providerId: "gym",
                 serviceTier: null,
             },
@@ -846,10 +846,7 @@ function nonemptyId(value: { readonly id: string }): string {
     return value.id;
 }
 
-function modeFor(
-    gym: AgentGym,
-    permissionMode: "auto" | "workspace_write" | "full_access" = "auto",
-) {
+function modeFor(gym: AgentGym, permissionMode: "auto" | "full_access" = "auto") {
     return {
         effort: gym.selection.effort,
         modelId: gym.selection.modelId,

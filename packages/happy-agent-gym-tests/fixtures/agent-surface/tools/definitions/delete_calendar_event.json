@@ -32,7 +32,6 @@
     "type": "object"
   },
   "name": "delete_calendar_event",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "artifactId": {

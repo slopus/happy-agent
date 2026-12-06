@@ -117,7 +117,7 @@ Put \`*** Move to: new/path.ts\` directly after \`*** Update File:\` to rename t
         // would no longer match what it was written against.
         durable: false,
         autoPermissionInstructions:
-            'For apply_patch, request reviewed Full access for this patch with sandbox_permissions: "require_escalated" and a concise justification. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.',
+            'For apply_patch, request reviewed Full access for this patch with sandbox_permissions: "require_escalated" and a concise justification. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.',
         describeAutoPermissionAction: ({ patch, workdir, sandbox_permissions, justification }) => {
             let root = workdir ?? compute.cwd;
             try {

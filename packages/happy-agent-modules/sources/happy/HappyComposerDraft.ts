@@ -1,14 +1,20 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { AgentDraftSnapshot, MessageMode } from "@slopus/happy-agent-client";
-import { agentPermissionModeSchema, type AgentConfig } from "@slopus/happy-agent-base";
+import type { AgentConfig } from "@slopus/happy-agent-base";
+
+import {
+    acceptedPermissionModeSchema,
+    withNormalizedPermissionMode,
+} from "../impl/permissionModes.js";
 
 /** The exact per-session composer state Happy Agent persists for every client. */
 export const happyComposerDraftValueSchema = Type.Object(
     {
         effort: Type.String({ minLength: 1, maxLength: 64 }),
         modelId: Type.String({ minLength: 1, maxLength: 512 }),
-        permissionMode: agentPermissionModeSchema,
+        /** A draft stored before Read only and Workspace write were removed may name one. */
+        permissionMode: acceptedPermissionModeSchema,
         providerId: Type.String({ minLength: 1, maxLength: 128 }),
         serviceTier: Type.Union([Type.Null(), Type.String({ minLength: 1, maxLength: 64 })]),
         text: Type.String({ maxLength: 1_000_000 }),
@@ -38,7 +44,9 @@ export function happyComposerDraftFromConfig(config: AgentConfig): AgentDraftSna
     const value = config.metadata?.["draft"] ?? null;
     const updatedAt = config.metadata?.["draftUpdatedAt"];
     return {
-        value: Value.Check(happyComposerDraftValueSchema, value) ? value : null,
+        value: Value.Check(happyComposerDraftValueSchema, value)
+            ? withNormalizedPermissionMode(value)
+            : null,
         updatedAt: Value.Check(happyComposerDraftSnapshotSchema.properties.updatedAt, updatedAt)
             ? updatedAt
             : null,
@@ -47,5 +55,5 @@ export function happyComposerDraftFromConfig(config: AgentConfig): AgentDraftSna
 
 export function happyLastModeFromConfig(config: AgentConfig): MessageMode | null {
     const value = config.metadata?.["lastMode"];
-    return Value.Check(happyComposerModeSchema, value) ? value : null;
+    return Value.Check(happyComposerModeSchema, value) ? withNormalizedPermissionMode(value) : null;
 }

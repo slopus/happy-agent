@@ -262,9 +262,6 @@ describe("bot settings through the bots catalog", () => {
             const update = await fixture.tool(admin.agentId, "update_bot_settings");
 
             expect(get.shouldReviewInAutoMode({ botId: worker.id }, ctx)).toBe(false);
-            expect(get.requiresAutoOrFullAccess).toBeUndefined();
-            // A settings change reaches agents outside this workspace, so no restricted mode runs it.
-            expect(update.requiresAutoOrFullAccess).toBe(true);
 
             const narrowing = { botId: worker.id, previous: DEFAULT_BOT_SETTINGS, ...LOCKED };
             expect(update.shouldReviewInAutoMode(narrowing, ctx)).toBe(false);

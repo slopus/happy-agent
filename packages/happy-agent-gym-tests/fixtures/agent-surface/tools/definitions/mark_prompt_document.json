@@ -34,7 +34,6 @@
     "type": "object"
   },
   "name": "mark_prompt_document",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

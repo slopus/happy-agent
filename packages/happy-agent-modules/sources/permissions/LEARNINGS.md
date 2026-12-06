@@ -84,7 +84,19 @@ Happy used to skip Auto review for Happy tool calls from a foreign harness, leav
 harness's reviewer, which is more permissive than Happy's (Claude Code's classifier allowed a force
 push and `rm` outside the project). Now the harness's ask about a Happy tool is approved in every
 mode and the call itself is decided here when it runs, with its real tool, arguments, events, and
-Full access lending, under the conversation's own mode: Read only and Workspace write contain it
-as they contain Happy's own calls, and Auto reviews it. Each call is decided exactly once, and its
-refusal reaches every harness as the tool's result. Asking the person first in Workspace write, as
-before, put a question in front of calls Happy's own loop runs without one.
+Full access lending, under the conversation's own mode: Auto reviews it as it reviews Happy's own
+calls. Each call is decided exactly once, and its refusal reaches every harness as the tool's
+result. Asking the person first, as before, put a question in front of calls Happy's own loop runs
+without one.
+
+## Read only and Workspace write were removed
+
+Steve removed Read only and Workspace write from the product: a person now chooses Auto or Full
+access, and Auto stays the default. Nothing offers, documents, or returns the other two, and no
+tool is gated on "Auto or Full access" any more, because every mode a person can choose already is
+one. They were not deleted from Agent Base, which is frozen and still carries four modes, and the
+private permission reviewer keeps running in Read only as its own non-mutating posture. A stored
+mode, older client, configuration file, or Happy phone that still names one of them is read as
+Auto where it enters Rig, and this module decides and instructs a conversation whose persisted mode
+still names one as Auto until its next message gives it a mode. Persisted agent settings are not
+rewritten, because Agent Base owns them; every message carries a mode and overwrites them.

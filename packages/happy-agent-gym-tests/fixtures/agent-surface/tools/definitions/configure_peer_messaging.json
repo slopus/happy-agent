@@ -36,7 +36,6 @@
     "type": "object"
   },
   "name": "configure_peer_messaging",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

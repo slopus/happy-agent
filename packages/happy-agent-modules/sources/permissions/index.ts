@@ -63,7 +63,6 @@ export {
     MAX_PERMISSION_ERROR_CHARACTERS,
     MAX_PERMISSION_REFUSAL_CHARACTERS,
     missingPermissionActionRefusal,
-    outOfModeRefusal,
     deniedRefusal,
     permissionRequestRefusal,
     permissionTurnStoppedNoticeText,

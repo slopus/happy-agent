@@ -28,7 +28,6 @@
     "type": "object"
   },
   "name": "create_happy_team",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

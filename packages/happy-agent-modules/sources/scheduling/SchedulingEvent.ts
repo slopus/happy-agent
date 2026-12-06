@@ -5,8 +5,8 @@ import {
     MAX_SCHEDULING_TIMESTAMP,
     schedulingAgentIdSchema,
     schedulingEventIdSchema,
+    schedulingScheduledMessageSchema,
     schedulingSuspendedRecordSchema,
-    schedulingTimerSchema,
     schedulingWaitRecordSchema,
     schedulingWaitingRecordSchema,
     schedulingWaitResultSchema,
@@ -20,9 +20,9 @@ const eventEnvelope = {
 };
 
 /**
- * Everything scheduling does to a durable record, as one stream. Firing belongs to the module
- * itself, so a timer firing is announced here alongside its setting and cancellation rather than
- * being reported back to the module by a host.
+ * Everything scheduling does to a durable record, as one stream. Delivery belongs to the module
+ * itself, so what became of a message is announced here alongside its scheduling and cancellation
+ * rather than being reported back to the module by a host.
  */
 export const schedulingEventSchema = Type.Union([
     Type.Object(
@@ -65,25 +65,24 @@ export const schedulingEventSchema = Type.Union([
     Type.Object(
         {
             ...eventEnvelope,
-            type: Type.Literal("timer_set"),
-            timer: schedulingTimerSchema,
+            type: Type.Literal("message_scheduled"),
+            schedule: schedulingScheduledMessageSchema,
         },
         { additionalProperties: false },
     ),
     Type.Object(
         {
             ...eventEnvelope,
-            type: Type.Literal("timer_cancelled"),
-            timer: schedulingTimerSchema,
+            type: Type.Literal("scheduled_message_cancelled"),
+            schedule: schedulingScheduledMessageSchema,
         },
         { additionalProperties: false },
     ),
     Type.Object(
         {
             ...eventEnvelope,
-            type: Type.Literal("timer_fired"),
-            /** The timer after it fired: `fired`, or still `pending` at its next due time. */
-            timer: schedulingTimerSchema,
+            type: Type.Literal("scheduled_message_delivery_outcome"),
+            schedule: schedulingScheduledMessageSchema,
         },
         { additionalProperties: false },
     ),

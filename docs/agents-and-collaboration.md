@@ -12,7 +12,7 @@ full context.
 ## Sessions and subagents
 
 - A **primary session** is a conversation the user can see and talk to. It owns
-  the workspace tools and `cancel_ask`.
+  the workspace tools, `schedule_message`, and `cancel_ask`.
 - A **subagent** is an agent spawned and driven by another agent rather than by a
   person. It is not human-visible in the ordinary session list.
 
@@ -54,7 +54,6 @@ The Claude-shaped tool shows every argument that matters:
     "effort": "medium",
     "run_in_background": true,
     "context": "task",
-    "read_only": true,
     "service_tier": "priority"
 }
 ```
@@ -81,16 +80,10 @@ result.
 
 **Permissions**: every agent an agent creates runs in its creator's current
 permission mode — a `create_agent` collaborator, a `create_subtask` subtask, and
-every agent a workflow starts. Two flags on `create_agent` and `create_subtask`
-change that:
-
-- `read_only: true` runs the child in Read only. It is the only way to hand a
-  child less.
-- `full_mode: true` runs the child in Full access, and is accepted only while the
-  creator is in Full access itself.
-
-Setting both is refused, and so is `full_mode` from any other mode; the daemon checks
-this when the child is created, before anything exists. "The creator's mode" is
+every agent a workflow starts. `full_mode: true` on `create_agent` and
+`create_subtask` runs the child in Full access, and is accepted only while the
+creator is in Full access itself; the daemon checks this when the child is
+created, before anything exists. "The creator's mode" is
 always its persistent mode: Full access that an Auto review lent one action does
 not count. A child's mode is settled by the message that starts it, and
 follow-up messages carry no mode, so nothing an agent sends later can widen it.
@@ -98,8 +91,8 @@ A person can still choose any mode for a user-visible subtask from its own
 conversation.
 
 A task an agent opens with `create_task`, and a bot or task whose first message
-comes from an agent, runs in Auto narrowed to that agent's mode: a Read only
-agent cannot start anything that runs wider than Read only.
+comes from an agent, runs in Auto: an agent cannot start anything that runs
+wider than its own mode.
 
 **Service tier**: `service_tier: "priority"` requests priority service when the
 selected provider supports it.
@@ -134,7 +127,7 @@ preserved:
 ```
 
 `to` accepts the task name, the path, or the agent ID. `effort` changes the
-child's effort for the continued work; `read_only` changes its permission mode.
+child's effort for the continued work.
 Codex uses `followup_task` and Grok uses `followup_subagent` for the same thing.
 
 ## Collaborators on other harnesses
@@ -240,8 +233,8 @@ Only a primary session can delegate, and never into its own workspace.
 
 ## Scheduling
 
-Every model on every provider, subagent or not, gets `wait`, `wait_until`,
-`set_timer`, `list_timers`, and `cancel_timer`.
+Every model on every provider gets `wait` and `wait_until`. Agents that are not
+subagents also get `schedule_message`; subagents never do.
 
 ### Durable waits
 
@@ -275,30 +268,26 @@ wait early. The result says what actually happened:
 Use a wait for real elapsed time — a rate limit, a scheduled event, a deployment
 window. Do not use it as a polling loop over a background subagent.
 
-### Timers
+### Scheduled messages
 
-`set_timer` sets a timer for yourself, and only for yourself:
+`schedule_message` sends a message at a future time to any agent whose exact
+agent ID you know, including yourself:
 
 ```json
-{ "in": "30m", "repeats": true }
+{
+    "agent_id": "agt_...",
+    "message": "Check whether the nightly build went green and summarize it.",
+    "hours": 8
+}
 ```
 
-`in` takes the same durations as `wait`, up to 24 hours. With `repeats: true` the
-timer fires every `in`, at least 1 minute apart, until `cancel_timer` cancels it.
-The tool returns `{ "timerId": "...", "nextAt": "Thursday 2026-12-03 09:00 (UTC-8)",
-"nextIn": "5h 59m" }`, with `nextAt` in the user's time zone when it is known and in
-UTC otherwise. `list_timers` returns the same fields for each pending timer, plus
-`repeats`.
+Use either `at` (a date) or a delay (`duration`/`seconds`/`hours`/`days`), never
+both. The tool returns `{ id, due_at, status: "pending", target_agent_id }`. If
+delivery fails, the scheduled message stays with the sender. Scheduled messages
+and their updates synchronize on reconnect so the UI can show them, they remain
+in history when an agent stops, and the user can cancel one by hand.
 
-When a timer fires, `⏰ Timer <timerId> fired at <time>` is steered into the agent:
-an idle agent starts a turn, a busy one reads it in its current turn, and a `wait`
-ends. Timers survive restarts; a repeating timer that was due several times while
-the daemon was down fires once and counts its next period from then. Archiving an
-agent cancels its timers.
-
-A subtask's or collaborator's final report already wakes its creator, so a
-coordinator does not need a timer to notice that work finished. Use a repeating
-timer as a periodic safety check, or a one-shot timer to pick work back up later
+Scheduling a message to yourself is the ordinary way to pick work back up later
 without holding a session open.
 
 ## The Inbox
@@ -380,7 +369,7 @@ was measured.
   return immediately; the parent should keep doing useful work rather than idling.
 - **Delegated sessions and workspace agents.** Each runs in its own workspace, so
   their file changes cannot collide.
-- **Waits and timers.** Durable, daemon-owned, and independent of
+- **Waits and scheduled messages.** Durable, daemon-owned, and independent of
   whether a session is currently rendering.
 
 ### Identity across asynchronous boundaries

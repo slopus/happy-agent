@@ -31,7 +31,6 @@ import {
     MAX_VAULT_TOOL_TEXT_BYTES,
     placeNew,
     placeVersion,
-    requireVaultWrites,
     vaultToolFile,
     vaultToolText,
     writeVaultPath,
@@ -123,7 +122,7 @@ const text = (value: string): SessionOutputBlock[] => [{ type: "text", text: val
 /**
  * The fixed common vault tools every ordinary agent gets, shaped like the file tools models
  * already know. Reads are never reviewed; vault writes keep their history and Trash, so they are
- * not reviewed either and only Read only refuses them. Copies to and from the agent's machine go
+ * not reviewed either. Copies to and from the agent's machine go
  * through Compute's ordinary file boundary.
  */
 export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
@@ -421,7 +420,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call): Promise<VaultToolWrite> => {
-                requireVaultWrites(ctx);
                 const commit = (tx: Context, result: VaultToolWrite) => call.commit(tx, result);
                 if ((input.content === undefined) === (input.fromVersion === undefined))
                     throw new SurfaceError(
@@ -511,7 +509,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call): Promise<VaultToolWrite> => {
-                requireVaultWrites(ctx);
                 const file = await vaultToolFile(ctx, vaults, input.surfaceId, input.path);
                 const current = await vaultToolText(file);
                 if (current === undefined)
@@ -735,7 +732,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call) => {
-                requireVaultWrites(ctx);
                 const found = await vaults.walk(ctx, input.surfaceId, input.path);
                 if (found.entry === undefined && found.rest.length === 0)
                     throw new SurfaceError(
@@ -823,7 +819,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call) => {
-                requireVaultWrites(ctx);
                 const source = await itemAt(ctx, input.surfaceId, input.path);
                 if (source.kind === "folder")
                     throw new SurfaceError(
@@ -994,7 +989,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             describeAutoPermissionAction: (input) =>
                 `reading ${quoteVisibleExact(input.fromPath)} from this machine into vault ${JSON.stringify(input.surfaceId)} at ${JSON.stringify(input.path)}. Access: filesystem read of that path`,
             execute: async (ctx, input, call) => {
-                requireVaultWrites(ctx);
                 const bytes = await readMachineFile(ctx, input.fromPath);
                 const found = await vaults.walk(ctx, input.surfaceId, input.path);
                 const names = vaultPathSegments(input.path);
@@ -1200,7 +1194,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             describeAutoPermissionAction: (input) =>
                 `reading ${quoteVisibleExact(input.fromPath ?? "")} from this machine into an artifact in vault ${JSON.stringify(input.surfaceId)} at ${JSON.stringify(input.path)}. Access: filesystem read of that path`,
             execute: async (ctx, input, call): Promise<VaultToolWrite> => {
-                requireVaultWrites(ctx);
                 if ((input.files === undefined) === (input.fromPath === undefined))
                     throw new SurfaceError(
                         "invalid_request",
@@ -1326,7 +1319,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call) => {
-                requireVaultWrites(ctx);
                 const item = await kindAt(ctx, input.surfaceId, input.path, kind, "move");
                 const names = vaultPathSegments(input.toPath);
                 if (names.length === 0)
@@ -1373,7 +1365,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, input, call) => {
-                requireVaultWrites(ctx);
                 const item = await kindAt(ctx, input.surfaceId, input.path, kind, "delete");
                 return ctx.inTx(async (tx) =>
                     call.commit(tx, {
@@ -1425,7 +1416,6 @@ export function vaultTools(surfaces: SurfacesModule, scope: AgentModuleScope) {
             shouldReviewInAutoMode: () => false,
             autoReview: "never",
             execute: async (ctx, rawInput, call) => {
-                requireVaultWrites(ctx);
                 const input = rawInput as { surfaceId: string; toPath?: string } & Record<
                     string,
                     string

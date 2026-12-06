@@ -75,7 +75,6 @@ describe("the Gemini module's tools", () => {
             "gemini_generate_music",
             "gemini_analyze_media",
         ]);
-        expect(tools.every((tool) => tool.requiresAutoOrFullAccess === true)).toBe(true);
         expect(
             await Promise.all(
                 tools.map(async (tool) => await tool.shouldReviewInAutoMode({}, ctx)),

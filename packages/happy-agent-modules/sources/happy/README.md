@@ -366,7 +366,7 @@ type HappyComposerDraft = {
     modelId: string;
     effort: string;
     serviceTier: string | null;
-    permissionMode: "read_only" | "workspace_write" | "auto" | "full_access";
+    permissionMode: "auto" | "full_access";
 };
 
 // Composer fields alongside the session's identity, catalogs, and other metadata.

@@ -50,7 +50,6 @@ export function peerMessagingTools(
             returnType: peerMutationAcceptedSchema,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             shouldRunInFullAccessInAutoMode: () => true,
             describeAutoPermissionAction: () =>
@@ -79,7 +78,6 @@ export function peerMessagingTools(
             returnType: peerMutationAcceptedSchema,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             shouldRunInFullAccessInAutoMode: () => true,
             describeAutoPermissionAction: () =>
@@ -99,7 +97,6 @@ export function peerMessagingTools(
             returnType: peerMutationAcceptedSchema,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             shouldRunInFullAccessInAutoMode: () => true,
             describeAutoPermissionAction: () =>
@@ -118,7 +115,6 @@ export function peerMessagingTools(
             parameters: Type.Object({ node_id: peerNodeIdSchema }, { additionalProperties: false }),
             returnType: peerCheckSchema,
             durable: false,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             describeAutoPermissionAction: () =>
                 "contacting the configured remote peer outside the workspace sandbox with its shared credential",
@@ -165,7 +161,6 @@ export function peerMessagingTools(
             ),
             returnType: peerAcceptedSchema,
             durable: false,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             describeAutoPermissionAction: (args) =>
                 `sending an agent message to node ${args.node_id}, agent ${args.to_agent_id}, where it can trigger remote work outside the workspace sandbox`,

@@ -130,7 +130,7 @@ describe("carrying mobile sessions over the machine connection", () => {
                 modelId: "gym/model",
                 providerId: "gym",
                 effort: "medium",
-                permissionMode: "read_only",
+                permissionMode: "full_access",
             },
         };
         let result: unknown;
@@ -160,7 +160,7 @@ describe("carrying mobile sessions over the machine connection", () => {
                 canArchive: true,
                 orderKey: created.membership!.orderKey,
             },
-            draft: { text: "", permissionMode: "read_only", modelId: "gym/model" },
+            draft: { text: "", permissionMode: "full_access", modelId: "gym/model" },
         });
         await client.saveAgentDraft(created.task.agent.id, {
             draft: {

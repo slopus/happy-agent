@@ -1,5 +1,5 @@
 {
-  "autoPermissionInstructions": "For search_replace, request reviewed Full access for this file change with sandbox_permissions: \"require_escalated\" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call; Read only and Workspace write never elevate.",
+  "autoPermissionInstructions": "For search_replace, request reviewed Full access for this file change with sandbox_permissions: \"require_escalated\" and explain why in description. Protected and outside-workspace paths are also reviewed automatically without the flag. Approval elevates only this call.",
   "capabilities": [
     "Read and modify files, run shell commands, inspect images, and manage background processes."
   ],

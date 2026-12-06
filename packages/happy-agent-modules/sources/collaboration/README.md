@@ -73,8 +73,7 @@ conversation, read from `childOf`:
 
 ```
 Collaborators you created: b7c1, b7c2. Each reports back with only its final message when it
-finishes, and that report wakes you, even when you are idle; you do not see its intermediate
-messages.
+finishes; you do not see its intermediate messages, and nothing waits for them.
 ```
 
 The history's own store remembers the list it was last told. A changed list is told again with the
@@ -200,9 +199,8 @@ service tier is sent as `null` when none is chosen, so a switch leaves priority 
 person's message without a tier does.
 
 The permission mode is the creator's own persistent mode, read from the module scope the tool is
-built with, so Full access an Auto review lends one call never counts. `read_only: true` hands the
-collaborator Read only; `full_mode: true` asks for Full access and is refused unless the creator is in
-Full access; both together are refused. The check runs before the spawn presentation is recorded
+built with, so Full access an Auto review lends one call never counts. `full_mode: true` asks for
+Full access and is refused unless the creator is in Full access. The check runs before the spawn presentation is recorded
 or anything is created. Direct module callers pass `creatorPermissionMode`; without it they get
 the product default. A first message to a conversation that has never run, such as a task seeded
 with an initial mode, starts it no wider than the sender's mode.

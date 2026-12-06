@@ -16,6 +16,7 @@ import {
     type ClientMetadata,
 } from "@slopus/happy-agent-client";
 
+import { acceptedPermissionModeSchema } from "../impl/permissionModes.js";
 import { storyQuoteSchema } from "../impl/storyQuote.js";
 import { toolPermissionReviewSchema } from "../permissions/ToolPermissionReview.js";
 import { historyValidator } from "./impl/historyValidator.js";
@@ -93,12 +94,8 @@ export const historyMessageModeSchema = Type.Object(
         modelId: boundedIdentifier(MAX_HISTORY_MODE_VALUE_LENGTH),
         effort: boundedIdentifier(MAX_HISTORY_MODE_VALUE_LENGTH),
         serviceTier: Type.Union([boundedIdentifier(MAX_HISTORY_MODE_VALUE_LENGTH), Type.Null()]),
-        permissionMode: Type.Union([
-            Type.Literal("read_only"),
-            Type.Literal("workspace_write"),
-            Type.Literal("auto"),
-            Type.Literal("full_access"),
-        ]),
+        /** A message stored before Read only and Workspace write were removed may name one. */
+        permissionMode: acceptedPermissionModeSchema,
     },
     { additionalProperties: false },
 );
@@ -115,7 +112,7 @@ export type HistoryClientMetadata = ClientMetadata;
 /**
  * Who a recorded message came from. The six roles a reader may filter on.
  *
- * Collaboration hand-offs and some other generated messages reach the model
+ * Goal continuations, collaboration hand-offs, and some other generated messages reach the model
  * wearing the user role. The history records who actually sent those: `"user"` is a message the
  * person actually submitted, and `"agent"` is one an agent generated on its behalf. A message
  * that actually has the system role remains `"system"`.
@@ -559,8 +556,9 @@ const historyMessageFields = {
     userId: Type.Optional(userIdSchema),
     /**
      * The specific agent that sent an agent- or system-role message, when its metadata named the
-     * sender — a collaboration delivery names the collaborator. Absent when the sender did not
-     * identify itself, and on person or model-authored roles.
+     * sender — a collaboration delivery names the collaborator, a goal continuation names the
+     * agent driving itself. Absent when the sender did not identify itself, and on person or
+     * model-authored roles.
      */
     senderAgentId: Type.Optional(historyAgentIdSchema),
     /** That sender's message in far fewer words, up to four lines, when it gave it. */

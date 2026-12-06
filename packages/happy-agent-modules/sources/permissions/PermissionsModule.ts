@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { agentPermissionMode } from "@slopus/happy-agent-base";
+import { agentPermissionMode, withAgentPermissionMode } from "@slopus/happy-agent-base";
 import type {
     AgentBasePermissionModeChange,
     AgentBaseToolCall,
@@ -8,7 +8,6 @@ import type {
     AgentModule,
     AgentModuleHooks,
     AgentModuleScope,
-    AgentPermissionMode,
     AgentSystemRef,
     AnyAgentTool,
 } from "@slopus/happy-agent-base";
@@ -22,6 +21,7 @@ import type {
     HarnessPermissionAsk,
     HarnessPermissionReview,
 } from "../config/index.js";
+import { normalizePermissionMode, type PermissionMode } from "../impl/permissionModes.js";
 import { describePermissionAction } from "./impl/describePermissionAction.js";
 import {
     autoPermissionPolicyDenialReason,
@@ -33,7 +33,6 @@ import {
     MAX_PERMISSION_ERROR_CHARACTERS,
     deniedRefusal,
     missingPermissionActionRefusal,
-    outOfModeRefusal,
     permissionRequestRefusal,
     permissionTurnStoppedReason,
     predicateFailedRefusal,
@@ -139,11 +138,9 @@ const ANNOUNCE_TIMEOUT = Symbol("permission-announce-timeout");
  * access it was reviewed for, for that one call and no longer. It decides only: the agent is what
  * runs the call, and what runs it under what was decided here.
  *
- * What it decides, per call:
+ What it decides, per call:
  *
- * - A tool that declares it cannot be contained by Happy Agent's sandbox is unavailable in Read only and
- *   Workspace write, and is refused without a review, since there is nothing to review.
- * - Outside Auto nothing is reviewed and nothing is elevated. The mode simply travels on the
+ * - In Full access nothing is reviewed and nothing is elevated. The mode simply travels on the
  *   context, and the tools that act on the machine obey it.
  * - In Auto, a call the tool says needs reviewing is put to the reviewer. Allowed, it runs — under
  *   Full access when, and only when, the tool says this invocation cannot be carried out inside
@@ -154,6 +151,10 @@ const ANNOUNCE_TIMEOUT = Symbol("permission-announce-timeout");
  * Review is automatic and never becomes a question for the person. A tool whose own decision
  * throws is treated as needing review rather than as needing none, so a broken predicate cannot
  * quietly widen what an agent may do.
+ *
+ * A conversation last given Read only or Workspace write, before those modes were removed, runs
+ * as Auto: its instructions say Auto, and each of its calls is decided and run as Auto until a
+ * message gives it a mode again.
  *
  * The mode itself is not this module's to own or to keep. The agent carries it, makes its changes
  * durable, and hands it to every hook; changing it means steering the agent a message that says so,
@@ -277,7 +278,9 @@ export class PermissionsModule implements AgentModule {
         ask: HarnessPermissionAsk,
         signal: AbortSignal,
     ): Promise<HarnessPermissionReview> {
-        if (agentPermissionMode(ctx) !== "auto" || signal.aborted) return { outcome: "escalate" };
+        if (normalizePermissionMode(agentPermissionMode(ctx)) !== "auto" || signal.aborted) {
+            return { outcome: "escalate" };
+        }
         return await this.#serialized(ask.agentId, () => this.#decideHarnessAsk(ctx, ask, signal));
     }
 
@@ -360,7 +363,7 @@ export class PermissionsModule implements AgentModule {
     readonly #hooks: AgentModuleHooks = {
         instructions: async (ctx: Context, scope: AgentModuleScope): Promise<string> =>
             permissionModeGuidance(
-                scope.agent.permissionMode,
+                normalizePermissionMode(scope.agent.permissionMode),
                 await this.#resolveToolGuidance(ctx, scope.agent.id),
             ),
 
@@ -373,12 +376,15 @@ export class PermissionsModule implements AgentModule {
             scope: AgentModuleScope,
             change: AgentBasePermissionModeChange,
         ): Promise<void> => {
+            const previousMode = normalizePermissionMode(change.previousMode);
+            const mode = normalizePermissionMode(change.mode);
+            if (previousMode === mode) return;
             for (const listener of this.#transactionalListeners) {
                 await listener(ctx, {
                     type: "permission_mode_changed",
                     agentId: scope.agent.id,
-                    previousMode: change.previousMode,
-                    mode: change.mode,
+                    previousMode,
+                    mode,
                 });
             }
         },
@@ -388,15 +394,18 @@ export class PermissionsModule implements AgentModule {
             scope: AgentModuleScope,
             change: AgentBasePermissionModeChange,
         ): Promise<void> => {
-            if (isPermissionReduction(change.previousMode, change.mode)) {
+            const previousMode = normalizePermissionMode(change.previousMode);
+            const mode = normalizePermissionMode(change.mode);
+            if (previousMode === mode) return;
+            if (previousMode === "full_access") {
                 try {
                     await this.#stopRunningCommands(scope.agent.id);
                 } catch (error: unknown) {
                     await this.#announce(ctx, {
                         type: "permission_mode_cleanup_failed",
                         agentId: scope.agent.id,
-                        previousMode: change.previousMode,
-                        mode: change.mode,
+                        previousMode,
+                        mode,
                         reason: safeErrorMessage(error),
                     });
                 }
@@ -404,8 +413,8 @@ export class PermissionsModule implements AgentModule {
             await this.#announce(ctx, {
                 type: "permission_mode_changed",
                 agentId: scope.agent.id,
-                previousMode: change.previousMode,
-                mode: change.mode,
+                previousMode,
+                mode,
             });
         },
 
@@ -427,16 +436,30 @@ export class PermissionsModule implements AgentModule {
 
     /**
      * Decide what this one call is allowed to do. Everything the decision needs comes from the
-     * tool itself: whether it can be contained at all, whether this invocation needs reviewing,
-     * and whether allowing it means lifting the sandbox for its length. The module decides only;
-     * running the call, and running it under what was decided, belongs to the agent.
+     * tool itself: whether this invocation needs reviewing, and whether allowing it means lifting
+     * the sandbox for its length. The module decides only; running the call, and running it under
+     * what was decided, belongs to the agent.
+     *
+     * A conversation still holding a removed mode is decided as Auto, and a call it lets through
+     * runs as Auto too, so the tools never see the removed mode.
      */
     readonly #beforeToolCall = async (
         ctx: Context,
         scope: AgentModuleScope,
         call: AgentBaseToolCall,
     ): Promise<AgentBaseToolCallDecision | undefined> =>
-        await this.#serialized(scope.agent.id, () => this.#decideBeforeToolCall(ctx, scope, call));
+        await this.#serialized(scope.agent.id, async () => {
+            const stored = scope.agent.permissionMode;
+            const mode = normalizePermissionMode(stored);
+            if (stored === mode) return await this.#decideBeforeToolCall(ctx, mode, scope, call);
+            const decision = await this.#decideBeforeToolCall(
+                withAgentPermissionMode(ctx, mode),
+                mode,
+                scope,
+                call,
+            );
+            return decision ?? { type: "run", permissionMode: mode };
+        });
 
     /** Run one decision for an agent after the ones queued before it. */
     async #serialized<T>(agentId: string, decide: () => Promise<T>): Promise<T> {
@@ -462,31 +485,15 @@ export class PermissionsModule implements AgentModule {
 
     readonly #decideBeforeToolCall = async (
         ctx: Context,
+        mode: PermissionMode,
         scope: AgentModuleScope,
         call: AgentBaseToolCall,
     ): Promise<AgentBaseToolCallDecision | undefined> => {
         const agentId = scope.agent.id;
-        const mode = scope.agent.permissionMode;
         const tool = call.tool;
         const name = toolName(tool);
         const stopped = this.#terminalRefusal(agentId);
         if (stopped !== undefined) return stopped;
-        // A tool that cannot be contained by the mode is unavailable, not reviewed. This is a mode
-        // constraint, not a review outcome, so — like every non-review path below — it never moves
-        // the refusal circuit. Happy Agent v1's circuit advances only on prepared review decisions.
-        if (
-            tool.requiresAutoOrFullAccess === true &&
-            (mode === "read_only" || mode === "workspace_write")
-        ) {
-            await this.#announce(ctx, {
-                type: "permission_action_out_of_mode",
-                agentId,
-                callId: call.callId,
-                tool: name,
-                mode,
-            });
-            return this.#toolError(outOfModeRefusal(name, mode));
-        }
         if (mode !== "auto") return undefined;
         // A call from a foreign harness is reviewed here like any other: in Auto the harness's own
         // ask about a Happy tool is approved without review, so this is the one review it gets.
@@ -646,8 +653,8 @@ export class PermissionsModule implements AgentModule {
     }
 
     /**
-     * A refused call that is not a review outcome: a tool-definition error, an out-of-mode tool, a
-     * throwing predicate. Happy Agent v1's refusal circuit advances only on prepared review decisions, so
+     * A refused call that is not a review outcome: a tool-definition error or a throwing
+     * predicate. Happy Agent v1's refusal circuit advances only on prepared review decisions, so
      * these never move it — they are simply the error result the model is told this call produced.
      */
     #toolError(message: string): AgentBaseToolCallDecision {
@@ -926,20 +933,6 @@ function hasStopped(signal: AbortSignal | undefined): boolean {
 /** How a tool is named in something a person or a model reads. */
 function toolName(tool: AnyAgentTool): string {
     return tool.namespace === undefined ? tool.name : `${tool.namespace}/${tool.name}`;
-}
-
-const PERMISSION_MODE_RANK: Readonly<Record<AgentPermissionMode, number>> = {
-    read_only: 0,
-    workspace_write: 1,
-    auto: 2,
-    full_access: 3,
-};
-
-function isPermissionReduction(
-    previousMode: AgentPermissionMode,
-    mode: AgentPermissionMode,
-): boolean {
-    return PERMISSION_MODE_RANK[mode] < PERMISSION_MODE_RANK[previousMode];
 }
 
 function safeErrorMessage(error: unknown): string {

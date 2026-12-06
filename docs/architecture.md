@@ -132,7 +132,7 @@ A session is one conversation with an agent, and it is the unit of durability.
 The essentials:
 
 - `InMemorySession` is the model. It runs turns, streams output, handles
-  permissions, aborts, rewinds, subagents, and metadata.
+  permissions, aborts, rewinds, goals, subagents, and metadata.
 - `SessionEventLog` is the per-session append-only event history, plus the
   derived indexes a session needs to answer questions quickly (message identity,
   permission reviews, shell command state, provider quotas, retention window).
@@ -324,7 +324,7 @@ entirely. See [Hiding providers](configuration.md#hiding-providers) and the
   Bedrock provider picks the Claude or Codex surface based on the model ID
   prefix.
 - **Common tools** belong to Happy Agent itself and are identical for every model:
-  scheduling (`wait`, `wait_until`, `set_timer`, `list_timers`, `cancel_timer`), agent-tree usage,
+  scheduling (`wait`, `wait_until`, `schedule_message`), agent-tree usage,
   provider usage, plugin tools, and user-input cancellation. They are assembled
   in exactly one place, so a model added later picks them up with no
   per-provider work.
@@ -342,14 +342,13 @@ run the same sandboxed shell, and Claude's `Read`/`Write` and Codex's
 
 ### Permissions
 
-There is one permission model for every provider. The modes are **Read only**,
-**Workspace write** (the default for new sessions), **Auto**, and
-**Full access**; see [permissions-and-sandbox.md](permissions-and-sandbox.md).
+There is one permission model for every provider. The modes are **Auto** (the
+default) and **Full access**; see
+[permissions-and-sandbox.md](permissions-and-sandbox.md).
 
 Every tool definition owns its Auto behavior. `shouldReviewInAutoMode` is
 required; `shouldRunInFullAccessInAutoMode` is defined only for reviewed actions
-that genuinely must cross the sandbox; `requiresAutoOrFullAccess` marks tools such
-as MCP whose external boundary Happy Agent cannot enforce locally. Review is automatic and
+that genuinely must cross the sandbox. Review is automatic and
 never becomes a question to the user: it ends in allow or deny, it covers only the
 proposed action, and it never becomes a durable command policy. A denial that was
 never actually made — a timeout, an unavailable reviewer — must tell the agent the
@@ -361,8 +360,7 @@ Codex `exec_command` uses `sandbox_permissions: "require_escalated"` with a
 `justification`, Claude `Bash` uses `dangerouslyDisableSandbox: true`, Grok
 `run_terminal_command` uses `sandbox_permissions` with a `description`. In Auto,
 an allowed escalation scopes only that one tool execution to full access and
-restores Auto immediately afterwards. In Read only or Workspace write, the field
-cannot bypass the selected mode.
+restores Auto immediately afterwards.
 
 Restricted shell commands use macOS Seatbelt or Linux Bubblewrap; managed network
 access, when configured, goes through per-command HTTP CONNECT and SOCKS5 proxies

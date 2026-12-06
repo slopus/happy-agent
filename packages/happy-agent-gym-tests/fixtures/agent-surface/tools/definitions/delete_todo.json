@@ -32,7 +32,6 @@
     "type": "object"
   },
   "name": "delete_todo",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "anyOf": [
       {

@@ -79,14 +79,6 @@ export type McpToolName = Static<typeof mcpToolNameSchema>;
 export type McpUri = Static<typeof mcpUriSchema>;
 export type McpCursor = Static<typeof mcpCursorSchema>;
 
-export const mcpPermissionModeSchema = Type.Union([
-    Type.Literal("read_only"),
-    Type.Literal("workspace_write"),
-    Type.Literal("auto"),
-    Type.Literal("full_access"),
-]);
-export type McpPermissionMode = Static<typeof mcpPermissionModeSchema>;
-
 const mcpJsonLeafSchema = Type.Union([
     Type.String({ maxLength: MAX_MCP_JSON_STRING_LENGTH }),
     Type.Number(),

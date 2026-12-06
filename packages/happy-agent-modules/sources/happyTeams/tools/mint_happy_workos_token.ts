@@ -37,7 +37,6 @@ export function mintHappyWorkOSTokenTool(module: HappyTeamsModule, actingAgentId
         parameters: mintHappyWorkOSTokenInputSchema,
         returnType: mintHappyWorkOSTokenResultSchema,
         durable: false,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ team_id }) =>
             `minting and exposing a bearer credential for team ${team_id}, valid for at most five minutes, to this admin bot. It carries the connected user's organization permissions. Access: external WorkOS authentication and Happy Cloud verification; the credential will appear in the tool result`,

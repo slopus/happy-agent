@@ -1239,14 +1239,11 @@ describe("TasksModule", () => {
                 return fixture.agents.options.get(task.agentId)?.permissionMode;
             };
 
-            // Chosen model or inherited one, a narrower creator narrows the task.
-            expect(await opened("Read only chosen", "read_only", "scripted/deep")).toBe(
-                "read_only",
-            );
-            expect(await opened("Read only inherited", "read_only")).toBe("read_only");
-            expect(await opened("Workspace chosen", "workspace_write", "scripted/deep")).toBe(
-                "workspace_write",
-            );
+            expect(await opened("Auto chosen", "auto", "scripted/deep")).toBe("auto");
+            expect(await opened("Auto inherited", "auto")).toBe("auto");
+            // A creator still in a removed mode opens the task in Auto.
+            expect(await opened("Read only chosen", "read_only", "scripted/deep")).toBe("auto");
+            expect(await opened("Workspace inherited", "workspace_write")).toBe("auto");
             // A wider creator does not widen a task past the product default.
             expect(await opened("Full chosen", "full_access", "scripted/deep")).toBe("auto");
             expect(await opened("Full inherited", "full_access")).toBe("auto");
@@ -1361,13 +1358,14 @@ describe("TasksModule", () => {
                     permissionMode: "auto",
                 },
             });
+            // A draft stored in a removed mode reads back as Auto.
             expect(await fixture.team.draft(ctx, preseededAgentId, OWNER)).toEqual({
                 value: {
                     modelId: "scripted/default",
                     effort: "low",
                     providerId: "scripted",
                     serviceTier: null,
-                    permissionMode: "read_only",
+                    permissionMode: "auto",
                     text: "Working on this",
                 },
                 updatedAt: task.createdAt + 100,

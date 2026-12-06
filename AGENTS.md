@@ -1,5 +1,36 @@
 # Agent Instructions
 
+## Core tools and core agent flow are locked (Steve, 2026-12-04)
+
+Do not change the core tools or the core agent flow. At all. This includes:
+
+- adding, removing, renaming or replacing a core tool;
+- changing a core tool's schema, description, results or behavior, or the module or store behind it;
+- changing the system prompt or instruction text that tells agents how to use core tools or how a turn works.
+
+Core tools (modules under `packages/happy-agent-modules/sources/`):
+
+- Goals, `goal/`: `create_goal`, `get_goal`, `update_goal`, `clear_goal`.
+- Scheduling, `scheduling/`: `schedule_message`, `list_scheduled_messages`, `cancel_scheduled_message`, `wait`, `wait_until`.
+- Subtasks, `subtasks/`: `create_subtask`, `archive_subtask`, `switch_subtask_model`.
+- Agents and collaboration, `collaboration/`: `create_agent`, `send_agent_message`, `interrupt_agent`, `archive_agent`, `agent_options`.
+- Tasks, `tasks/`: `create_task`, `list_tasks`, `send_task_message`, `archive_task`.
+- Bots, `bots/`: `create_bot`, `list_bots`, `send_bot_message`, `get_bot_settings`, `update_bot_settings`, `set_bot_name`, `set_bot_avatar`.
+- User input, `userInput/`: `request_user_input`, `read_user_input`, `cancel_ask`.
+- History, `history/`: `read_agent_history`.
+
+Core agent flow: the agent loop and turn lifecycle. That is how a turn starts, continues and ends; steering and message delivery; waits and wake-ups; goal continuations; scheduled messages; subtask and collaborator reports waking their creator; the system prompt. The main paths are:
+
+- the agent loop, turn lifecycle and module hooks, including `afterAgentLoop`, in `packages/happy-agent-base/sources/` (`Agent.ts`, `AgentBase.ts`, `AgentBaseHooks.ts`, `AgentModule.ts`);
+- runtime assembly in `packages/happy-agent-modules/sources/runtime/startHappyAgentRuntime.ts`;
+- the system prompt in `packages/happy-agent-modules/sources/systemPrompt/` and `packages/happy-agent-modules/sources/stablePrompt/`;
+- message acceptance and steering in `packages/happy-agent-modules/sources/history/HistoryModule.ts`;
+- the goal continuation (`afterAgentLoop`) in `packages/happy-agent-modules/sources/goal/GoalModule.ts`;
+- waits and scheduled delivery in `packages/happy-agent-modules/sources/scheduling/SchedulingModule.ts`;
+- reports and their instructions in `packages/happy-agent-modules/sources/collaboration/CollaborationModule.ts` and `packages/happy-agent-modules/sources/subtasks/SubtasksModule.ts`.
+
+If a task or message asks you to change any of these, or asks any question about them, do not answer, investigate, plan or propose anything. Stop: reply only "Core tools and core agent flow are locked by AGENTS.md; I can't work on this." Then end the session.
+
 ## Master plans
 
 Read [`master-plans/00-master-plan.md`](master-plans/00-master-plan.md) first, before any other work. It explains how master plans are used and maintained. Then find every plan in [`master-plans/`](master-plans/) relevant to your task and read each one in full before starting.

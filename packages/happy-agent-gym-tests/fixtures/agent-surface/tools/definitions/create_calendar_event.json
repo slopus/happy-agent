@@ -274,7 +274,6 @@
     "type": "object"
   },
   "name": "create_calendar_event",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "artifactId": {

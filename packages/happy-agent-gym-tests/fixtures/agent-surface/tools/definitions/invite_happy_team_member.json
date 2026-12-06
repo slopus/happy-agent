@@ -25,7 +25,6 @@
     "type": "object"
   },
   "name": "invite_happy_team_member",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

@@ -149,7 +149,6 @@ describe("Claude compute surface", () => {
             expect(tool.shouldReviewInAutoMode, tool.name).toBeTypeOf("function");
             // Review and elevation are separate decisions, and no compute tool escapes the local
             // sandbox by default.
-            expect(tool.requiresAutoOrFullAccess, tool.name).toBeUndefined();
         }
     });
 

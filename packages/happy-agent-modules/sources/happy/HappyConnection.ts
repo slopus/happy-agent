@@ -112,6 +112,7 @@ import {
 } from "./HappyProtocol.js";
 import { removeHappyComputer, type HappyComputerRemoval } from "./removeHappyComputer.js";
 import { renderHappyMessageReferences } from "./renderHappyMessageReferences.js";
+import { withNormalizedPermissionMode } from "../impl/permissionModes.js";
 import { resolveHappyReferenceLabel } from "./resolveHappyReferenceLabel.js";
 import { resolveHappyUserInputAnswers } from "./resolveHappyUserInputAnswers.js";
 import {
@@ -3137,7 +3138,8 @@ function checkedSelection(
     ) {
         throw new Error("That service tier is not available for this model.");
     }
-    return selection;
+    // A phone that still offers Read only or Workspace write gets Auto.
+    return withNormalizedPermissionMode(selection);
 }
 
 /**

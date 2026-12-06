@@ -60,7 +60,6 @@
     "type": "object"
   },
   "name": "call_mcp_tool",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

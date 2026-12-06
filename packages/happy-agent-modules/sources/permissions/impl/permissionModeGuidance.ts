@@ -1,6 +1,7 @@
-import { agentPermissionModeLabel, type AgentPermissionMode } from "@slopus/happy-agent-base";
+import { agentPermissionModeLabel } from "@slopus/happy-agent-base";
 import { Value } from "@sinclair/typebox/value";
 
+import type { PermissionMode } from "../../impl/permissionModes.js";
 import {
     permissionToolGuidancesSchema,
     type PermissionToolGuidance,
@@ -14,15 +15,15 @@ export const MAX_PERMISSION_GUIDANCE_CHARACTERS = 32_000;
  * tool call at a time.
  */
 export function permissionModeGuidance(
-    mode: AgentPermissionMode,
+    mode: PermissionMode,
     tools: readonly PermissionToolGuidance[] = [],
 ): string {
     if (!Value.Check(permissionToolGuidancesSchema, tools)) {
         throw new Error("Permission tool guidance is invalid.");
     }
     const sections = [`You are working in ${agentPermissionModeLabel(mode)} mode. ${rules(mode)}`];
-    if (mode !== "full_access") sections.push(sandboxLimitsInstructions(mode));
     if (mode === "auto") {
+        sections.push(SANDBOX_LIMITS_INSTRUCTIONS);
         for (const instruction of uniqueToolInstructions(tools)) sections.push(instruction);
     }
     return boundGuidance(sections.join("\n\n"));
@@ -34,27 +35,15 @@ export function permissionModeGuidance(
  * exactly the point the new mode takes effect.
  */
 export function permissionModeChangeNotice(
-    mode: AgentPermissionMode,
+    mode: PermissionMode,
     tools: readonly PermissionToolGuidance[] = [],
 ): string {
     return `The permission mode has been changed to ${agentPermissionModeLabel(mode)}. ${permissionModeGuidance(mode, tools)}`;
 }
 
 /** The one paragraph that says what this mode actually permits. */
-function rules(mode: AgentPermissionMode): string {
+function rules(mode: PermissionMode): string {
     switch (mode) {
-        case "read_only":
-            return (
-                "You may inspect files and run non-mutating shell commands. File tools cannot make " +
-                "changes; shell commands may only write temporary files, and shell network access " +
-                "is blocked."
-            );
-        case "workspace_write":
-            return (
-                "You may modify files inside the working directory. Shell writes outside it and " +
-                "shell network access are blocked, and asking to escalate has no effect in this " +
-                "mode."
-            );
         case "auto":
             return (
                 "Routine work runs inside the workspace sandbox. An action that would cross that " +
@@ -80,21 +69,15 @@ function rules(mode: AgentPermissionMode): string {
     }
 }
 
-function sandboxLimitsInstructions(mode: Exclude<AgentPermissionMode, "full_access">): string {
-    return [
-        "Shell commands run in a sandbox with these limits:",
-        mode === "read_only"
-            ? "- Nothing on the host is writable except temporary directories, and on macOS no local socket may be created."
-            : "- Writes are confined to the working directory and temporary directories; Git control paths are read-only. Everything else on the host is readable but not writable.",
-        "- Put any local unix socket inside the working directory. On macOS a socket anywhere else is refused, including one in a temporary directory. Never rely on reaching the host's own sockets, such as the Docker daemon or the SSH agent.",
-        "- On macOS, binding a local TCP or UDP port is refused unless the user has enabled local binding in configuration. On Linux and in Docker, a listener is reachable only from inside that command.",
-        "- Outbound network access is blocked except for domains and ports the user has allowed, which are reached through a managed proxy.",
-        "- On macOS, the keychain is unavailable: `security`, and anything backed by the keychain, fails or reports nothing rather than returning a secret. Treat other system credential stores the same way.",
-        mode === "auto"
-            ? "- When one of these limits blocks necessary work, request reviewed full-access execution for that one command and explain why. Never route around a limit by another means."
-            : "- When one of these limits blocks necessary work, stop and tell the user which limit it was. A sandbox refusal is not a bug in your command, and it is not something to route around.",
-    ].join("\n");
-}
+const SANDBOX_LIMITS_INSTRUCTIONS = [
+    "Shell commands run in a sandbox with these limits:",
+    "- Writes are confined to the working directory and temporary directories; Git control paths are read-only. Everything else on the host is readable but not writable.",
+    "- Put any local unix socket inside the working directory. On macOS a socket anywhere else is refused, including one in a temporary directory. Never rely on reaching the host's own sockets, such as the Docker daemon or the SSH agent.",
+    "- On macOS, binding a local TCP or UDP port is refused unless the user has enabled local binding in configuration. On Linux and in Docker, a listener is reachable only from inside that command.",
+    "- Outbound network access is blocked except for domains and ports the user has allowed, which are reached through a managed proxy.",
+    "- On macOS, the keychain is unavailable: `security`, and anything backed by the keychain, fails or reports nothing rather than returning a secret. Treat other system credential stores the same way.",
+    "- When one of these limits blocks necessary work, request reviewed full-access execution for that one command and explain why. Never route around a limit by another means.",
+].join("\n");
 
 function uniqueToolInstructions(tools: readonly PermissionToolGuidance[]): readonly string[] {
     return [

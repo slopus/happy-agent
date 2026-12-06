@@ -33,7 +33,6 @@
     "type": "object"
   },
   "name": "update_document",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "changed": {

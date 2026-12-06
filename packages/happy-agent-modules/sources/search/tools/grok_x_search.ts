@@ -32,7 +32,6 @@ export function grokXSearchTool(search: SearchModule, agentId: string, currentPr
         returnType: searchAnswerSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ query }) =>
             `searching X through Grok for "${query}". Access: external provider network`,

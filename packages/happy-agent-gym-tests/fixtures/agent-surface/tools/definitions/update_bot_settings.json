@@ -150,7 +150,6 @@
     "type": "object"
   },
   "name": "update_bot_settings",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

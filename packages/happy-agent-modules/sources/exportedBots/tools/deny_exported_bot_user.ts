@@ -29,7 +29,6 @@ export function denyExportedBotUserTool(exportedBots: ExportedBotsModule, acting
         returnType: deniedExportedBotUserSchema,
         durable: true,
         // The same access as approving, but taking access away needs no review.
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => false,
         autoReview: "never",
         execute: async (ctx, input: ExportedBotUserInput) =>

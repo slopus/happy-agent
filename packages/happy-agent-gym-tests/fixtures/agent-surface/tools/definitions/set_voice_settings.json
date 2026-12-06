@@ -103,7 +103,6 @@
     "type": "object"
   },
   "name": "set_voice_settings",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "accounts": {

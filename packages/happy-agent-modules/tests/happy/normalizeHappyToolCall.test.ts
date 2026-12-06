@@ -195,8 +195,11 @@ describe("Happy mobile tool-call normalization", () => {
             { input: { id: "workflow-7", from: "end" } },
             "Reading workflow logs for workflow-7",
         ],
-        ["set_timer", { in: "10m", repeats: true }, "Setting a repeating timer"],
-        ["cancel_timer", { timerId: "timer7" }, "Cancelling timer timer7"],
+        [
+            "schedule_message",
+            { input: { agent_id: "agent42", message: "Check it", in: "10m" } },
+            "Scheduling a message for agent42",
+        ],
         ["set_presence", { input: { status: "away", message: "Lunch" } }, "Setting presence: away"],
         ["read_skill", { name: "sessions" }, "Reading skill: sessions"],
         [

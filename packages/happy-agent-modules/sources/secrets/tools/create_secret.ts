@@ -49,7 +49,6 @@ export function createSecretTool(secrets: SecretsModule, agentId: string) {
         returnType: createSecretResultSchema,
         // A retry must not re-read a dotenv file whose contents may have changed.
         durable: false,
-        requiresAutoOrFullAccess: true,
         autoPermissionInstructions:
             "Creating a secret mutates the global secret catalog. Inline values stay in the tool transcript. A dotenv source also reads one absolute host file.",
         describeAutoPermissionAction: ({ id, dotenvFile }) => {

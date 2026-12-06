@@ -74,7 +74,6 @@
     "type": "object"
   },
   "name": "set_bridge_exported_bot",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

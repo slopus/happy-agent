@@ -45,7 +45,6 @@
     "type": "object"
   },
   "name": "codex_imagegen",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

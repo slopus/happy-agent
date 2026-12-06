@@ -1,7 +1,7 @@
-import { agentPermissionModeSchema } from "@slopus/happy-agent-base";
 import { Type, type Static } from "@sinclair/typebox";
 import type { Context } from "@steve.kite/stdlib";
 
+import { permissionModeSchema } from "../impl/permissionModes.js";
 import { permissionUnprovenKindSchema } from "./impl/permissionRefusalMessage.js";
 import {
     permissionReviewTranscriptSchema,
@@ -24,8 +24,8 @@ export const permissionEventSchema = Type.Union([
         {
             type: Type.Literal("permission_mode_changed"),
             agentId: permissionAgentIdSchema,
-            previousMode: agentPermissionModeSchema,
-            mode: agentPermissionModeSchema,
+            previousMode: permissionModeSchema,
+            mode: permissionModeSchema,
         },
         { additionalProperties: false },
     ),
@@ -33,8 +33,8 @@ export const permissionEventSchema = Type.Union([
         {
             type: Type.Literal("permission_mode_cleanup_failed"),
             agentId: permissionAgentIdSchema,
-            previousMode: agentPermissionModeSchema,
-            mode: agentPermissionModeSchema,
+            previousMode: permissionModeSchema,
+            mode: permissionModeSchema,
             reason: permissionReasonSchema,
         },
         { additionalProperties: false },
@@ -77,16 +77,6 @@ export const permissionEventSchema = Type.Union([
             action: permissionActionSchema,
             kind: permissionUnprovenKindSchema,
             reason: permissionReasonSchema,
-        },
-        { additionalProperties: false },
-    ),
-    Type.Object(
-        {
-            type: Type.Literal("permission_action_out_of_mode"),
-            agentId: permissionAgentIdSchema,
-            callId: permissionCallIdSchema,
-            tool: permissionToolSchema,
-            mode: agentPermissionModeSchema,
         },
         { additionalProperties: false },
     ),

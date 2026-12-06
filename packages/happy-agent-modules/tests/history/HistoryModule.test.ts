@@ -360,7 +360,7 @@ describe("HistoryModule durability", () => {
         }
     });
 
-    it("records a person's message that names no mode with the selection it was accepted under", async () => {
+    it("records a person's message that names no mode with the selection it was accepted under, a removed mode as Auto", async () => {
         const events = new EventsModule();
         const history = new HistoryModule(events);
         const database = moduleDatabase(
@@ -412,7 +412,7 @@ describe("HistoryModule durability", () => {
                     modelId: "openai/gpt-5.6-sol",
                     effort: "high",
                     serviceTier: null,
-                    permissionMode: "workspace_write",
+                    permissionMode: "auto",
                 },
                 stamped,
             ]);

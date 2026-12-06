@@ -18,7 +18,6 @@
   },
   "name": "list_happy_teams",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

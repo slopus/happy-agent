@@ -31,7 +31,6 @@ export function createProjectTool(projects: ProjectsModule) {
         parameters: createProjectInputSchema,
         returnType: projectSchema,
         durable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         shouldRunInFullAccessInAutoMode: () => true,
         describeAutoPermissionAction: ({ path }: CreateProjectInput) =>

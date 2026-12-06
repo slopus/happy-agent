@@ -19,7 +19,6 @@
     "type": "object"
   },
   "name": "remove_peer_connection",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

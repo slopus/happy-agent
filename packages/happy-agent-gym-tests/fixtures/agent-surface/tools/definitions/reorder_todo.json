@@ -46,7 +46,6 @@
     "type": "object"
   },
   "name": "reorder_todo",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "anyOf": [
       {

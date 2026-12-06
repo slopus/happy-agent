@@ -65,7 +65,6 @@
     "type": "object"
   },
   "name": "clone_project",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

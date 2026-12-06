@@ -17,7 +17,7 @@ WorkOS-authenticated team node. It returns `access_token`, `team_id`, and the ac
 (Unix milliseconds). The credential acts as the connected Cloud user in that organization and
 is not limited to one node or to read-only operations. Authority is rechecked on execution; human
 roots, subagents, ordinary bots, and archived admins cannot mint through this tool. Auto reviews
-credential disclosure, and Read only and Workspace write cannot execute it.
+credential disclosure.
 
 WorkOS controls token lifetime in the application's Sessions settings. Set Access token duration
 to five minutes or less: the tool withholds longer-lived, expired, malformed, or mismatched tokens,
@@ -35,7 +35,7 @@ There is no role or delivery override. The result includes the pending invitatio
 sensitive acceptance link; share that link only with the intended recipient. WorkOS may allow
 another address on the same corporate domain to accept. Creation does not prove email delivery.
 
-Invitation creation is reviewed in Auto and unavailable in Read only or Workspace write. It is
+Invitation creation is reviewed in Auto. It is
 non-durable and is never retried automatically: a failed request may already have sent an email.
 Existing members and pending invitations produce distinct, human-readable conflict messages.
 

@@ -108,13 +108,7 @@ describe.each(cases)(
             expect(await definition.shouldRunInFullAccessInAutoMode?.(input, ctx)).toBe(true);
         });
 
-        it.each([
-            "auto-allow",
-            "auto-deny",
-            "read_only",
-            "workspace_write",
-            "full_access",
-        ] as const)(
+        it.each(["auto-allow", "auto-deny", "full_access"] as const)(
             "carries the %s decision through the real agent loop without leaking elevation",
             async (mode) => {
                 const compute = new FakeCompute();
@@ -128,8 +122,6 @@ describe.each(cases)(
                     async (permissions, path, content) => {
                         writes.push({ path, mode: permissions.mode });
                         // This fixture observes the boundary passed to compute; native enforcement is in the gym.
-                        if (permissions.mode === "read_only")
-                            throw new Error("Read only mode cannot write files.");
                         await writeFile(permissions, path, content);
                     },
                 );

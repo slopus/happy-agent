@@ -68,7 +68,7 @@ A vendor search is not paginated. Each search returns a bounded `SearchAnswer` (
   model-visible text or the underlying content was cut.
 
 All tools are `durable: false` because retrying an interrupted vendor call could repeat billed or
-externally observable work. They require Auto or Full access and request Auto review because the
+externally observable work. They request Auto review because the
 search and the fetch reach the network outside the local shell sandbox. The URL is always the
 identity that is kept intact: formatting never truncates or drops a URL to make room for a title or
 answer text, so every row the model is shown remains one it can act on or follow. Answer text, by

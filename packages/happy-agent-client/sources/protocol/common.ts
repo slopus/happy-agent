@@ -60,7 +60,14 @@ export type Effort = Static<typeof effortSchema>;
 export const serviceTierSchema = Type.String();
 export type ServiceTier = Static<typeof serviceTierSchema>;
 
-/** How much a run is allowed to do without asking. */
+/**
+ * How much a run is allowed to do without asking, as the wire carries it.
+ *
+ * The modes are `"auto"` and `"full_access"`. Read only and Workspace write were removed: a daemon
+ * never returns them and runs them as Auto when an older client sends them. Stored messages,
+ * drafts, and older daemons may still name them, so this schema keeps reading them; pass a value
+ * through {@link normalizePermissionMode} before showing or sending it.
+ */
 export const permissionModeSchema = Type.Union([
     Type.Literal("read_only"),
     Type.Literal("workspace_write"),
@@ -68,6 +75,21 @@ export const permissionModeSchema = Type.Union([
     Type.Literal("full_access"),
 ]);
 export type PermissionMode = Static<typeof permissionModeSchema>;
+
+/** The permission modes a client offers and sends. */
+export const permissionModeChoiceSchema = Type.Union([
+    Type.Literal("auto"),
+    Type.Literal("full_access"),
+]);
+export type PermissionModeChoice = Static<typeof permissionModeChoiceSchema>;
+
+/**
+ * The mode a value read from the wire or from storage runs as: Full access stays Full access, and
+ * the removed `"read_only"` and `"workspace_write"`, like anything else, run as Auto.
+ */
+export function normalizePermissionMode(value: unknown): PermissionModeChoice {
+    return value === "full_access" ? "full_access" : "auto";
+}
 
 /** Installation-local identity observed from the credential actually used, never a token. */
 export const messageAccountSchema = Type.Object({

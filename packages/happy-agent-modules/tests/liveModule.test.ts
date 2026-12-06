@@ -2527,8 +2527,6 @@ describe("window-owned Live sessions", () => {
             "set_voice_settings",
         ]);
         const [get, set] = tools;
-        expect(get!.requiresAutoOrFullAccess).toBeUndefined();
-        expect(set!.requiresAutoOrFullAccess).toBe(true);
         await expect(get!.execute(f.db.context, {}, {} as never)).resolves.toMatchObject({
             defaultSystemPrompt: LIVE_VOICE_INSTRUCTIONS,
         });

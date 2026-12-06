@@ -32,7 +32,7 @@ A small project configuration might look like this:
 
 ```toml
 [defaults]
-permission_mode = "workspace_write"
+permission_mode = "auto"
 
 [features]
 workflows = true
@@ -500,11 +500,9 @@ the source of truth; the API does not write it.
 
 ## Managed network access
 
-Auto and Workspace write shell commands have no general network access. To let
-those commands use a specific external service, add a managed network policy to
-the user `happy.toml` or the repository's root `happy.toml`. Read only
-always keeps shell networking disabled, even when a policy exists. Full access
-is unrestricted and ignores the managed policy. The policy is
+Auto shell commands have no general network access. To let those commands use a
+specific external service, add a managed network policy to the user `happy.toml`
+or the repository's root `happy.toml`. Full access is unrestricted and ignores the managed policy. The policy is
 configuration-owned: it is not exposed as a shell-tool argument, so an agent
 cannot request additional domains or ports for itself.
 
@@ -559,7 +557,7 @@ allowed_loopback_ports = [8443]
 allow_local_binding = true
 ```
 
-On macOS, `allow_local_binding = true` lets an Auto or Workspace write command
+On macOS, `allow_local_binding = true` lets an Auto command
 bind any local TCP or UDP port and connect to loopback listeners. It is a
 single all-ports switch, matching Codex; there is no per-bind-port list. The
 listener uses the host loopback interface, while external inbound and outbound
@@ -567,14 +565,14 @@ traffic remains blocked. “All ports” removes Happy Agent's policy restrictio
 not bypass normal OS privileges or an existing listener occupying the port.
 
 On macOS, local unix sockets are handled separately and need no configuration. An
-Auto or Workspace write command may always create and connect to unix sockets
+Auto command may always create and connect to unix sockets
 inside the working directory and its Git control directory, which is where a
 development server, language server, or test harness puts its socket. That is
 deliberately narrower than writable space: sockets in temporary directories and
 everywhere else on the host stay unreachable, so a sandboxed command cannot
 reach the Docker daemon socket, the SSH agent, or Happy Agent's own control socket. The
 home folder is never granted, because host agents keep their sockets under it, so
-a session in the Home project creates no sockets. Read only creates none either.
+a session in the Home project creates no sockets.
 Linux and Docker commands are confined by their mount and network namespaces
 instead, so a socket there follows writable space rather than this rule.
 
@@ -591,8 +589,8 @@ write shell command. Project policy replaces global policy.
 repository cannot remove a machine-wide global denial. Runtime settings and
 session state cannot define network policy. Changing a network policy therefore
 does not require restarting Happy Agent. An existing root project `happy.toml` is
-protected from agent writes in Auto, Workspace write, and Read only modes;
-explicit Full access can still modify it. If the file does not exist, it remains
+protected from agent writes in Auto; explicit Full access can still modify
+it. If the file does not exist, it remains
 absent before, during, and after restricted commands. Happy Agent never creates a
 placeholder or other synthetic file at that path.
 

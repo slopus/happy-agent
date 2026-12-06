@@ -1512,7 +1512,7 @@ describe("collaboration", () => {
                 content: [
                     {
                         type: "text",
-                        text: "Collaborators you created: child. Each reports back with only its final message when it finishes, and that report wakes you, even when you are idle; you do not see its intermediate messages.",
+                        text: "Collaborators you created: child. Each reports back with only its final message when it finishes; you do not see its intermediate messages, and nothing waits for them.",
                     },
                 ],
             },
@@ -1947,13 +1947,6 @@ describe("collaboration", () => {
             "archive_agent",
         ]);
         expect(tools.map((tool) => tool.durable)).toEqual([true, false, true, false, true]);
-        expect(tools.map((tool) => tool.requiresAutoOrFullAccess)).toEqual([
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-        ]);
     });
 
     it("archives through the real transactional tool and keeps it reviewable", async () => {
@@ -2458,12 +2451,8 @@ describe("sub-agent harnesses", () => {
     });
 });
 
-const PERMISSION_MODES: readonly AgentPermissionMode[] = [
-    "read_only",
-    "workspace_write",
-    "auto",
-    "full_access",
-];
+const PERMISSION_MODES: readonly AgentPermissionMode[] = ["auto", "full_access"];
+const REMOVED_PERMISSION_MODES: readonly AgentPermissionMode[] = ["read_only", "workspace_write"];
 
 describe("collaborator permission modes", () => {
     /** create_agent as Agent Base builds it for an agent whose persistent mode is `mode`. */
@@ -2495,12 +2484,24 @@ describe("collaborator permission modes", () => {
         });
     });
 
-    it.each(PERMISSION_MODES)("lets a %s creator hand a collaborator Read only", async (mode) => {
-        const { collection, create, ctx } = await createToolIn(mode);
+    it.each(REMOVED_PERMISSION_MODES)(
+        "runs a collaborator of a creator still in the removed %s mode in Auto",
+        async (mode) => {
+            const { collection, create, ctx } = await createToolIn(mode);
 
-        await create.execute(ctx, { ...TASK, read_only: true }, toolCall("child"));
+            await create.execute(ctx, TASK, toolCall("child"));
 
-        expect(collection.delivered[0]!.options.permissionMode).toBe("read_only");
+            expect(collection.delivered[0]!.options.permissionMode).toBe("auto");
+            expect(collection.configs.get("child")?.metadata?.["lastMode"]).toMatchObject({
+                permissionMode: "auto",
+            });
+        },
+    );
+
+    it("no longer offers read_only", () => {
+        expect(Value.Check(collaborationCreateInputSchema, { ...TASK, read_only: true })).toBe(
+            false,
+        );
     });
 
     it("lets a Full access creator ask for Full access", async () => {
@@ -2533,15 +2534,6 @@ describe("collaborator permission modes", () => {
         expect(Value.Check(collaborationCreateInputSchema, { ...TASK, full: true })).toBe(false);
     });
 
-    it("refuses read_only and full_mode together", async () => {
-        const { collection, create, ctx } = await createToolIn("full_access");
-
-        await expect(
-            create.execute(ctx, { ...TASK, read_only: true, full_mode: true }, toolCall("child")),
-        ).rejects.toThrow("Set read_only or full_mode, not both.");
-        expect(collection.created).toEqual([]);
-    });
-
     it("does not count Full access an Auto review lent the call as the creator's mode", async () => {
         const { collection, create, ctx } = await createToolIn("auto");
         // The context one reviewed call may run on after an Auto review elevates it.
@@ -2570,19 +2562,20 @@ describe("collaborator permission modes", () => {
             module.createAgent(ctx, "parent", { ...TASK, full_mode: true }, "second", {
                 creatorPermissionMode: "workspace_write",
             }),
-        ).rejects.toThrow("you are in Workspace write");
+        ).rejects.toThrow("you are in Auto");
         // Code creating an agent on no agent's behalf gets the product default.
         await module.createAgent(ctx, "parent", TASK, "third");
 
+        // A removed mode runs as Auto.
         expect(collection.delivered.map(({ options }) => options.permissionMode)).toEqual([
-            "workspace_write",
+            "auto",
             "auto",
         ]);
         expect(collection.created.map(({ id }) => id)).toEqual(["child", "third"]);
     });
 
     it("gives follow-up messages no way to change a collaborator's mode", async () => {
-        const { collection, create, ctx, module } = await createToolIn("read_only");
+        const { collection, create, ctx, module } = await createToolIn("full_access");
         await create.execute(ctx, TASK, toolCall("child"));
 
         expect(
@@ -2597,7 +2590,7 @@ describe("collaborator permission modes", () => {
 
         expect(collection.delivered[1]!.options).not.toHaveProperty("permissionMode");
         expect(collection.configs.get("child")?.metadata?.["lastMode"]).toMatchObject({
-            permissionMode: "read_only",
+            permissionMode: "full_access",
         });
     });
 
@@ -2618,21 +2611,21 @@ describe("collaborator permission modes", () => {
             id: "parent",
             provider: "codex",
             model: "openai/gpt-6.1-sol",
-            permissionMode: "workspace_write",
+            permissionMode: "auto",
         });
 
         await module.sendMessage(sender, "parent", { toAgentId: "child", text: "Start." }, "m1");
 
-        expect(collection.delivered[0]!.options.permissionMode).toBe("workspace_write");
+        expect(collection.delivered[0]!.options.permissionMode).toBe("auto");
         expect(collection.configs.get("child")?.metadata?.["lastMode"]).toMatchObject({
-            permissionMode: "workspace_write",
+            permissionMode: "auto",
         });
     });
 });
 
 describe("switching a direct child's model with a message", () => {
     /** A parent with a collaborator on GPT-5.6 Sol, as its opening task left it. */
-    async function withChild(childMode: AgentPermissionMode = "workspace_write") {
+    async function withChild(childMode: AgentPermissionMode = "auto") {
         const collection = new Collection();
         collection.seed("parent", null);
         collection.seed("child", "parent", {
@@ -2667,7 +2660,7 @@ describe("switching a direct child's model with a message", () => {
         const mode = {
             effort: "high",
             modelId: "opus-5",
-            permissionMode: "workspace_write",
+            permissionMode: "auto",
             providerId: "claude",
             serviceTier: null,
         };
@@ -2682,7 +2675,7 @@ describe("switching a direct child's model with a message", () => {
                 provider: "claude",
                 // Null leaves the priority tier the child was on, as a person's message does.
                 serviceTier: null,
-                permissionMode: "workspace_write",
+                permissionMode: "auto",
                 metadata: expect.objectContaining({ mode, senderAgentExplanation: "Second look" }),
             },
         });
@@ -2712,6 +2705,24 @@ describe("switching a direct child's model with a message", () => {
         },
     );
 
+    it.each(REMOVED_PERMISSION_MODES)(
+        "switches a child still in the removed %s mode in Auto",
+        async (childMode) => {
+            const { collection, module, ctx } = await withChild(childMode);
+
+            await module.sendMessage(
+                ctx,
+                "parent",
+                { toAgentId: "child", text: "Switch." },
+                "m1",
+                { model: "gpt-5.6-sol", effort: "low" },
+                CREATOR,
+            );
+
+            expect(collection.steered[0]!.options.permissionMode).toBe("auto");
+        },
+    );
+
     it("starts a never-run child no wider than its creator's own mode", async () => {
         const collection = new Collection();
         collection.seed("parent", null);
@@ -2720,7 +2731,7 @@ describe("switching a direct child's model with a message", () => {
         const sender = withAgentContext(ctx, {
             id: "parent",
             provider: "codex",
-            permissionMode: "read_only",
+            permissionMode: "auto",
         });
 
         await module.sendMessage(
@@ -2732,7 +2743,7 @@ describe("switching a direct child's model with a message", () => {
             CREATOR,
         );
 
-        expect(collection.steered[0]!.options.permissionMode).toBe("read_only");
+        expect(collection.steered[0]!.options.permissionMode).toBe("auto");
     });
 
     it.each([

@@ -35,7 +35,7 @@ function shellDescription(shellName: "Bash" | "PowerShell"): string {
 - Use the \`gh\` CLI for GitHub operations.
 - Commit or push only when the user asks.
 
-Happy Agent extensions: \`dangerouslyDisableSandbox\` requests one reviewed Full-access execution in Auto mode; it never bypasses Read only or Workspace write mode. \`secrets\` selects attached secret bundles to expose to this command as environment variables. Secret selection is reviewed separately and stays sandboxed unless \`dangerouslyDisableSandbox\` is also true.
+Happy Agent extensions: \`dangerouslyDisableSandbox\` requests one reviewed Full-access execution in Auto mode. \`secrets\` selects attached secret bundles to expose to this command as environment variables. Secret selection is reviewed separately and stays sandboxed unless \`dangerouslyDisableSandbox\` is also true.
 
 Output is truncated to the last ${String(MAX_CLAUDE_SHELL_OUTPUT_CHARACTERS)} characters.`;
 }

@@ -14,7 +14,7 @@ function toolCall(id: string) {
 }
 
 describe("workflow agent permission modes", () => {
-    it.each(["read_only", "workspace_write", "auto", "full_access"] as const)(
+    it.each(["auto", "full_access"] as const)(
         "starts a %s owner's agents in that mode",
         async (mode: AgentPermissionMode) => {
             const world = await workflowWorld(`workflows-mode-${mode}`);
@@ -77,7 +77,7 @@ describe("workflow agent permission modes", () => {
                         ),
                     },
                     "run-restart",
-                    "read_only",
+                    "full_access",
                 );
                 const [first] = await world.collaborators.waitFor(1);
 
@@ -90,8 +90,8 @@ describe("workflow agent permission modes", () => {
                 await restarted.answer(summary, "Done.");
                 await restarted.module.whenRunsSettle();
 
-                expect(first?.options.creatorPermissionMode).toBe("read_only");
-                expect(summary.options.creatorPermissionMode).toBe("read_only");
+                expect(first?.options.creatorPermissionMode).toBe("full_access");
+                expect(summary.options.creatorPermissionMode).toBe("full_access");
             } finally {
                 world.close();
             }

@@ -27,7 +27,6 @@
   },
   "name": "read_mcp_resource",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

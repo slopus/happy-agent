@@ -255,7 +255,6 @@ describe("SecretsModule event and tool contracts", () => {
                 expect(tool.shouldRunInFullAccessInAutoMode?.(input, database.context), name).toBe(
                     true,
                 );
-                expect(tool.requiresAutoOrFullAccess, name).toBe(true);
                 expect(
                     tool.describeAutoPermissionAction?.(input, database.context),
                     name,

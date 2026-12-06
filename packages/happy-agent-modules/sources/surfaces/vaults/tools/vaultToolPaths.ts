@@ -1,4 +1,3 @@
-import { agentPermissionMode } from "@slopus/happy-agent-base";
 import {
     isVaultArtifactName,
     type VaultItem,
@@ -42,12 +41,6 @@ export interface VaultToolFile {
     readonly innerPath: string | null;
     readonly version: number;
     readonly stored: VaultStoredFile;
-}
-
-/** Read only refuses every vault write; every other mode allows them unreviewed. */
-export function requireVaultWrites(ctx: Context): void {
-    if (agentPermissionMode(ctx) === "read_only")
-        throw new SurfaceError("forbidden", "Read only mode cannot change vaults.");
 }
 
 /** The file a path names, at a version of it or of the artifact holding it. */

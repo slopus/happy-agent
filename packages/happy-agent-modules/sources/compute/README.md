@@ -109,8 +109,7 @@ on. These departures from that truth are deliberate:
   `dangerouslyDisableSandbox: true`; Grok `write` and `search_replace` accept
   `sandbox_permissions: "require_escalated"` and a reason in `description`. Auto reviews the exact
   proposed change and elevates only the approved call. Protected and outside-workspace paths are
-  still reviewed automatically when the flag is omitted or disabled. Read only and Workspace write
-  never elevate. These are Happy Agent extensions; vendor reference descriptors stay unchanged.
+  still reviewed automatically when the flag is omitted or disabled. These are Happy Agent extensions; vendor reference descriptors stay unchanged.
 
 - **Claude's `Task*` tools are `Bash*` here.** The descriptors define one `TaskOutput`/`TaskInput`/
   `TaskStop` family covering "a background shell task, agent, or workflow" — one handle for three

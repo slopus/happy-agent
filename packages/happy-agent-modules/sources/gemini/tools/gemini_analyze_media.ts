@@ -39,7 +39,6 @@ export function geminiAnalyzeMediaTool(
         returnType: analyzedMediaSchema,
         // The file leaves the machine, so an interrupted call is reported rather than sent again.
         durable: false,
-        requiresAutoOrFullAccess: true,
         describeAutoPermissionAction: ({ path, prompt }) =>
             `uploading ${quoteVisibleExact(path)} to Gemini for ${quoteVisibleExact(prompt)}. Access: local filesystem read and external Gemini API`,
         shouldReviewInAutoMode: () => true,

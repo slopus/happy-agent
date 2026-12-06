@@ -138,7 +138,7 @@ without making you rebuild the setup for every model, machine, or repository.
   Claude receives Claude Code-style prompts and tools; Grok receives the
   open-source Grok Build prompt and tool contracts.
 - **One dependable workflow.** Sessions, permissions, MCP, Docker, background
-  commands, reviews, and headless execution work through one interface.
+  commands, reviews, goals, and headless execution work through one interface.
 - **Thoughtful defaults.** A fresh install is useful immediately, while global
   and project-local configuration remain available when you need them.
 - **Ready for other clients.** A local daemon, persisted sessions, and a durable
@@ -244,9 +244,9 @@ Codex, or Claude Code. This table focuses on the local coding-agent experience.
 | Authentication         | Reuses Codex, Claude Code, and Grok credentials; Antigravity, OpenCode, and ACP agents keep their own logins | Pi logins or provider API keys                               | ChatGPT sign-in or API key                | Claude sign-in, API, or supported cloud provider        |
 | Tool behavior          | Switches between model-native Codex, Claude, and Grok toolsets, or runs the vendor's own agent as a harness  | Small generic core, replaceable with extensions              | Codex-native                              | Claude Code-native                                      |
 | Subagents              | Built in, with provider-aligned controls and saved transcripts                                               | Intentionally extension-driven                               | Built-in multi-agent tools                | Built-in subagents and agent teams                      |
-| Permissions            | Unified Auto, Workspace write, Read only, and Full access modes                                              | Intentionally extension- or container-driven                 | Native approvals and sandboxing           | Native permission modes                                 |
+| Permissions            | Unified Auto and Full access modes                                                                           | Intentionally extension- or container-driven                 | Native approvals and sandboxing           | Native permission modes                                 |
 | MCP                    | Built-in stdio and streamable HTTP                                                                           | Available through extensions                                 | Built in                                  | Built in                                                |
-| Long-running work      | Managed shells, workflows, and background subagents                                                          | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
+| Long-running work      | Managed shells, workflows, persistent goals, and background subagents                                        | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
 | Headless and embedding | Daemon protocol, typed client, and durable events                                                            | Print, JSON, RPC, and a TypeScript SDK                       | Non-interactive mode, SDK, and app server | Print mode and Agent SDK                                |
 | Best fit               | One local harness across model families and client apps                                                      | Building a deeply customized agent                           | The first-party OpenAI experience         | The first-party Anthropic experience                    |
 
@@ -299,7 +299,11 @@ records are written to `~/.happy/agent/observation/agent.log`, including every n
 its duration, failures, and a warning when a step is still running after one second.
 `HAPPY_HOME_DIR` moves the whole `.happy` root, including both logs and `daemon.pid`.
 
-### Code review
+### Persistent goals and code review
+
+`/goal <objective>` starts work that can continue across multiple agent turns.
+Use `/goal` to check it, `/goal pause`, `/goal resume`, or `/goal clear` to manage
+it. Goals survive daemon restarts and resumed sessions.
 
 `/review` asks the agent to review staged, unstaged, and untracked changes and
 instructs it not to modify files.
@@ -307,23 +311,20 @@ Add a focus when useful, for example `/review focus on concurrency`.
 
 ## Permissions
 
-New sessions start in **Workspace write** mode. A client can change the current session's
+New sessions start in **Auto** mode. A client can change the current session's
 mode:
 
-| Mode                | Behavior                                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **Auto**            | Runs routine workspace work immediately and reviews risky actions automatically, asking when needed            |
-| **Workspace write** | Allows edits in the working directory and temporary paths while blocking shell network access and other writes |
-| **Read only**       | Keeps files read only while allowing Codex-style host reads on macOS and Linux                                 |
-| **Full access**     | Allows unrestricted filesystem, shell, and network access                                                      |
+| Mode            | Behavior                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| **Auto**        | Runs routine workspace work immediately in a sandbox and reviews risky actions automatically |
+| **Full access** | Allows unrestricted filesystem, shell, and network access                                    |
 
 Restricted local shell commands use macOS Seatbelt or Linux Bubblewrap. Both
 platforms keep the host readable so tools such as Git, language managers, and
-AWS can load normal user configuration, while writes remain limited by the
-selected mode and shell network access stays blocked. An AWS command can read
-the configured profile in Workspace write, for example, but needs an approved
-Full access execution to contact AWS. Install `bubblewrap` on Linux before
-using a restricted permission mode. Managed network access on Linux also
+AWS can load normal user configuration, while writes stay in the
+workspace and shell network access stays blocked. An AWS command can read the
+configured profile in Auto, for example, but needs an approved Full access
+execution to contact AWS. Install `bubblewrap` on Linux before using Auto. Managed network access on Linux also
 requires `socat`.
 
 Auto mode evaluates the current action against the user's request. It does not
@@ -340,7 +341,7 @@ Set the default globally or for a repository:
 
 ```toml
 [defaults]
-permission_mode = "workspace_write"
+permission_mode = "auto"
 ```
 
 ## Configuration
@@ -354,7 +355,7 @@ A small project configuration might look like this:
 
 ```toml
 [defaults]
-permission_mode = "workspace_write"
+permission_mode = "auto"
 
 [features]
 workflows = true

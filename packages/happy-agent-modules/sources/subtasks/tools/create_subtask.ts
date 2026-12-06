@@ -9,7 +9,7 @@ import { getOrCreateDurably } from "../../impl/durableCommit.js";
 
 /**
  * `creatorPermissionMode` is the coordinator's persistent mode, which the subtask runs in unless
- * the call sets read_only or full_mode.
+ * the call sets full_mode.
  */
 export function createSubtaskTool(
     subtasks: SubtasksModule,
@@ -30,9 +30,9 @@ export function createSubtaskTool(
             "Reserve subtasks for substantial, distinct workstreams, such as changes across projects; handle small steps inline. Usually create second-level subtasks only on explicit user request. Honor explicit subtask requests.",
             "Sidebar title: prefer 2–3 words; 4 at most, as a last resort. Put details in text.",
             "Omit workspace to share your filesystem, or supply workspace with projectId and a short name for a new workspace. Work starts after setup.",
-            "The subtask runs in your current permission mode. Set read_only to run it in Read only. Set full_mode to run it in Full access, which is allowed only while you are in Full access yourself.",
+            "The subtask runs in your current permission mode. Set full_mode to run it in Full access, which is allowed only while you are in Full access yourself.",
             "When serviceTier is omitted, the subtask inherits your tier if the chosen model and provider support it; otherwise it uses regular service.",
-            "Returns the agent ID without waiting. When the subtask stops working, only its final message is reported to you, and that report wakes you, even when you are idle; its intermediate messages are not reported. Coordinate via send_agent_message and archive direct subtasks with archive_subtask. Users can message or archive them.",
+            "Returns the agent ID without waiting. When the subtask stops working, only its final message is reported to you; its intermediate messages are not. Coordinate via send_agent_message and archive direct subtasks with archive_subtask. Users can message or archive them. There is no wait tool.",
             "Keep delegated work in the subtask. Ask its agent through send_agent_message for progress, findings, diffs, verification, or follow-up changes. Do not directly inspect or modify its files or run commands in its workspace. Direct access to another workspace often requires elevated permissions and review by the reviewer model; talking to its agent avoids unnecessary permission reviews.",
             `Choose a model and effort; harness and provider default to yours when they serve the model.\n\n${options}\n\nCall agent_options for the current list.`,
         ].join("\n\n"),

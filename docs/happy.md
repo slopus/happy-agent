@@ -124,7 +124,7 @@ under its own home directory, separate from the CLI's `~/.happy`.
 Happy Agent registers itself as a Happy Agent-kind machine and publishes its display name, host,
 platform, version, and the complete model catalog: each provider, each model,
 its available reasoning levels and default level, its service tiers, and its
-context window. It also publishes Happy Agent's four permission modes with
+context window. It also publishes Happy Agent's two permission modes with
 human-readable names and descriptions, so the client can offer them. Session
 metadata carries the live activity of a session — the current activity state,
 running processes, queued and running subagents, task counts, and workflow

@@ -194,8 +194,8 @@ For the example above with a plugin named `Project Tools`, that is
 `createHappyMcpToolName(pluginName, serverName, toolName)` rather than
 hand-writing it in a test.
 
-Plugin tool calls use the same permission path as configured MCP servers: they
-require Auto or Full access, and every Auto call is reviewed, because a plugin
+Plugin tool calls use the same permission path as configured MCP servers: every
+Auto call is reviewed, because a plugin
 may act outside Happy Agent's filesystem sandbox. Cancellation reaches the handler's
 `AbortSignal`, and disconnected, replaced, restarted, or uninstalled generations
 are retired immediately.
@@ -502,9 +502,6 @@ request that no longer exists.
 
 These are product rules, enforced on the tool definitions themselves:
 
-- Every MCP tool sets `requiresAutoOrFullAccess: true`, because the server can
-  act outside Happy Agent's local sandbox. MCP is unavailable in Read only and Workspace
-  write.
 - Every direct and dynamic MCP tool invocation is reviewed in Auto
   (`shouldReviewInAutoMode: () => true`), and the approval text discloses the
   external boundary.

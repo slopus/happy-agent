@@ -26,7 +26,6 @@ export function markPromptDocumentTool(surfaces: SurfacesModule, actingAgentId: 
         returnType: promptDocumentChangeSchema,
         durable: true,
         transactional: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ artifactId }: MarkPromptDocumentInput) =>
             `marking rich document ${JSON.stringify(artifactId)} as an important document that every agent on this Happy Agent installation is told to read and follow. Access: installation-wide agent instructions write; no filesystem access`,

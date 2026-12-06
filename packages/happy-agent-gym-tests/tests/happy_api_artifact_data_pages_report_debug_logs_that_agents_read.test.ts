@@ -43,7 +43,7 @@ async function harness() {
         });
         await gym.send(`Please execute ${name}, request ${callId}.`, {
             sessionId: agentId,
-            permissionMode: "read_only",
+            permissionMode: "auto",
         });
         return await gym.waitUntil(
             async () => gym.inference.toolResults().find((item) => item.callId === callId),

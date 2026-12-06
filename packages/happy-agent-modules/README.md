@@ -4,7 +4,7 @@ Everything an agent can _do_, as separately composable features.
 
 [`@slopus/happy-agent-base`](https://www.npmjs.com/package/@slopus/happy-agent-base) owns only the
 durable loop: context, queued messages, inference, tool dispatch, permission mode, storage, and
-per-agent key-value scopes. It deliberately knows nothing about files, shells, people, or
+per-agent key-value scopes. It deliberately knows nothing about files, shells, goals, people, or
 Git. This package is where all of that lives. Pick the modules you want and you get an agent whose
 capabilities are exactly that list.
 
@@ -13,6 +13,7 @@ import { AgentSystemLocal } from "@slopus/happy-agent-base";
 import {
     ComputeModule,
     ConfigModule,
+    GoalModule,
     HistoryModule,
     ModelSwitchModule,
     SecretsModule,
@@ -35,6 +36,7 @@ const system = await AgentSystemLocal.create(ctx, storage, {
         new SystemPromptModule(config, compute.computeModule),
         history,
         new ModelSwitchModule(history),
+        new GoalModule(),
         ...compute.modules,
     ],
 });
@@ -61,7 +63,7 @@ resolver, a broker, a backend, or a scheduler. A module that needs the filesyste
 socket, a clock, or a third-party API reaches it itself. A capability a module cannot perform on its
 own is a capability that module does not have; the answer is to give it what it needs, never to
 inject something that does the work on its behalf and calls back. The `*Host` interfaces still in
-`sources/happy` and `sources/mcp` are residue from an earlier design — remove one
+`sources/goal`, `sources/happy`, and `sources/mcp` are residue from an earlier design — remove one
 when its module is revisited, and never add, extend, or copy one.
 
 **Config is the module the rule leans on most.** `ConfigModule` is not merely parsed configuration:
@@ -154,9 +156,10 @@ its public methods, and its storage and event contracts.
 
 | Module                                            | What it adds                                                                                                     |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [Goal](sources/goal/README.md)                    | One durable long-running objective per agent, kept moving until complete, blocked, paused, or cleared.           |
 | [Tasks](sources/tasks/README.md)                  | Persistent owned conversations with dedicated folders, created by bots and rooting their own subtasks.           |
 | [Artifacts](sources/artifacts/README.md)          | A global, versioned catalog of published Markdown and HTML bundles, images, image series, videos, and documents. |
-| [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and timers that wake it later, once or repeatedly.                              |
+| [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and messages it asks to be delivered to itself later.                           |
 | [Workflows](sources/workflows/README.md)          | Run a sandboxed Python script that orchestrates agents, and inspect, wait for, resume or cancel it.              |
 | [Usage](sources/usage/README.md)                  | Advisory token and timing accounting for one agent and its tree, which never fails a turn.                       |
 | [Provider usage](sources/providerUsage/README.md) | Memory-only vendor quota readings for every configured provider, measured in band, polled hourly, and pushed.    |
@@ -188,7 +191,7 @@ its public methods, and its storage and event contracts.
 ### Storage ownership
 
 Modules owning tables through their own migrations: artifacts, auto, collaboration,
-compactions, events, exported bots, history, mcp, presence, profile, projects, scheduling, secrets, tasks,
+compactions, events, exported bots, goal, history, mcp, presence, profile, projects, scheduling, secrets, tasks,
 usage, user input, user settings, workflows, and workspaces. The rest own none: abort, compute, config, files, gemini, git, image
 generation, model switch, observation, permissions, search, skills, system prompt, titles, and code mode.
 Compute uses per-agent and shared Agent KV, while system prompt and titles use Agent KV only;

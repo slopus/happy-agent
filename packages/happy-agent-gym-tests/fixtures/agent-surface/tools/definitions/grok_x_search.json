@@ -29,7 +29,6 @@
   },
   "name": "grok_x_search",
   "reloadable": true,
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

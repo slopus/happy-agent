@@ -756,7 +756,6 @@ describe("document tools round-trip Markdown", () => {
         expect(edit.defer).toBe(true);
         expect(edit.durable).toBe(true);
         expect(edit.transactional).toBe(true);
-        expect(edit.requiresAutoOrFullAccess).toBe(true);
         expect(edit.shouldReviewInAutoMode!({}, t.ctx)).toBe(true);
         expect(edit.shouldRunInFullAccessInAutoMode).toBeUndefined();
         expect(edit.describeAutoPermissionAction!({ artifactId: "s1" }, t.ctx)).toBe(

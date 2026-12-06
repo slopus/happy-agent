@@ -47,10 +47,10 @@ output before the byte check runs.
 A `[network]` policy in `happy.toml` used to reach no command at all: permissions came from the
 mode alone, so Auto and Workspace write commands had no egress and no proxy whatever the person
 configured (slopus/happy#1930). Compute now wraps each agent machine's `run` and `startSession`
-and, for Auto and Workspace write, rereads `ConfigModule.networkPolicy(cwd)` before every command.
+and, for Auto, rereads `ConfigModule.networkPolicy(cwd)` before every command.
 Allowed domains become `allowedHosts`, `allowed_ports` (default `[443]`) becomes `allowedPorts`,
 and `denied_domains` (global and project combined) becomes `deniedHosts`; the supervisor's egress
-proxy enforces all three. Read only and Full access are unchanged. Runner machines are skipped:
+proxy enforces all three. Full access is unchanged. Runner machines are skipped:
 an older runner's compute accepts the extra network fields but drops denied hosts and ports, and a
 remote runner's project `happy.toml` is not on this machine, so applying it there would need
 runner protocol negotiation first. The native Windows host is skipped because its supervisor has
@@ -121,7 +121,7 @@ could not request it using the same explicit controls as shell tools. Codex `app
 `dangerouslyDisableSandbox`; Grok `write` and `search_replace` accept `sandbox_permissions` and
 `description`. These optional Happy Agent extensions request review and temporary Full access for
 one call, never a persistent mode change. Omitting the flag retains automatic review for protected,
-outside-workspace, and symlink-escaping paths. Read only and Workspace write do not elevate.
+outside-workspace, and symlink-escaping paths.
 
 ## Filesystem discovery identity must come from its owner
 

@@ -194,7 +194,6 @@ export function calendarTools(
             returnType: toolEvent,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             describeAutoPermissionAction: ({ artifactId }) =>
                 `adding an event to shared calendar ${JSON.stringify(artifactId)}. Access: shared data write`,
@@ -243,7 +242,6 @@ export function calendarTools(
             returnType: toolEvent,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             describeAutoPermissionAction: ({ artifactId, eventId }) =>
                 `editing calendar event ${JSON.stringify(eventId)} in shared calendar ${JSON.stringify(artifactId)}. Access: shared data write`,
@@ -277,7 +275,6 @@ export function calendarTools(
             returnType: toolEvent,
             durable: true,
             transactional: true,
-            requiresAutoOrFullAccess: true,
             shouldReviewInAutoMode: () => true,
             describeAutoPermissionAction: ({ artifactId, eventId }) =>
                 `deleting calendar event ${JSON.stringify(eventId)} from shared calendar ${JSON.stringify(artifactId)} while preserving its history. Access: shared data write`,

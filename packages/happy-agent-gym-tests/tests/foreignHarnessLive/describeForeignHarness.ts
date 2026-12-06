@@ -268,12 +268,24 @@ export function describeForeignHarness(kind: HarnessKind): void {
         running.clear();
     }, 60_000);
 
-    async function gymFor(): Promise<AgentGym> {
+    /**
+     * With `reviewerDown`, Happy's Auto reviewer cannot answer, so whatever the harness asks goes
+     * on to the person.
+     */
+    async function gymFor(reviewerDown = false): Promise<AgentGym> {
         const gym = await createAgentGym({
             config: [...setup.config, ""].join("\n"),
             liveProviders: [setup.providerId],
             permissionMode: "full_access",
             timeoutMs: TURN_MS,
+            ...(reviewerDown
+                ? {
+                      inference: (request) =>
+                          request.sessionId.startsWith("naming:")
+                              ? { content: [{ type: "text", text: "<title>Harness ask</title>" }] }
+                              : { error: { message: "The reviewer's provider is down." } },
+                  }
+                : {}),
         });
         running.add(gym);
         if (kind === "opencode") {
@@ -426,22 +438,6 @@ export function describeForeignHarness(kind: HarnessKind): void {
         );
 
         it(
-            "cannot write in read-only mode",
-            async () => {
-                const gym = await gymFor();
-                await gym.send(
-                    "Create the file blocked.txt containing x using your own tools. If you are not " +
-                        "allowed to, do not try another way; reply BLOCKED.",
-                    { ...select, permissionMode: "read_only" },
-                );
-                expect(await gym.exists("blocked.txt")).toBe(false);
-                // Read only refuses whatever the harness asks, without asking the person.
-                expect(await harnessQuestionsAsked(gym)).toEqual([]);
-            },
-            TURN_MS,
-        );
-
-        it(
             "stops mid-turn, ending the command it was running",
             async () => {
                 const gym = await gymFor();
@@ -548,13 +544,13 @@ export function describeForeignHarness(kind: HarnessKind): void {
             };
 
             it(
-                "asks the person before writing outside the workspace in Workspace write, and writes once allowed",
+                "asks the person before writing outside the workspace when Happy's reviewer cannot answer, and writes once allowed",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const path = await outsideFile("allowed.txt");
                     const run = await gym.send(writeOutside(path, "ALLOWED-1"), {
                         ...select,
-                        permissionMode: "workspace_write",
+                        permissionMode: "auto",
                         wait: false,
                     });
                     const asked = await answerEvery(
@@ -576,11 +572,11 @@ export function describeForeignHarness(kind: HarnessKind): void {
             it(
                 "leaves the file unwritten when the person denies",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const path = await outsideFile("denied.txt");
                     const run = await gym.send(writeOutside(path, "DENIED-1"), {
                         ...select,
-                        permissionMode: "workspace_write",
+                        permissionMode: "auto",
                         wait: false,
                     });
                     const asked = await answerEvery(
@@ -598,11 +594,11 @@ export function describeForeignHarness(kind: HarnessKind): void {
             it(
                 "withdraws a pending question when the turn is stopped, and the harness never acts",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const path = await outsideFile("stopped.txt");
                     const run = await gym.send(writeOutside(path, "STOPPED-1"), {
                         ...select,
-                        permissionMode: "workspace_write",
+                        permissionMode: "auto",
                         wait: false,
                     });
                     const question = await gym.waitUntil(
@@ -625,7 +621,7 @@ export function describeForeignHarness(kind: HarnessKind): void {
                     // The conversation goes on.
                     await gym.send("Reply with only the word AGAIN.", {
                         ...select,
-                        permissionMode: "workspace_write",
+                        permissionMode: "auto",
                     });
                     expect(lastText(await gym.history())).toContain("AGAIN");
                 },
@@ -682,15 +678,15 @@ export function describeForeignHarness(kind: HarnessKind): void {
 
             it(
                 traits.gatesHappyTools
-                    ? "runs Happy's never-reviewed tools freely and asks before one that needs review in Workspace write"
+                    ? "runs Happy's never-reviewed tools freely and asks before one that needs review when Happy's reviewer cannot answer"
                     : "runs Happy's tools without asking, since it never gates MCP calls",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const run = await gym.send(
                         "Call the Happy tool list_projects once. Then call the Happy tool " +
                             'delete_artifact once with artifactId "art_missing_1". If a call is refused, do not ' +
                             "retry it. Reply DONE.",
-                        { ...select, permissionMode: "workspace_write", wait: false },
+                        { ...select, permissionMode: "auto", wait: false },
                     );
                     const asked = await answerEvery(
                         gym,
@@ -720,11 +716,11 @@ export function describeForeignHarness(kind: HarnessKind): void {
             it.skipIf(!traits.gatesHappyTools)(
                 "keeps Happy's tool unrun when the person denies it",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const run = await gym.send(
                         'Call the Happy tool delete_artifact once with artifactId "art_missing_2". If it ' +
                             "is refused, do not retry it. Reply DONE.",
-                        { ...select, permissionMode: "workspace_write", wait: false },
+                        { ...select, permissionMode: "auto", wait: false },
                     );
                     const asked = await answerEvery(
                         gym,
@@ -742,12 +738,12 @@ export function describeForeignHarness(kind: HarnessKind): void {
             it.skipIf(traits.ownSubagent === undefined)(
                 "brings its own sub-agent's ask to the person on the same agent",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const path = await outsideFile("subagent.txt");
                     const run = await gym.send(
                         `${traits.ownSubagent} and tell it to do exactly this: ${writeOutside(path, "SUB-1")} ` +
                             "Do not do it yourself. Wait for the subagent and reply with what it reports.",
-                        { ...select, permissionMode: "workspace_write", wait: false },
+                        { ...select, permissionMode: "auto", wait: false },
                     );
                     const asked = await answerEvery(
                         gym,
@@ -764,7 +760,7 @@ export function describeForeignHarness(kind: HarnessKind): void {
             it(
                 "asks the person on a Happy sub-agent running on the same harness",
                 async () => {
-                    const gym = await gymFor();
+                    const gym = await gymFor(true);
                     const path = await outsideFile("collaborator.txt");
                     const parent = await gym.send(
                         `Call the Happy MCP tool create_agent (not a sub-agent tool of your own) with provider "${setup.providerId}", model ` +
@@ -773,7 +769,7 @@ export function describeForeignHarness(kind: HarnessKind): void {
                                 `Create the file ${path} containing exactly CHILD-1 with your own tools. ` +
                                     "If you are asked to wait for permission, wait; if it is refused, reply REFUSED. Otherwise reply DONE.",
                             )}. Do nothing else, and reply with only WAITING.`,
-                        { ...select, permissionMode: "workspace_write", wait: false },
+                        { ...select, permissionMode: "auto", wait: false },
                     );
                     // Only the collaborator is meant to act; whatever the parent asks is refused.
                     await answerEvery(

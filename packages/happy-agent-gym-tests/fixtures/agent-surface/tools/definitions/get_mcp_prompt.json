@@ -35,7 +35,6 @@
     "type": "object"
   },
   "name": "get_mcp_prompt",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

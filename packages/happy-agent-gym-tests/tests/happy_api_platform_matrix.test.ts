@@ -229,24 +229,26 @@ describe("Happy Agent platform API matrix", () => {
     );
 
     it(
-        "platform-011 reflects read-only permission mode in effective defaults",
+        "platform-011 reads the removed read-only permission mode in configuration as auto",
         async () => {
-            const gym = await start(gyms, { permissionMode: "read_only" });
+            const gym = await start(gyms, {
+                config: '[defaults]\npermission_mode = "read_only"\n',
+            });
 
             await expect(gym.client.getConfig()).resolves.toMatchObject({
-                config: { defaults: { permissionMode: "read_only" } },
+                config: { defaults: { permissionMode: "auto" } },
             });
         },
         TEST_TIMEOUT_MS,
     );
 
     it(
-        "platform-012 reflects workspace-write permission mode in effective defaults",
+        "platform-012 reflects full-access permission mode in effective defaults",
         async () => {
-            const gym = await start(gyms, { permissionMode: "workspace_write" });
+            const gym = await start(gyms, { permissionMode: "full_access" });
 
             await expect(gym.client.getConfig()).resolves.toMatchObject({
-                config: { defaults: { permissionMode: "workspace_write" } },
+                config: { defaults: { permissionMode: "full_access" } },
             });
         },
         TEST_TIMEOUT_MS,

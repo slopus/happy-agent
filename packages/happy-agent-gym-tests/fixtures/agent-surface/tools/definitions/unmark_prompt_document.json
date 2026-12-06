@@ -21,7 +21,6 @@
     "type": "object"
   },
   "name": "unmark_prompt_document",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

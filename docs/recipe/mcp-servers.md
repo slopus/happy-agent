@@ -60,7 +60,7 @@ folder's `mcp.toml` and reload it.
 }
 ```
 
-The tool needs Auto or Full access; in Auto it is reviewed and runs with temporary Full access,
+In Auto the tool is reviewed and runs with temporary Full access,
 because it changes configuration and starts external processes or connections. Editing
 `mcp.toml` by hand works too: follow it with `reload_mcp_servers`, passing `global = true` for the
 user-wide file.
@@ -84,7 +84,7 @@ change the credential in `mcp.toml` or the environment variable rather than logg
 ## 4. Log in to an HTTP server
 
 Log in only when the person asks for it, such as "log in to Linear". Call `start_mcp_auth` with the
-server's name. Like `configure_mcp_server`, it needs Auto or Full access and is reviewed in Auto.
+server's name. Like `configure_mcp_server`, it is reviewed in Auto.
 
 1. Happy finds the server's authorization server, registers itself there when the server allows
    it (or uses the configured client), and prepares a one-time sign-in.

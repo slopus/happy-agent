@@ -21,7 +21,6 @@
     "type": "object"
   },
   "name": "mint_happy_workos_token",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

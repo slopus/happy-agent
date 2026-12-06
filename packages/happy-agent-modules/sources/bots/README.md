@@ -86,7 +86,7 @@ Active admin bots are offered `get_bot_settings` and `update_bot_settings`, both
 the catalog checks admin status again in `settingsForAgent` and `updateSettingsForAgent`.
 `update_bot_settings` takes `previous`, exactly what `get_bot_settings` returned, plus only the
 fields to change, and applies the change only while `previous` is still stored, otherwise it
-raises `BotConflictError` with the current value. The tool needs Auto or Full access. In Auto, a
+raises `BotConflictError` with the current value. In Auto, a
 change that only narrows is not reviewed; one that widens is, and the review names each widening.
 `updateSettings` is the owner's direct path and merges a patch into whatever is stored.
 

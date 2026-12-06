@@ -60,7 +60,7 @@ export function writeArtifactFileTool(artifacts: ArtifactsModule, agentId: strin
             const operationId = call.id;
             const done = await artifacts.madeByOperation(ctx, input.artifactId, operationId);
             if (done !== undefined) return { ...done, path: input.path, changed: true };
-            await requireWritableArtifact(ctx, artifacts, agentId, input.artifactId);
+            await requireWritableArtifact(ctx, artifacts, input.artifactId);
             const { artifact, changed } = await artifacts.commitFileChanges(ctx, {
                 agentId,
                 artifactId: input.artifactId,

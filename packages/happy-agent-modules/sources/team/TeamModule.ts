@@ -1,7 +1,7 @@
 import { createHash, createPublicKey } from "node:crypto";
 
 import { createId } from "@paralleldrive/cuid2";
-import { messageModeSchema, userIdsSchema } from "@slopus/happy-agent-client";
+import { userIdsSchema } from "@slopus/happy-agent-client";
 import {
     agentDatabaseRows,
     agentDatabaseRun,
@@ -44,6 +44,11 @@ import {
     type UpdateTeamProfileInput,
 } from "./TeamUser.js";
 import { WorkOSAccessTokenVerifier } from "./WorkOSAccessTokenVerifier.js";
+import {
+    acceptedMessageModeSchema,
+    normalizePermissionMode,
+    withNormalizedPermissionMode,
+} from "../impl/permissionModes.js";
 import { teamDraftInputSchema, type TeamDraft, type TeamDraftInput } from "./TeamDraft.js";
 import { queryTeamUsers } from "./persistence/queryTeamUsers.js";
 import { TEAM_DRAFTS_TABLE, queryTeamDraft, saveTeamDraft } from "./persistence/teamDrafts.js";
@@ -405,14 +410,14 @@ export class TeamModule<Database extends AgentDatabase = AgentDatabase> implemen
             if (agents === undefined) return;
             const agentConfig = await agents.config(txCtx, event.task.agentId);
             const initialMode = agentConfig?.metadata?.["initialMode"];
-            if (!Value.Check(messageModeSchema, initialMode)) return;
+            if (!Value.Check(acceptedMessageModeSchema, initialMode)) return;
             const existing = await this.draft(txCtx, event.task.agentId, event.task.ownerUserId);
             if (existing.updatedAt !== null) return;
             await this.saveDraft(txCtx, event.task.agentId, event.task.ownerUserId, {
                 draft: {
                     effort: initialMode.effort,
                     modelId: initialMode.modelId,
-                    permissionMode: initialMode.permissionMode,
+                    permissionMode: normalizePermissionMode(initialMode.permissionMode),
                     providerId: initialMode.providerId,
                     serviceTier: initialMode.serviceTier,
                     text: "",
@@ -801,7 +806,10 @@ export class TeamModule<Database extends AgentDatabase = AgentDatabase> implemen
 
     /** One member's current composer draft on one agent, including the timestamp of a clear. */
     async draft(ctx: Context, agentId: string, userId: string): Promise<TeamDraft> {
-        return await queryTeamDraft(ctx, agentId, userId);
+        const draft = await queryTeamDraft(ctx, agentId, userId);
+        return draft.value === null
+            ? draft
+            : { ...draft, value: withNormalizedPermissionMode(draft.value) };
     }
 
     /** Keep the newest of the stored and offered drafts, telling subscribers only of real change. */

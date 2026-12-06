@@ -4,13 +4,17 @@
     "auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -106,9 +110,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -142,13 +146,17 @@
     "auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -244,9 +252,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -287,13 +295,17 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -389,9 +401,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -503,7 +515,10 @@
         "get_workspace",
         "rename_workspace",
         "archive_workspace",
-        "get_workspace_branch_metadata"
+        "get_workspace_branch_metadata",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message"
       ]
     },
     "conversation.multi_turn": {
@@ -514,8 +529,8 @@
     "main.bedrock-opus-5-5": {
       "added": [],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "bedrock_web_search.f19ee2601f46"
+        "claude_web_search.830360a9e2af",
+        "bedrock_web_search.1d91c799e638"
       ],
       "removed": [
         "ToolSearch"
@@ -572,8 +587,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -598,8 +613,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -624,8 +639,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -653,8 +668,8 @@
         "send_command_input"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "grok_web_search.cbe53de9fda1"
+        "claude_web_search.830360a9e2af",
+        "grok_web_search.4f818a60400f"
       ],
       "removed": [
         "ToolSearch",
@@ -677,13 +692,13 @@
         "TaskStop"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "Bash.b7dce61e952b",
-        "Read.86d50be64535",
-        "Write.ecfb705116d8",
-        "Edit.8bd2412d7455",
-        "Glob.3b3e6c2e29f6",
-        "Grep.2bcfc72f220c"
+        "claude_web_search.830360a9e2af",
+        "Bash.6ad1cc54132e",
+        "Read.125647defadd",
+        "Write.662670ec48c0",
+        "Edit.f328d8da5be6",
+        "Glob.250f2b9fcb33",
+        "Grep.4b5ba201cb96"
       ],
       "removed": [
         "ToolSearch",
@@ -695,7 +710,7 @@
     "main.openai-compatible": {
       "added": [],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
+        "claude_web_search.830360a9e2af",
         "Read.e2dab96d8fcd"
       ],
       "removed": [
@@ -711,7 +726,7 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5"
+        "claude_web_search.830360a9e2af"
       ],
       "removed": [
         "ToolSearch",
@@ -744,9 +759,9 @@
         "get_mcp_prompt"
       ],
       "changed": [
-        "create_task.cf1dc7b89ceb",
-        "create_agent.f228cf4dd7ee",
-        "create_subtask.2935aea952f8"
+        "create_task.6778bf8de36b",
+        "create_agent.1dbb017ddd9a",
+        "create_subtask.e577aa19ac80"
       ],
       "removed": []
     },
@@ -769,11 +784,11 @@
         "view_image"
       ],
       "changed": [
-        "create_task.cf1dc7b89ceb",
-        "create_agent.f228cf4dd7ee",
-        "create_subtask.2935aea952f8",
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "create_task.6778bf8de36b",
+        "create_agent.1dbb017ddd9a",
+        "create_subtask.e577aa19ac80",
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -797,6 +812,10 @@
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -892,9 +911,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -935,16 +954,6 @@
       "changed": [],
       "removed": []
     },
-    "permission.read_only": {
-      "added": [],
-      "changed": [],
-      "removed": []
-    },
-    "permission.workspace_write": {
-      "added": [],
-      "changed": [],
-      "removed": []
-    },
     "subtask": {
       "added": [],
       "changed": [],
@@ -969,7 +978,10 @@
         "get_workspace",
         "rename_workspace",
         "archive_workspace",
-        "get_workspace_branch_metadata"
+        "get_workspace_branch_metadata",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message"
       ]
     },
     "task": {
@@ -987,13 +999,17 @@
     "team.auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1089,9 +1105,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -1129,13 +1145,17 @@
     "team.auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1231,9 +1251,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -1282,13 +1302,17 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.fe891ac95d8e"
+        "read_agent_history.d804ec882ab1"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1384,9 +1408,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -1502,7 +1526,10 @@
         "get_workspace",
         "rename_workspace",
         "archive_workspace",
-        "get_workspace_branch_metadata"
+        "get_workspace_branch_metadata",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message"
       ]
     },
     "team.main.claude-opus-5-5": {
@@ -1524,8 +1551,8 @@
         "view_image"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "codex_web_search.0f216625d177"
+        "claude_web_search.830360a9e2af",
+        "codex_web_search.530404edeba4"
       ],
       "removed": [
         "ToolSearch",
@@ -1556,8 +1583,8 @@
         "send_command_input"
       ],
       "changed": [
-        "claude_web_search.9989aa9ab6a5",
-        "grok_web_search.cbe53de9fda1"
+        "claude_web_search.830360a9e2af",
+        "grok_web_search.4f818a60400f"
       ],
       "removed": [
         "ToolSearch",
@@ -1593,6 +1620,10 @@
         "get_presence",
         "list_presences",
         "set_presence",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1688,9 +1719,9 @@
         "workflow_logs",
         "wait",
         "wait_until",
-        "set_timer",
-        "list_timers",
-        "cancel_timer",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message",
         "request_user_input",
         "read_user_input",
         "cancel_ask",
@@ -1739,24 +1770,6 @@
         "update_happy_team"
       ]
     },
-    "team.permission.read_only": {
-      "added": [],
-      "changed": [],
-      "removed": [
-        "list_happy_teams",
-        "create_happy_team",
-        "update_happy_team"
-      ]
-    },
-    "team.permission.workspace_write": {
-      "added": [],
-      "changed": [],
-      "removed": [
-        "list_happy_teams",
-        "create_happy_team",
-        "update_happy_team"
-      ]
-    },
     "team.subtask": {
       "added": [],
       "changed": [],
@@ -1781,7 +1794,10 @@
         "get_workspace",
         "rename_workspace",
         "archive_workspace",
-        "get_workspace_branch_metadata"
+        "get_workspace_branch_metadata",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message"
       ]
     },
     "team.task": {
@@ -1826,7 +1842,10 @@
         "get_workspace",
         "rename_workspace",
         "archive_workspace",
-        "get_workspace_branch_metadata"
+        "get_workspace_branch_metadata",
+        "schedule_message",
+        "list_scheduled_messages",
+        "cancel_scheduled_message"
       ]
     }
   }

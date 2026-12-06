@@ -45,7 +45,6 @@
     "type": "object"
   },
   "name": "approve_exported_bot_user",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

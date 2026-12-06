@@ -282,7 +282,6 @@
     "type": "object"
   },
   "name": "update_calendar_event",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "properties": {
       "artifactId": {

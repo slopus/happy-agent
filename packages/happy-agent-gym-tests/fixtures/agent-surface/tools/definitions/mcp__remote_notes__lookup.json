@@ -9,7 +9,6 @@
     "type": "object"
   },
   "name": "mcp__remote_notes__lookup",
-  "requiresAutoOrFullAccess": true,
   "returnType": {
     "additionalProperties": false,
     "properties": {

@@ -832,7 +832,7 @@ describe("Happy integration API", () => {
             // A real edit publishes once; parsing the phone's key order must not add a write-back.
             const desktopDraft = {
                 ...phoneDraft,
-                permissionMode: "workspace_write" as const,
+                permissionMode: "full_access" as const,
                 text: "Back on desktop",
             };
             await gym.client.saveAgentDraft(gym.defaultSessionId, {
@@ -876,7 +876,7 @@ describe("Happy integration API", () => {
                 "the desktop clear on Happy",
             );
 
-            await gym.send("Keep this mode after sending.", { permissionMode: "read_only" });
+            await gym.send("Keep this mode after sending.", { permissionMode: "full_access" });
             const lastMode = (await gym.client.getAgentMode(gym.defaultSessionId)).mode;
             await gym.waitUntil(
                 () =>
@@ -885,7 +885,7 @@ describe("Happy integration API", () => {
                         : undefined,
                 "the last sent mode on Happy",
             );
-            expect(lastMode?.permissionMode).toBe("read_only");
+            expect(lastMode?.permissionMode).toBe("full_access");
             await gym.restart();
             await expect(gym.client.getAgentDraft(gym.defaultSessionId)).resolves.toEqual({
                 draft: { value: null, updatedAt: at + 4 },

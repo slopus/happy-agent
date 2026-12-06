@@ -33,7 +33,6 @@ export function codexWebSearchTool(
         returnType: searchAnswerSchema,
         durable: false,
         reloadable: true,
-        requiresAutoOrFullAccess: true,
         shouldReviewInAutoMode: () => true,
         describeAutoPermissionAction: ({ query }) =>
             `searching the web through Codex for "${query}". Access: external provider network`,

@@ -15,11 +15,7 @@ import {
     type AgentSystemRef,
     type AnyAgentTool,
 } from "@slopus/happy-agent-base";
-import {
-    messageModeSchema,
-    stripMediaLayoutBlocks,
-    type MessageMode,
-} from "@slopus/happy-agent-client";
+import { stripMediaLayoutBlocks, type MessageMode } from "@slopus/happy-agent-client";
 import type { SessionInputBlock } from "@slopus/happy-providers";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
@@ -132,6 +128,7 @@ import { denyExportedBotUserTool } from "./tools/deny_exported_bot_user.js";
 import { getExportedBotStatusTool } from "./tools/get_exported_bot_status.js";
 import { removeExportedBotTool } from "./tools/remove_exported_bot.js";
 import { requireDurableCommit } from "../impl/durableCommit.js";
+import { acceptedMessageModeSchema } from "../impl/permissionModes.js";
 
 /** The one route a bridge uses. */
 export const EXPORTED_BOT_CONNECT_PATH = "/v0/exported-bots/connect";
@@ -1319,7 +1316,7 @@ export class ExportedBotsModule implements AgentModule {
             // The conversation keeps the model it has, and returns to the guest permission mode
             // even when the user chose another one for a message of their own.
             const lastMode = existingConfig.metadata?.["lastMode"];
-            if (Value.Check(messageModeSchema, lastMode)) {
+            if (Value.Check(acceptedMessageModeSchema, lastMode)) {
                 mode = { ...lastMode, permissionMode: GUEST_PERMISSION_MODE };
                 if (
                     lastMode.permissionMode !== GUEST_PERMISSION_MODE ||
@@ -1635,7 +1632,7 @@ export class ExportedBotsModule implements AgentModule {
         const models = this.#config.models;
         const parent = await this.#requireAgents().config(ctx, botAgentId);
         const lastMode = parent?.metadata?.["lastMode"];
-        const inherited = Value.Check(messageModeSchema, lastMode) ? lastMode : undefined;
+        const inherited = Value.Check(acceptedMessageModeSchema, lastMode) ? lastMode : undefined;
         const match =
             inherited === undefined
                 ? undefined

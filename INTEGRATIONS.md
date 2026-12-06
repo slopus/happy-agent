@@ -51,8 +51,8 @@ conversation contents are deliberately excluded.
 
 The capability contract reports that Happy Agent supports text, steering, images,
 model selection, reasoning selection, permission selection, and abort. Happy Agent
-publishes its native `auto`, `workspace_write`, `read_only`, and `full_access`
-mode IDs. Each mode includes a Happy Agent-owned visible name and description plus a
+publishes its native `auto` and `full_access` mode IDs, and runs a removed
+`read_only` or `workspace_write` that an older Happy client still sends as `auto`. Each mode includes a Happy Agent-owned visible name and description plus a
 semantic `kind` (`default`, `read-only`, `safe-yolo`, or `yolo`) that Happy can
 use for its icon, color, and risk indication without owning Happy Agent's security
 semantics. Happy's
@@ -135,25 +135,13 @@ sent back in place of `code`.
         {
             "code": "auto",
             "value": "Auto",
-            "description": "Uses the workspace sandbox and asks before actions that need full access.",
+            "description": "Uses the workspace sandbox and reviews actions that need full access.",
             "kind": "safe-yolo"
-        },
-        {
-            "code": "workspace_write",
-            "value": "Workspace write",
-            "description": "Allows workspace changes while blocking shell network and outside writes.",
-            "kind": "default"
-        },
-        {
-            "code": "read_only",
-            "value": "Read only",
-            "description": "Allows inspection without workspace changes or shell network access.",
-            "kind": "read-only"
         },
         {
             "code": "full_access",
             "value": "Full access",
-            "description": "Removes Happy Agent filesystem, shell, and network restrictions.",
+            "description": "Removes Happy Agent's filesystem, shell, and network restrictions.",
             "kind": "yolo"
         }
     ],
