@@ -64,7 +64,8 @@ export interface AcpConfigOptionValue {
     readonly value: string | boolean;
     /**
      * Set when the turn must not run without this value: the reason it fails, when the agent
-     * does not advertise the value or its options do not show it selected after setting it.
+     * does not advertise the option, or its options do not show the value selected after setting
+     * it. The agent itself decides whether it takes the value and may refuse with its own reason.
      */
     readonly required?: string;
 }

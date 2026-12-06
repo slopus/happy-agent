@@ -41,8 +41,11 @@ interface CodexModel {
 const THREAD_TIER = "thread";
 /** Codex's own name for its default speed, which any model it lists speeds for accepts. */
 const STANDARD_TIER = "default";
+/** Why a chosen speed is refused: this Codex reports none for the model, or not this one. */
+const SPEEDS_UNREPORTED =
+    "This Codex doesn't report speeds for this model. Send without a chosen speed to run at Codex's own speed.";
 const SPEED_UNAVAILABLE =
-    "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
+    "Codex doesn't offer this speed for this model. Choose another speed, or none to run at Codex's own speed.";
 
 interface CodexThread {
     readonly cwd: string;
@@ -214,9 +217,7 @@ class CodexAppServer implements AcpAgentConnection {
         if (params.configId === "model") thread.model = value;
         if (params.configId === "reasoning_effort") thread.effort = value;
         if (params.configId === "service_tier") {
-            if (value !== THREAD_TIER && !(await this.#turnTiers(thread)).includes(value)) {
-                throw new Error(SPEED_UNAVAILABLE);
-            }
+            if (value !== THREAD_TIER) await this.#requireTier(thread, value);
             thread.serviceTier = value === THREAD_TIER ? undefined : value;
         }
         if (params.configId === "mode" && (MODES as readonly string[]).includes(value)) {
@@ -230,9 +231,7 @@ class CodexAppServer implements AcpAgentConnection {
         if (thread.turn !== undefined) throw new Error("A Codex turn is already running.");
         // A speed chosen for another model is never sent with this one.
         const serviceTier = thread.serviceTier;
-        if (serviceTier !== undefined && !(await this.#turnTiers(thread)).includes(serviceTier)) {
-            throw new Error(SPEED_UNAVAILABLE);
-        }
+        if (serviceTier !== undefined) await this.#requireTier(thread, serviceTier);
         const ended = new Promise<acp.PromptResponse>((resolve, reject) => {
             thread.turn = { id: undefined, resolve, reject, usage: undefined };
         });
@@ -371,6 +370,13 @@ class CodexAppServer implements AcpAgentConnection {
                 options: MODES.map((mode) => ({ value: mode, name: mode })),
             },
         ] as acp.SessionConfigOption[];
+    }
+
+    /** Refuse a speed the thread's model may not ask for, saying why. */
+    async #requireTier(thread: CodexThread, tier: string): Promise<void> {
+        const tiers = await this.#turnTiers(thread);
+        if (tiers.includes(tier)) return;
+        throw new Error(tiers.length === 0 ? SPEEDS_UNREPORTED : SPEED_UNAVAILABLE);
     }
 
     /**

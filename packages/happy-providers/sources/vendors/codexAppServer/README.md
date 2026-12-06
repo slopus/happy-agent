@@ -5,14 +5,16 @@ Drives Codex through `codex app-server` (JSON-RPC over stdio) and presents it to
 
 - Sessions are threads (`thread/start`, `thread/resume`); prompts are `turn/start` with the
   selected model, effort and sandbox policy, and `serviceTierForTurn` when a speed was chosen:
-  `default` for explicit Standard or a speed Codex reported for the model. A Codex whose
-  `model/list` has no `serviceTiers` field is not asked for any speed. Without one (Auto) the turn runs at the thread's own speed, whatever Codex was
+  `default` for explicit Standard, or a speed Codex reported for the model. Without a chosen
+  speed (Auto) nothing is sent and the turn runs at the thread's own speed, whatever Codex was
   configured with.
 - `steer` is `turn/steer` against the running turn; `cancel` is `turn/interrupt`.
-- Models, efforts and speeds come from `model/list` (`serviceTiers`). The
-  `service_tier` option offers `default` and the speeds Codex reported for the thread's model, and a turn
-  whose chosen speed the model lacks is refused before it starts. A failed `model/list` stands
-  for a minute, then Codex is asked again.
+- Models, efforts and speeds come from `model/list`. A model takes a speed only when its entry
+  carries the `serviceTiers` field, even an empty one: then `default` and the speeds listed there.
+  Without the field (an older Codex) no speed is accepted, not even `default`. A chosen speed
+  the model cannot take is refused before the turn starts, saying whether this Codex reports no
+  speeds or the model lacks that one. A failed `model/list` stands for a minute, then Codex is
+  asked again.
 - Happy tools are an `mcp_servers` entry in the thread config, pre-approved; command and file
   approvals go to the client's `requestPermission`.
 

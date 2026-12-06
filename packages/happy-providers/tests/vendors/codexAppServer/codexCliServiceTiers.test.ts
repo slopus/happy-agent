@@ -241,6 +241,57 @@ describe("Codex CLI speed", () => {
         ).toEqual([["gpt-6.2-sol", undefined]]);
     }, 30_000);
 
+    it("says why a chosen speed was refused without blaming the account or naming Regular", async () => {
+        const refusal = async (models: readonly object[], model: string, serviceTier: string) => {
+            const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+            const { connect } = start(directory, { SCRIPTED_CODEX_MODELS: JSON.stringify(models) });
+            const provider = new AcpProvider({
+                connect,
+                stateDirectory: join(directory, "state"),
+                environment: () => ({ cwd: directory, permissionMode: "auto" }),
+                profile: codexCliAgent.profile,
+            });
+            const session = await provider.session("agent-1", {
+                instructions: "Be Happy.",
+                tools: [],
+            });
+            sessions.push(session);
+            const ctx = withLifetime(
+                createRootContext().named("codex-cli-tiers-test"),
+                new AbortController().signal,
+            );
+            for await (const event of session.run(ctx, {
+                context: {
+                    instructions: "Be Happy.",
+                    messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+                },
+                model,
+                serviceTier,
+            })) {
+                if (event.type === "done")
+                    return event.state === "error" ? event.message : undefined;
+            }
+            return undefined;
+        };
+        const older = MODELS.map(
+            ({ serviceTiers: _tiers, additionalSpeedTiers: _speeds, ...model }) => model,
+        );
+
+        const unreported = await refusal(older, "codex-cli/gpt-6.2-sol", "default");
+        expect(unreported).toContain(
+            "This Codex doesn't report speeds for this model. Send without a chosen speed to run at Codex's own speed.",
+        );
+        const lacking = await refusal(MODELS, "codex-cli/gpt-6-luna", "priority");
+        expect(lacking).toContain(
+            "Codex doesn't offer this speed for this model. Choose another speed, or none to run at Codex's own speed.",
+        );
+        const notRouted = await refusal(MODELS, "codex-cli/gpt-6.2-sol", "ultrafast");
+        expect(notRouted).toContain("Happy doesn't offer this speed through Codex CLI.");
+        for (const message of [unreported, lacking, notRouted]) {
+            expect(message).not.toMatch(/account|Regular/u);
+        }
+    }, 30_000);
+
     it("asks Codex for its models again a minute after a failed answer, also in a resumed session", async () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));

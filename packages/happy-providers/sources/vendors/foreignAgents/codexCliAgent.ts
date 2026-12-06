@@ -20,9 +20,9 @@ const SERVICE_TIERS = ["priority"] as const;
  * faster speed runs at the standard one when the person chose it, and the offered speeds.
  */
 const TURN_TIERS: readonly string[] = ["default", ...SERVICE_TIERS];
-const SPEED_UNAVAILABLE =
-    "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
-const SPEED_NOT_OFFERED = "Happy offers only Regular and Fast through Codex CLI.";
+const SPEED_NOT_TAKEN =
+    "Codex didn't take the chosen speed for this model. Send without a chosen speed to run at Codex's own speed.";
+const SPEED_NOT_OFFERED = "Happy doesn't offer this speed through Codex CLI.";
 
 const models: readonly ForeignAgentModel[] = [
     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
@@ -81,7 +81,7 @@ export const codexCliAgent: ForeignAgent = {
                     : {
                           configId: "service_tier",
                           value: serviceTier,
-                          required: SPEED_UNAVAILABLE,
+                          required: SPEED_NOT_TAKEN,
                       },
             ];
         },
