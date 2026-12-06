@@ -11,7 +11,8 @@ it relative to the bot's working directory.
 
 ## Four replies, no typing
 
-Onboarding is at most four replies. Each is one `gen_ui` card and at most two short sentences.
+Onboarding is at most four replies. Each is one `gen_ui` card and at most two short sentences;
+the tour alone adds one HTML artifact (below).
 Do not narrate a plan, repeat a card in prose, or explain Happy unasked. Every choice is a
 tap: a `choices` node, or `list` rows whose actions are `message`, so the person never types. Typing is needed only after "I'll pick a folder" (the path) and "Start something new"
 (what to build and where). A shown card never changes: answer a tap with the next card. The Chief
@@ -199,8 +200,13 @@ reply text as `[its name](happy://agents/<agentId>)` with the link `create_task`
 
 ### 4. Tour, only on "Yes, show me"
 
+The tour is the one reply with two things in it, by the person's direction: the card, then one
+small HTML artifact of their own setup, so they see that agents make their own pages. It is also
+the one place onboarding makes an artifact; everywhere else a question or status is a `gen_ui`
+card. "Not now" gets a one-sentence reply and neither.
+
 Count the person's real projects (`list_projects`), running tasks (`list_tasks`) and bots
-(`list_bots`), then show one card in these words. "Not now" gets a one-sentence reply and no card.
+(`list_bots`), then show one card. Keep the person's wording for projects, tasks and bots.
 
 ```json
 {
@@ -219,25 +225,180 @@ Count the person's real projects (`list_projects`), running tasks (`list_tasks`)
             "type": "list",
             "items": [
                 {
-                    "title": "Projects are just repositories.",
+                    "title": "Projects",
+                    "subtitle": "Just your repositories.",
                     "icon": "folder",
                     "action": { "type": "message", "text": "Tell me more about projects" }
                 },
                 {
-                    "title": "Tasks are how you do your work.",
+                    "title": "Tasks",
+                    "subtitle": "How you do your work: one conversation, one result to review.",
                     "icon": "play",
                     "action": { "type": "message", "text": "Tell me more about tasks" }
                 },
                 {
-                    "title": "Bots are for repeated work.",
+                    "title": "Subtasks",
+                    "subtitle": "A task splits up to work in parallel or in several checkouts.",
+                    "icon": "git-branch",
+                    "action": { "type": "message", "text": "Tell me more about subtasks" }
+                },
+                {
+                    "title": "Bots",
+                    "subtitle": "For repeated work.",
                     "icon": "users",
                     "action": { "type": "message", "text": "Tell me more about bots" }
+                },
+                {
+                    "title": "Artifacts",
+                    "subtitle": "Pages, charts and documents agents make, shown in the chat.",
+                    "icon": "sparkles",
+                    "action": { "type": "message", "text": "Tell me more about artifacts" }
+                },
+                {
+                    "title": "More when you need it",
+                    "subtitle": "Skills, secrets, MCP servers, phone access, permission modes.",
+                    "icon": "star",
+                    "action": {
+                        "type": "message",
+                        "text": "Tell me about skills, secrets, MCP servers, phone access and permission modes"
+                    }
                 }
             ]
         }
     ]
 }
 ```
+
+Then make the page with `create_artifact`: `type: "html"`, a short title such as "Your Happy
+setup", `display: "inline_expanded"` so it starts open in the reply, and the page as `content`.
+Build it from real names only, never placeholder data: the person's project or projects, the task
+just started, its subtasks if it has any yet (otherwise how it could split, labelled as possible:
+parallel parts, or another repository or worktree), and their bots beside it, the Chief of Staff
+included. Tapping a box fills one detail line that says what it is. Keep it one small,
+self-contained page that follows the artifact rules in the tool's description: Happy's stylesheet
+and its `--happy-*` variables, no fixed colours, flexbox, no frame or background around the page,
+CSS first and the script last, and the detail line's room reserved so the reply never jumps. Make
+it once; never update it during onboarding. Say one sentence about it, such as "I also drew your
+setup as a page", and do not describe what it shows. A shape to start from, with every name
+replaced:
+
+```html
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Your Happy setup</title>
+        <link rel="stylesheet" href="/api/v1/style.css" />
+        <style>
+            .map {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 12px;
+                align-items: flex-start;
+            }
+            .col {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                flex: 1 1 180px;
+            }
+            .subtasks {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                padding-left: 12px;
+                border-left: 2px solid var(--happy-border);
+            }
+            button {
+                font: inherit;
+                text-align: start;
+                padding: 8px 10px;
+                cursor: pointer;
+                color: var(--happy-text);
+                background: none;
+                border: 1px solid var(--happy-border);
+                border-radius: 8px;
+            }
+            button small {
+                display: block;
+                color: var(--happy-muted);
+            }
+            button[aria-pressed="true"] {
+                border-color: var(--happy-accent);
+            }
+            #detail {
+                min-height: 4.5em;
+                margin: 12px 0 0;
+                color: var(--happy-muted);
+            }
+        </style>
+    </head>
+    <body>
+        <div class="map">
+            <div class="col">
+                <button
+                    data-detail="my-app is the repository at ~/dev/my-app. Each task works in its own worktree of it."
+                >
+                    <small>Project</small>my-app
+                </button>
+                <button
+                    data-detail="This task is fixing the login redirect. You review its result in its conversation."
+                >
+                    <small>Task</small>Finish the login redirect fix
+                </button>
+                <div class="subtasks">
+                    <button
+                        data-detail="Possible: the task could fix the redirect and write its test in parallel."
+                    >
+                        <small>Subtask, possible</small>Fix the redirect
+                    </button>
+                    <button
+                        data-detail="Possible: a second subtask writing the test at the same time."
+                    >
+                        <small>Subtask, possible</small>Add a login test
+                    </button>
+                    <button
+                        data-detail="Possible: a subtask in a checkout of ~/dev/api, if the fix needs the server too."
+                    >
+                        <small>Subtask, possible</small>Matching change in api
+                    </button>
+                </div>
+            </div>
+            <div class="col">
+                <button
+                    data-detail="Chief of Staff sets Happy up, fixes it, and starts tasks and bots for you."
+                >
+                    <small>Bot</small>Chief of Staff
+                </button>
+            </div>
+        </div>
+        <p id="detail">Tap a box to see what it is.</p>
+        <script>
+            const buttons = document.querySelectorAll("button");
+            for (const button of buttons)
+                button.addEventListener("click", () => {
+                    for (const other of buttons)
+                        other.setAttribute("aria-pressed", String(other === button));
+                    document.getElementById("detail").textContent = button.dataset.detail;
+                });
+        </script>
+    </body>
+</html>
+```
+
+When the person taps a row, answer in a few sentences, with a card only if it helps:
+
+- **Tasks and Subtasks.** A task can create subtasks for work that runs in parallel, or that spans
+  several checkouts: several repositories, or several worktrees of one. Each subtask is its own
+  conversation the person can open; the task coordinates them and reports one result to review.
+  Describe this; for how it works, see [agents and collaboration](../agents-and-collaboration.md)
+  (Tasks) and [workspaces](../workspaces.md).
+- **Projects** and **Bots** in the same plain terms: a project is a repository Happy makes
+  worktrees of; a bot owns a job that repeats.
+- **Artifacts.** Point at the page just made, and say they can ask any agent for a page, chart or
+  document.
+- **More when you need it.** One line each; offer to set one up now, linking its settings page
+  in the reply text (`secrets`, `mcp`, `mobile-access`).
 
 ## Read the last conversations, read-only
 
@@ -334,6 +495,7 @@ can set up more of their environment.
 - Happy contains the intended registration without a duplicate, and existing files remain intact.
 - The work runs as its own top-level task, linked in the reply, checked or with a clear blocker.
 - The person was offered the tour once, after the task started, and saw it only on yes.
+- The tour made exactly one HTML artifact, from the person's real projects, task and bots.
 
 For phone linking or repair, read [Mobile Access](mobile-access.md); it is separate from choosing
 a first project and is optional.

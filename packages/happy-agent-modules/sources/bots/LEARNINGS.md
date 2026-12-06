@@ -128,8 +128,13 @@ settled the flow: at most four replies, each one `gen_ui` card and at most two s
 and every choice a tap. First "Happy is connected" (what `agent_options` and the config show),
 then, only after the person taps "Find what I'm working on", the project their last 12 Claude
 Code and Codex conversations point to with first tasks grounded in them, then the picked work
-started as a top-level task with `create_task`, then a tour only on yes, in his words: projects
-are just repositories, tasks are how you do your work, bots are for repeated work. Reading
+started as a top-level task with `create_task`, then a tour only on yes. Kirill found a tour of
+projects, tasks and bots too simple: it now also covers subtasks (a task splitting up to work in
+parallel or across several checkouts), artifacts, and the things needed later (skills, secrets,
+MCP servers, phone access, permission modes), keeping his words: projects are just repositories,
+tasks are how you do your work, bots are for repeated work. Beside the tour card the Chief of
+Staff makes one small HTML artifact of the person's own setup, so they see agents make their own
+pages; it is the one reply with two things in it and the one artifact onboarding makes. Reading
 conversations is deliberate and bounded: the tap is the consent, and the recipe helper returns
 only short excerpts of the person's own first and last prompts. When the person has several
 options, they are tappable rows that send the answer (`choices`, or `list` rows with `message`
