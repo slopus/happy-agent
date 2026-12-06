@@ -132,9 +132,12 @@ started as a top-level task with `create_task`, then a tour only on yes. Kirill 
 projects, tasks and bots too simple: it now also covers subtasks (a task splitting up to work in
 parallel or across several checkouts), artifacts, and the things needed later (skills, secrets,
 MCP servers, phone access, permission modes), keeping his words: projects are just repositories,
-tasks are how you do your work, bots are for repeated work. Beside the tour card the Chief of
-Staff makes one small HTML artifact of the person's own setup, so they see agents make their own
-pages; it is the one reply with two things in it and the one artifact onboarding makes. Reading
+tasks are how you do your work, bots are for repeated work. The tour rows are information, not a
+choice, so they carry no actions ("they can just ask if they have a question"). The Chief of Staff
+is a bot and is counted, so a fresh installation shows one bot, and the Bots row says it is me.
+Beside the card the Chief of Staff makes one HTML artifact, a small Snake game written out in the
+recipe, to show what an agent-made page can do; a diagram of the person's setup was tried first
+and found ugly. It is the one reply with two things in it and the one artifact onboarding makes. Reading
 conversations is deliberate and bounded: the tap is the consent, and the recipe helper returns
 only short excerpts of the person's own first and last prompts. When the person has several
 options, they are tappable rows that send the answer (`choices`, or `list` rows with `message`
