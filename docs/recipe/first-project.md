@@ -9,14 +9,16 @@ Resolve this recipe beside the documentation README supplied in your environment
 `~/.happy/docs/recipe/` (or `HAPPY_HOME_DIR/docs/recipe/` for a custom Happy home). Do not look for
 it relative to the bot's working directory.
 
-## Four replies, no typing
+## Five replies at most, no typing
 
-Onboarding is at most four replies. Each is one `gen_ui` card and at most two short sentences;
-the tour alone adds one HTML artifact (below).
-Do not narrate a plan, repeat a card in prose, or explain Happy unasked. Every choice is a
-tap: a `choices` node, or `list` rows whose actions are `message`, so the person never types. Rows
-that only inform, like the tour's, are not a choice and carry no action. Typing is needed only after "I'll pick a folder" (the path) and "Start something new"
-(what to build and where). A shown card never changes: answer a tap with the next card. The Chief
+Onboarding is at most five replies: connected, what you're working on, task started, how Happy
+works, and the artifact demo; the last two are optional. Each of the first four is one `gen_ui`
+card and at most two short sentences; the demo is one sentence and one HTML artifact, no card.
+Do not narrate a plan, repeat a card in prose, or explain Happy unasked. Every choice is a tap: a
+`choices` node, or `list` rows whose actions are `message`, so the person never types. Rows that
+only inform, like those in "How Happy works", are not a choice and carry no action. Typing is
+needed only after "I'll pick a folder" (the path) and "Start something new" (what to build and
+where). A shown card never changes: answer a tap with the next card. The Chief
 of Staff's instructions carry the shapes; [genui/USAGE.md](../genui/USAGE.md) and
 `genui/components/<type>.md` have every prop. The examples below compile as written; replace their
 values with real ones.
@@ -183,11 +185,11 @@ On a pick, register the project and start the task (below), then show:
         {
             "type": "choices",
             "layout": "chips",
-            "prompt": "Want the parts of Happy explained?",
+            "prompt": "Want to learn more about how Happy works?",
             "options": [
                 {
                     "label": "Yes, show me",
-                    "action": { "type": "message", "text": "Yes, show me the parts of Happy" }
+                    "action": { "type": "message", "text": "Yes, show me how Happy works" }
                 },
                 { "label": "Not now", "action": { "type": "message", "text": "Not now" } }
             ]
@@ -199,18 +201,12 @@ On a pick, register the project and start the task (below), then show:
 A chat card cannot open a task: its `open` action takes only HTTPS URLs. Link the task in the
 reply text as `[its name](happy://agents/<agentId>)` with the link `create_task` returns.
 
-### 4. Tour, only on "Yes, show me"
+### 4. How Happy works, only on "Yes, show me"
 
-The tour is the one reply with two things in it, by the person's direction: the card, then one
-small HTML artifact, a Snake game, so they see what a page an agent makes can do. It is also the
-one place onboarding makes an artifact; everywhere else a question or status is a `gen_ui` card.
-"Not now" gets a one-sentence reply and neither.
-
-Count the person's real projects (`list_projects`), running tasks (`list_tasks`) and active bots
-(`list_bots`, leaving out archived ones). `list_bots` includes the Chief of Staff, which is a bot,
-so the count is never 0. Then show one card. Keep the person's wording for projects, tasks and
-bots. The rows are information, not a choice, so they carry no actions: the person asks if they
-want to know more.
+One card, nothing else; "Not now" gets a one-sentence reply and no card. Keep the person's wording
+for projects, tasks and bots. The Chief of Staff is a bot, so the Bots row says they already have
+one. The rows are information, not a choice, so they carry no actions: the person asks if they
+want to know more. The one thing to tap is the card's button.
 
 ```json
 {
@@ -218,14 +214,6 @@ want to know more.
     "title": "How Happy works",
     "subtitle": "Ask me about any of these",
     "children": [
-        {
-            "type": "row",
-            "children": [
-                { "type": "stat", "label": "Projects", "value": "1" },
-                { "type": "stat", "label": "Running tasks", "value": "1" },
-                { "type": "stat", "label": "Bots", "value": "1" }
-            ]
-        },
         {
             "type": "list",
             "items": [
@@ -247,7 +235,7 @@ want to know more.
                 },
                 {
                     "title": "Artifacts",
-                    "subtitle": "Pages, charts and games agents make, shown in the chat. Try the game below.",
+                    "subtitle": "Pages, charts and games agents make, shown right in the chat.",
                     "icon": "sparkles"
                 },
                 {
@@ -257,14 +245,39 @@ want to know more.
                 }
             ]
         }
+    ],
+    "actions": [
+        {
+            "type": "button",
+            "label": "Show me an artifact",
+            "action": { "type": "message", "text": "Show me an artifact" }
+        }
     ]
 }
 ```
 
+If the person asks about one of them, answer in a few sentences, with a card only if it helps:
+
+- **Tasks and Subtasks.** A task can create subtasks for work that runs in parallel, or that spans
+  several checkouts: several repositories, or several worktrees of one. Each subtask is its own
+  conversation the person can open; the task coordinates them and reports one result to review.
+  Describe this; for how it works, see [agents and collaboration](../agents-and-collaboration.md)
+  (Tasks) and [workspaces](../workspaces.md).
+- **Projects** and **Bots** in the same plain terms: a project is a repository Happy makes
+  worktrees of; a bot owns a job that repeats, and the Chief of Staff is one.
+- **Artifacts.** Say they can ask any agent for a page, chart or document, and offer the demo
+  below if they have not seen it.
+- **More when you need it.** One line each; offer to set one up now, linking its settings page
+  in the reply text (`secrets`, `mcp`, `mobile-access`).
+
+### 5. Artifact demo, only on "Show me an artifact"
+
+When the person taps the button, or asks to see an artifact, reply with exactly this sentence and
+no card: "Our artifacts are pretty cool: they can render HTML inline, and they're interactive!"
 Then make the game with `create_artifact`: `type: "html"`, the title "Snake",
 `display: "inline_expanded"` so it starts open in the reply, and this page as `content`, as
-written. Do not invent another game or change it to fit the setup. Make it once and never update
-it during onboarding. Say one sentence about it: "Click the board, then use the arrow keys."
+written. Do not invent another game or change it. It is the only artifact onboarding makes, by the
+person's direction: make it once and never update it. The page's own hint says how to play.
 A canvas in an artifact must size its backing store by `devicePixelRatio`, as this one does, or it
 looks blurry on a retina screen.
 
@@ -335,19 +348,6 @@ looks blurry on a retina screen.
   draw();
 </script>
 ```
-
-If the person asks about one of them, answer in a few sentences, with a card only if it helps:
-
-- **Tasks and Subtasks.** A task can create subtasks for work that runs in parallel, or that spans
-  several checkouts: several repositories, or several worktrees of one. Each subtask is its own
-  conversation the person can open; the task coordinates them and reports one result to review.
-  Describe this; for how it works, see [agents and collaboration](../agents-and-collaboration.md)
-  (Tasks) and [workspaces](../workspaces.md).
-- **Projects** and **Bots** in the same plain terms: a project is a repository Happy makes
-  worktrees of; a bot owns a job that repeats, and the Chief of Staff is one.
-- **Artifacts.** Point at the game, and say they can ask any agent for a page, chart or document.
-- **More when you need it.** One line each; offer to set one up now, linking its settings page
-  in the reply text (`secrets`, `mcp`, `mobile-access`).
 
 ## Read the last conversations, read-only
 
@@ -443,9 +443,9 @@ can set up more of their environment.
 - The person picked one project and one task, or explicitly chose a new project.
 - Happy contains the intended registration without a duplicate, and existing files remain intact.
 - The work runs as its own top-level task, linked in the reply, checked or with a clear blocker.
-- The person was offered the tour once, after the task started, and saw it only on yes.
-- The tour made exactly one HTML artifact, the Snake page as written, and counted the Chief of
-  Staff among the bots.
+- The person was offered "How Happy works" once, after the task started, and saw it only on yes.
+- The Snake page, as written, was made only on "Show me an artifact", and is the only artifact
+  onboarding made.
 
 For phone linking or repair, read [Mobile Access](mobile-access.md); it is separate from choosing
 a first project and is optional.

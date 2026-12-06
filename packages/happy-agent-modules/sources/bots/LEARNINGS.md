@@ -121,33 +121,37 @@ by habit and the step showed as failed before it recovered. The prompt now says 
 `rg`: list the directory with `ls` first, use `rg` only after `command -v rg` finds it, and fall
 back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
 
-## Onboarding is four card replies, and nobody types
+## Onboarding is a few card replies, and nobody types
 
 Onboarding took four turns with three typed answers, and the Chief of Staff over-explained. Kirill
-settled the flow: at most four replies, each one `gen_ui` card and at most two short sentences,
-and every choice a tap. First "Happy is connected" (what `agent_options` and the config show),
-then, only after the person taps "Find what I'm working on", the project their last 12 Claude
-Code and Codex conversations point to with first tasks grounded in them, then the picked work
-started as a top-level task with `create_task`, then a tour only on yes. Kirill found a tour of
-projects, tasks and bots too simple: it now also covers subtasks (a task splitting up to work in
-parallel or across several checkouts), artifacts, and the things needed later (skills, secrets,
-MCP servers, phone access, permission modes), keeping his words: projects are just repositories,
-tasks are how you do your work, bots are for repeated work. The tour rows are information, not a
-choice, so they carry no actions ("they can just ask if they have a question"). The Chief of Staff
-is a bot and is counted, so a fresh installation shows one bot, and the Bots row says it is me.
-Beside the card the Chief of Staff makes one HTML artifact, a small Snake game written out in the
-recipe, to show what an agent-made page can do; a diagram of the person's setup was tried first
-and found ugly. It is the one reply with two things in it and the one artifact onboarding makes.
+settled the flow: each reply one `gen_ui` card and at most two short sentences, and every choice a
+tap. First "Happy is connected" (what `agent_options` and the config show), then, only after the
+person taps "Find what I'm working on", the project their last 12 Claude Code and Codex
+conversations point to with first tasks grounded in them, then the picked work started as a
+top-level task with `create_task`. Reading conversations is deliberate and bounded: the tap is the
+consent, and the recipe helper returns only short excerpts of the person's own first and last
+prompts. When the person has several options, they are tappable rows that send the answer
+(`choices`, or `list` rows with `message` actions), never a question to type; rows that only
+inform carry no action.
+
+Two optional replies follow. On "Yes, show me", "How Happy works" is one card of six rows:
+projects, tasks, subtasks (a task splitting up to work in parallel or across several checkouts),
+bots, artifacts, and the things needed later (skills, secrets, MCP servers, phone access,
+permission modes), keeping Kirill's words: projects are just repositories, tasks are how you do
+your work, bots are for repeated work. The rows inform and carry no actions ("they can just ask if
+they have a question"). The Chief of Staff is a bot, so the Bots row says they already have one. A
+row of project, task and bot counts was dropped as pointless. The card's one button, "Show me an
+artifact", leads to the demo: one sentence and a small Snake game written out in the recipe, the
+only artifact onboarding makes. The game is its own step behind a button because the person wanted
+it there rather than beside the card; a diagram of the person's setup was tried first and found
+ugly.
+
 The game moves one cell per 110 ms step, drawn as square rounded cells, because that is the feel
 Kirill wants; a version whose snake glided between cells was sharp but rejected for its feel. Its
 canvas backing store is sized in device pixels, each cell a whole number of them, and checked on
 every draw and window resize: a fixed 480×320 store stretched by CSS made the first page look
 muddy on a retina screen. The recipe says any canvas in an artifact must be sized by
-`devicePixelRatio`. Reading
-conversations is deliberate and bounded: the tap is the consent, and the recipe helper returns
-only short excerpts of the person's own first and last prompts. When the person has several
-options, they are tappable rows that send the answer (`choices`, or `list` rows with `message`
-actions), never a question to type.
+`devicePixelRatio`.
 
 `gen_ui` is a deferred tool and its component pages are files, so a first card used to cost a
 tool search and several reads, and the model fell back to prose. The Chief of Staff prompt carries
