@@ -1,7 +1,10 @@
 import { extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+    StreamableHTTPClientTransport,
+    StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
     CancelledNotificationSchema,
     ElicitRequestSchema,
@@ -44,11 +47,19 @@ export class McpClientConnection {
     /** The last time the server asked for a login, while connecting. */
     #challenge: McpNeedsAuthError | undefined;
     #connected = false;
+    /** Whether the HTTP server answered 404 to a request carrying this connection's session. */
+    #sessionExpired = false;
     /**
      * Called when a connected HTTP server starts refusing requests for want of a login, such as
      * after its token was revoked. The connection itself never starts a login.
      */
     onauthrequired: ((challenge: McpNeedsAuthError) => void) | undefined;
+    /**
+     * Called once when a connected HTTP server answers 404 to a request carrying its session ID,
+     * as the MCP specification has it do for a session it ended or forgot. The connection is
+     * unusable from then on: only a new connection, with a new `initialize`, starts a new session.
+     */
+    onsessionexpired: (() => void) | undefined;
 
     private constructor(name: string, config: ServerConfig, client: Client) {
         this.name = name;
@@ -127,7 +138,7 @@ export class McpClientConnection {
                     })
                   : new StreamableHTTPClientTransport(new URL(config.url), {
                         requestInit: { headers: httpHeaders(config) },
-                        fetch: connection.#watchChallenges(authorizedFetch ?? fetch),
+                        fetch: connection.#watchResponses(authorizedFetch ?? fetch),
                     });
         if (transport instanceof StdioClientTransport) {
             transport.stderr?.on("data", () => undefined);
@@ -149,8 +160,11 @@ export class McpClientConnection {
         }
     }
 
-    /** Note every 401, and every 403 for want of scope, the server answers with. */
-    #watchChallenges(fetchFn: FetchLike): FetchLike {
+    /**
+     * Note every 401, and every 403 for want of scope, the server answers with, and every 404 to a
+     * request that carried a session.
+     */
+    #watchResponses(fetchFn: FetchLike): FetchLike {
         return async (input, init) => {
             const response = await fetchFn(input, init);
             const challenge = authChallenge(response);
@@ -158,8 +172,25 @@ export class McpClientConnection {
                 if (this.#connected) this.onauthrequired?.(challenge);
                 else this.#challenge = challenge;
             }
+            if (
+                response.status === 404 &&
+                this.#connected &&
+                !this.#sessionExpired &&
+                new Headers(init?.headers).has("mcp-session-id")
+            ) {
+                this.#sessionExpired = true;
+                this.onsessionexpired?.();
+            }
             return response;
         };
+    }
+
+    /**
+     * Whether a request failed because the server no longer knows this connection's session. The
+     * server refused such a request without running it, so it may be sent again on a new session.
+     */
+    isSessionExpiry(error: unknown): boolean {
+        return this.#sessionExpired && error instanceof StreamableHTTPError && error.code === 404;
     }
 
     async callTool(

@@ -19,7 +19,9 @@ and process across catalogs. A failed server is reported as failed without preve
 servers or the daemon from starting. A server that fails to start, or stops later, is started again
 in the background while any catalog still uses it: first after one second, then with the delay
 doubling up to five minutes. A retry runs outside every request and reload, so a slow server never
-delays a turn. `reload_mcp_servers` reconciles the caller's workspace by
+delays a turn. An HTTP server that answers 404 for its session, because it ended or forgot it, gets
+a new connection and session at once, and the request it refused is sent once more on it; no other
+failure is ever sent again. `reload_mcp_servers` reconciles the caller's workspace by
 default and the user-wide catalog with `global = true`; `configure_mcp_server` updates one
 user-wide server, or with `scope = "folder"` one server in the caller's folder catalog, without
 exposing or replacing unrelated records and then performs the same online reconciliation of that

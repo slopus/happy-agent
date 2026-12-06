@@ -196,6 +196,19 @@ used. A reload that got there first, a released catalog, or shutdown closes the 
 instead. The retry is in-memory, like the connections it restores: after a restart, the initial
 reload starts every server again, so durable execution would add nothing.
 
+## A dropped session gets a new one, and only its refused request is sent again
+
+A Streamable HTTP server that ended or forgot its session, after a restart or an idle timeout,
+answers 404 to every request carrying the old `Mcp-Session-Id`. The connection kept that session
+forever, so every call to the server failed until the daemon restarted (issue #121). The MCP
+specification has the client start a new session with a fresh `initialize`. Now a 404 to a request
+that carried a session marks the connection's session as ended, and the module replaces that one
+pooled connection with a new one, once, however many requests saw the 404; a server that cannot
+start again is failed and retried like any other. A tool call, resource read, prompt, or resource
+or prompt listing refused that way is sent once more on the new session. That is the one failure
+repeated, because the server refused the request without running it: every other failure,
+including a timeout or a 5xx, reaches the agent, since a tool may already have acted.
+
 ## Elicitation must reach a person and nothing else
 
 A printer server that will not start a print without a person's approval never got one: every

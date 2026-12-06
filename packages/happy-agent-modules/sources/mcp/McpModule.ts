@@ -291,6 +291,8 @@ export class McpModule implements AgentModule {
     /** Bumped by every reload, so a server that changed its tools without saying so is listed again. */
     #toolGeneration = 0;
     readonly #retries = new Map<string, McpRetry>();
+    /** The new connection replacing each one whose session its server ended, started once. */
+    readonly #renewals = new WeakMap<McpClientConnection, Promise<McpClientConnection>>();
     /** Folder attachments in progress, one per agent, each in a lifetime of its own. */
     readonly #activations = new Map<string, McpActivation>();
     /** Agents with no working directory, which use only the user-wide catalog on this machine. */
@@ -1088,7 +1090,10 @@ export class McpModule implements AgentModule {
             ),
         };
         const raw = pageFrom(
-            await this.#allResources(ctx, this.#connection(agentId, normalized.server)),
+            await this.#onSession(
+                this.#connection(agentId, normalized.server),
+                async (connection) => await this.#allResources(ctx, connection),
+            ),
             normalized.cursor,
             normalized.limit,
             "resources",
@@ -1149,7 +1154,10 @@ export class McpModule implements AgentModule {
             ),
         };
         const raw = pageFrom(
-            await this.#allResourceTemplates(ctx, this.#connection(agentId, normalized.server)),
+            await this.#onSession(
+                this.#connection(agentId, normalized.server),
+                async (connection) => await this.#allResourceTemplates(ctx, connection),
+            ),
             normalized.cursor,
             normalized.limit,
             "resourceTemplates",
@@ -1185,7 +1193,10 @@ export class McpModule implements AgentModule {
             ),
         };
         const raw = pageFrom(
-            await this.#allPrompts(ctx, this.#connection(agentId, normalized.server)),
+            await this.#onSession(
+                this.#connection(agentId, normalized.server),
+                async (connection) => await this.#allPrompts(ctx, connection),
+            ),
             normalized.cursor,
             normalized.limit,
             "prompts",
@@ -1225,14 +1236,18 @@ export class McpModule implements AgentModule {
         if (policy !== undefined && !isMcpToolAllowed(policy, input.name)) {
             throw new Error(`The MCP tool "${input.name}" is disabled by the server policy.`);
         }
-        const raw = await this.#connection(agentId, input.server).callTool(
-            ctx,
-            input,
-            async (request, signal) =>
-                await handleMcpElicitation(
-                    input.server,
-                    request,
-                    this.#mcpUserInputService(ctx, agentId, input.server, signal),
+        const raw = await this.#onSession(
+            this.#connection(agentId, input.server),
+            async (connection) =>
+                await connection.callTool(
+                    ctx,
+                    input,
+                    async (request, signal) =>
+                        await handleMcpElicitation(
+                            input.server,
+                            request,
+                            this.#mcpUserInputService(ctx, agentId, input.server, signal),
+                        ),
                 ),
         );
         if (!Value.Check(mcpToolResultSchema, raw)) {
@@ -1255,10 +1270,13 @@ export class McpModule implements AgentModule {
         if (!Value.Check(mcpReadResourceInputSchema, input)) {
             throw new Error("MCP resource read input is invalid.");
         }
-        const connection = this.#connection(agentId, input.server);
-        const raw = await connection.client.readResource(
-            { uri: input.uri },
-            this.#requestOptions(ctx, connection.config.toolTimeoutMs),
+        const raw = await this.#onSession(
+            this.#connection(agentId, input.server),
+            async (connection) =>
+                await connection.client.readResource(
+                    { uri: input.uri },
+                    this.#requestOptions(ctx, connection.config.toolTimeoutMs),
+                ),
         );
         if (!Value.Check(mcpReadResourceResultSchema, raw)) {
             throw new Error("MCP server returned an invalid resource result.");
@@ -1280,13 +1298,16 @@ export class McpModule implements AgentModule {
         if (!Value.Check(mcpGetPromptInputSchema, input)) {
             throw new Error("MCP prompt input is invalid.");
         }
-        const connection = this.#connection(agentId, input.server);
-        const raw = await connection.client.getPrompt(
-            {
-                name: input.name,
-                ...(input.arguments === undefined ? {} : { arguments: input.arguments }),
-            },
-            this.#requestOptions(ctx, connection.config.toolTimeoutMs),
+        const raw = await this.#onSession(
+            this.#connection(agentId, input.server),
+            async (connection) =>
+                await connection.client.getPrompt(
+                    {
+                        name: input.name,
+                        ...(input.arguments === undefined ? {} : { arguments: input.arguments }),
+                    },
+                    this.#requestOptions(ctx, connection.config.toolTimeoutMs),
+                ),
         );
         if (!Value.Check(mcpGetPromptResultSchema, raw)) {
             throw new Error("MCP server returned an invalid prompt result.");
@@ -2062,8 +2083,78 @@ export class McpModule implements AgentModule {
             this.#recordStopped(connectionId, connection, "The MCP server stopped.");
         connection.onauthrequired = (challenge) =>
             this.#recordNeedsAuth(connectionId, connection, challenge);
+        connection.onsessionexpired = () => this.#renewSession(connectionId, connection);
         // Listed now, so the first turn that needs the tools usually finds them waiting.
         void this.#refreshTools(connection);
+    }
+
+    /**
+     * Send one request to a server, and send it once more on a new session if the server answered
+     * that it no longer knows the old one. Only that answer is safe to repeat: the server refused
+     * the request without running it. Every other failure, a tool's included, reaches the caller.
+     */
+    async #onSession<T>(
+        connection: McpClientConnection,
+        request: (connection: McpClientConnection) => Promise<T>,
+    ): Promise<T> {
+        try {
+            return await request(connection);
+        } catch (error) {
+            const renewal = connection.isSessionExpiry(error)
+                ? this.#renewals.get(connection)
+                : undefined;
+            if (renewal === undefined) throw error;
+            return await request(await renewal);
+        }
+    }
+
+    /**
+     * Replace a connection whose session its server ended with a new one, which initializes a new
+     * session. Every request that finds the old session gone waits for this one replacement. Like a
+     * retry, it connects outside the reload lock and is adopted only if the old connection is still
+     * the server's; a server that cannot start again is failed and retried in the background.
+     */
+    #renewSession(connectionId: string, connection: McpClientConnection): void {
+        if (this.#renewals.has(connection)) return;
+        const ctx = this.#serversLifetime();
+        const name = connection.name;
+        const renewal = (async () => {
+            const pooled = this.#pool.get(connectionId);
+            if (pooled?.state.kind !== "connected" || pooled.state.connection !== connection) {
+                throw new Error(`MCP server "${name}" ended its session.`);
+            }
+            const outcome = await this.#attempt(ctx, pooled.input);
+            return await this.#reloadLock.runInLock(ctx, async () => {
+                const current = this.#pool.get(connectionId);
+                if (
+                    this.#closed ||
+                    current?.state.kind !== "connected" ||
+                    current.state.connection !== connection ||
+                    current.references.size === 0
+                ) {
+                    if (outcome.kind === "connected") {
+                        await outcome.connection.close().catch(() => undefined);
+                    }
+                    throw new Error(`MCP server "${name}" ended its session.`);
+                }
+                this.#settle(connectionId, current, outcome);
+                this.#scheduleRetries();
+                void connection.close().catch(() => undefined);
+                if (outcome.kind === "connected") {
+                    ctx.log.info(`MCP server ${name} ended its session; started a new one.`);
+                    return outcome.connection;
+                }
+                throw new Error(
+                    outcome.kind === "needs_auth"
+                        ? needsAuthMessage(name, outcome.challenge)
+                        : `MCP server "${name}" ended its session and could not start a new one: ${outcome.failure}`,
+                );
+            });
+        })();
+        renewal.catch((error: unknown) => {
+            ctx.log.warn(errorMessage(error));
+        });
+        this.#renewals.set(connection, renewal);
     }
 
     /**
