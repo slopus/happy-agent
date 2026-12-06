@@ -2091,6 +2091,14 @@ Field groups:
   `serviceTiers` value. Clients display these labels and submit these IDs unchanged through
   `mode.serviceTier`, without inferring labels or supported choices from tier strings.
   Older daemons may omit the field; clients must not invent a speed menu when it is absent.
+  Optional `orchestrationOptions` is the complete ordered menu of how the route's agent organizes
+  its work, with each option carrying a unique opaque `id`, a human-readable English `label`, and
+  an optional English `description`. Exactly one option has `id: null`, the harness's standard
+  behavior. Today the only other ID is `"ultracode"`, labeled `Ultra Code`, offered on Claude Code
+  harness routes whose account and model can run Claude Code's dynamic workflows; its
+  description says that it orchestrates subagents and uses more of the account's usage. The field
+  is absent when the route offers no choice; clients then show no Mode control and never invent
+  one. Older daemons omit it.
   A definition may also carry `autoCompactWindow`: the measured conversation size in tokens at
   which the daemon compacts automatically, always below `contextWindow`. It is optional, so
   older daemons omit it, and `null` when a model has no curated threshold. A client that shows
@@ -2108,6 +2116,8 @@ Field groups:
   daemons supply the complete menu on every provider model reference, independently of shared
   definition inheritance, and keep its non-null IDs identical to the effective `serviceTiers`;
   eligibility changes use the existing configuration-change notification.
+  A reference may also override `orchestrationOptions` in full, for an account that cannot run an
+  option the shared definition lists, such as one with Claude Code workflows disabled.
   A reference also carries `hidden`, `true` when the account serves the model without offering
   it. The curated catalog makes a model opt-in when a successor replaces it, such as GPT-6 Sol
   after GPT-6.1 Sol; it is hidden unless the account's `include_models` names it, and a smart
@@ -10436,6 +10446,15 @@ Request:
   `400 invalid_request`. The selection is then checked against the live model catalog: the
   provider must offer the model as enabled, `effort` must be one of the model's `efforts`, and a
   non-null `serviceTier` must be one of its `serviceTiers`. Any failure is `400 invalid_request`.
+  `mode` may also carry optional `orchestration`: `null` or 1–64 characters. Omitted means
+  `null`. A non-null value must be one of the selected route's non-null `orchestrationOptions`
+  IDs; otherwise `400 invalid_request`. Clients send the field only for a route that advertises
+  `orchestrationOptions`, because older daemons reject unknown `mode` fields. It changes neither
+  the model, effort, service tier, account, nor permission mode. It applies from the next turn of
+  the conversation and stays until a later message changes it. When the daemon cannot have the
+  harness confirm the choice, the turn fails before the agent is prompted instead of running in
+  the standard mode. `GET /v0/agents/:agentId/mode` and execution snapshots echo `orchestration`
+  when it is non-null.
 
 The request body accepts only the fields above; an unknown field is `400 invalid_request`.
 
