@@ -117,9 +117,10 @@ workspace. Missing recipes do not block ordinary work, and a recipe never suppli
 authorization or permission to expose credentials.
 
 The first recipe lookup kept failing on machines without ripgrep: the model reached for `rg`
-by habit and the step showed as failed before it recovered. The prompt now says not to assume
-`rg`: list the directory with `ls` first, use `rg` only after `command -v rg` finds it, and fall
-back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
+by habit and the step showed as failed. A "check `command -v rg` first" hint did not stop it, so
+the prompt now says to use the agent's own file tools (Glob, Grep, Read), or `ls`, `cat` and `grep`
+with only a shell, and never `rg`, `fd` or another tool a clean computer may lack. Onboarding's
+first reply reads nothing at all (below), so it cannot hit this.
 
 ## Onboarding is a few card replies, and nobody types
 
@@ -127,7 +128,7 @@ Onboarding took four turns with three typed answers, and the Chief of Staff over
 settled the flow: each reply one `gen_ui` card, and every choice a tap. Card-only replies then felt
 bare, so each card comes with one to three short, friendly sentences of the Chief of Staff's own
 that say what it found or did and what happens next, without repeating the card, narrating tools,
-or lecturing; the recipe gives an example line per step as guidance, not a script. First "Happy is connected" (what `agent_options` and the config show), then, only after the
+or lecturing; the recipe gives an example line per step as guidance, not a script. First a "Let's set up your first project" card (a "Happy is connected" card came first until it was dropped, below), then, only after the
 person taps "Find what I'm working on", the project their last 12 Claude Code and Codex
 conversations point to with first tasks grounded in them, then the picked work started as a
 top-level task with `create_task`. Reading conversations is deliberate and bounded: the tap is the
@@ -176,6 +177,22 @@ names of the two files the opening reads in one shot (`recipe/first-project.md` 
 the ending reminder, and one sentence of the rows-to-tap rule with a pointer to `USAGE.md`, since
 that rule applies outside onboarding too. A chat card's `open` takes only HTTPS, so a task or
 settings page is linked in the reply text. `gen_ui` itself stays deferred.
+
+## The first onboarding reply reads nothing
+
+Kirill tested onboarding on a clean macOS VM with GPT-6.2 Sol: "Help me get started with Happy."
+took 17 to 19 seconds, spent four steps reading recipes (one failing on `rg`), and answered in a
+paragraph of prose with the options typed out, no card. The card appeared only after he asked for
+it. Telling the model to read the recipe and `genui/USAGE.md` first, and to build a "Happy is
+connected" card from `agent_options` and the config, made every first reply wait on lookups, and
+the long recipe pulled the model into prose. The first card now lives in the Chief of Staff prompt
+as a constant (`FIRST_ONBOARDING_CARD`), so the reply is one sentence, a tool search for `gen_ui`,
+and the card: two model steps, no reads, no shell. The "connected" card was dropped, because a
+person reaches the Chief of Staff only once a provider works. The recipe and `USAGE.md` are read on
+the first tap, alongside that answer's own work. Every onboarding reply is one or two short
+sentences with options, status and lists in the card, never in paragraphs. This narrows the earlier
+"point at the docs instead of copying card shapes" decision to its one exception: the first card,
+which must not wait on a read.
 
 ## The built-in bot is Chief of Staff again
 

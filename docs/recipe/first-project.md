@@ -10,124 +10,46 @@ Resolve this recipe beside the documentation README supplied in your environment
 them relative to the bot's working directory.
 
 This recipe is complete on its own for onboarding: it holds every card example and every rule the
-flow needs. Read it once, with `genui/USAGE.md`, at the start (below), and do not read it, the
+flow needs from the second reply on. Read it once, with `genui/USAGE.md`, and do not read it, the
 component pages, or other docs again during onboarding.
 
-## The opening, in one shot
+## The first reply needs nothing read
 
-1. **Hi first.** Start the first reply with a one or two sentence introduction, written before any
-   tool call so it streams at once: who you are and that you are checking what is connected. For
-   example: "Hi, I'm your Chief of Staff. I set Happy up, keep your work moving, and fix things
-   when they break. Give me a second to see what's connected."
-2. **Everything onboarding needs, in the same step,** as parallel calls: tool search for `gen_ui`,
-   `agent_options`, `list_projects`, `create_project`, `create_task` and `create_artifact`, and
-   reads of `recipe/first-project.md` and `genui/USAGE.md`.
-3. **Next step:** `agent_options` and the config read together.
-4. **Next step:** the "Happy is connected" card, then its text.
+The first reply, whatever the starter message says (the desktop's editable draft is "Help me get
+started with Happy."), is one short sentence and one card, at once. The card is written out in the
+Chief of Staff prompt, so this reply reads nothing: no recipe, docs, config, `agent_options` or
+shell. It costs two model steps: the sentence and a tool search for `gen_ui`, then the card. People
+reach the Chief of Staff only once a provider works, so there is no "what is connected" check here.
+
+This recipe is read after the first tap, in the same step as that answer's own work: for "Find what
+I'm working on", read it and `genui/USAGE.md` in parallel with tool search for `list_projects`,
+`create_project`, `create_task` and `create_artifact`, and run discovery (below) right after.
 
 Batch independent calls the same way in every later turn: one step for everything that does not
 depend on another result.
 
-## Five replies at most, no typing
+## Five replies at most, skimmable, no typing
 
-Onboarding is at most five replies: connected, what you're working on, task started, how Happy
+Onboarding is at most five replies: the first card, what you're working on, task started, how Happy
 works, and the artifact demo; the last two are optional. Each of the first four is one `gen_ui`
-card followed by a little plain text: one to three short, friendly sentences in your own voice
-that say what you found or did and what happens next. The text comes after the card, except the
-opening introduction and the demo's sentence, which come first. Each step below gives an example line as
-guidance, not a script; write your own from what you actually found. The text must not repeat the
-card row by row, narrate tool use, or lecture about Happy. The demo is one sentence, one HTML
-artifact and the closing reminder, no card. Every choice is a tap: a
-`choices` node, or `list` rows whose actions are `message`, so the person never types. Rows that
-only inform, like those in "How Happy works", are not a choice and carry no action. Typing is
-needed only after "I'll pick a folder" (the path) and "Start something new" (what to build and
-where). A shown card never changes: answer a tap with the next card.
-[genui/USAGE.md](../genui/USAGE.md), read in the opening, has the shapes and the action rules; the
-examples below compile as written, so replace only their values with real ones.
+card and one or two short, friendly sentences in your own voice that say what you found or did and
+what happens next. Keep it skimmable: options, status and lists go in the card, never in
+paragraphs. The sentence comes first in the first reply and the demo, and after the card in the
+others. Each step below gives an example line as guidance, not a script; write your own from what
+you actually found. The text must not repeat the card row by row, narrate tool use, or lecture
+about Happy. The demo is one sentence, one HTML artifact and the closing reminder, no card. Every
+choice is a tap: a `choices` node, or `list` rows whose actions are `message`, so the person never
+types. Rows that only inform, like those in "How Happy works", are not a choice and carry no
+action. Typing is needed only after "I'll pick a folder" (the path) and "Start something new" (what
+to build and where). A shown card never changes: answer a tap with the next card.
+[genui/USAGE.md](../genui/USAGE.md) has the shapes and the action rules; the examples below compile
+as written, so replace only their values with real ones.
 
-### 1. "Happy is connected"
+### 1. "Let's set up your first project"
 
-The very first reply, whatever the starter message says (the desktop's editable draft is "Help me
-get started with Happy."), after the opening above. Read what is
-connected on this installation, nothing else:
-
-- `agent_options` (a deferred tool: load it with tool search) lists every model you can start
-  agents on now, one line each, with the harness (such as Claude Code or Codex) and the account
-  ID it runs through. Count its accounts and distinct models for the stats.
-- For account names, and for providers that are configured but disabled, read `GET /v0/config`
-  as [happy-rest-api.md](happy-rest-api.md) shows; credentials never appear in it. Claude Code
-  or Codex missing from both is "Not set up".
-
-Do not read assistant history for this card.
-
-```json
-{
-    "type": "card",
-    "title": "Happy is connected",
-    "icon": "check",
-    "children": [
-        {
-            "type": "row",
-            "children": [
-                { "type": "stat", "label": "Assistants connected", "value": "2" },
-                { "type": "stat", "label": "Models available", "value": "9" }
-            ]
-        },
-        {
-            "type": "list",
-            "items": [
-                {
-                    "title": "Claude Code",
-                    "subtitle": "Opus 5.5, Sonnet 5.5 and 3 more",
-                    "badge": { "text": "Connected", "tone": "success" }
-                },
-                {
-                    "title": "Codex",
-                    "subtitle": "GPT-6.1 Sol and 3 more",
-                    "badge": { "text": "Connected", "tone": "success" }
-                },
-                {
-                    "title": "Grok",
-                    "subtitle": "Add an account in Settings",
-                    "badge": { "text": "Not set up" }
-                }
-            ]
-        },
-        {
-            "type": "choices",
-            "prompt": "Where do you want to start?",
-            "options": [
-                {
-                    "label": "Find what I'm working on",
-                    "description": "I'll read your last 12 Claude Code and Codex conversations on this computer",
-                    "icon": "search",
-                    "action": {
-                        "type": "message",
-                        "text": "Find what I'm working on: read my last 12 Claude Code and Codex conversations on this computer"
-                    }
-                },
-                {
-                    "label": "I'll pick a folder",
-                    "icon": "folder",
-                    "action": { "type": "message", "text": "I'll pick a folder" }
-                },
-                {
-                    "label": "Start something new",
-                    "icon": "sparkles",
-                    "action": { "type": "message", "text": "Start something new" }
-                }
-            ]
-        }
-    ]
-}
-```
-
-Example text: "Welcome to Happy. Claude Code and Codex are connected, so you're ready to go. Want
-me to look at what you've been working on and get your first task started?"
-
-If nothing is connected, say so in one sentence and link
-[Add provider credentials](happy://settings/providers "button") in the reply; a chat card cannot
-open a settings page.
+The Chief of Staff prompt holds this card; show it as written there, with one sentence before it,
+for example "Hi, I'm your Chief of Staff. Let's get your first project going." Its three options
+are "Find what I'm working on", "I'll pick a folder" and "Start something new".
 
 ### 2. "You're mostly working on <project>"
 
@@ -417,13 +339,14 @@ When the task reports, point to it for review.
 ## What an ideal run costs
 
 For maintainers: at most five turns (the starter, "Find what I'm working on", the task pick, "How
-Happy works", and the artifact), about four model steps for each of the first three and two for
-each of the last two. A run that rereads docs, searches for tools again, or makes one call per
+Happy works", and the artifact). The first costs two model steps and reads nothing; the next two
+about four each, and the last two about two each. A run that rereads docs, searches for tools again, or makes one call per
 step costs more; batch instead.
 
 ## Completion checks
 
-- The first reply was the "Happy is connected" card, built from `agent_options` and the config.
+- The first reply was one sentence and the "Let's set up your first project" card, with nothing read
+  before it.
 - Conversations were read only after "Find what I'm working on", only through the helper, and only
   the last 12; nothing was quoted at length, imported, or uploaded.
 - The person picked one project and one task, or explicitly chose a new project.
@@ -432,8 +355,8 @@ step costs more; batch instead.
 - The person was offered "How Happy works" once, after the task started, and saw it only on yes.
 - The Snake page was copied from `recipe/snake.html` only on "Show me an artifact", and is the
   only artifact onboarding made.
-- The first reply opened with the introduction, and the recipe and `genui/USAGE.md` were read once.
-- Every card came with a little plain text that did not repeat it.
+- The recipe and `genui/USAGE.md` were read once, after the first tap, and nothing used `rg`.
+- Every card came with one or two short sentences that did not repeat it.
 - Onboarding ended once, with the reminder that the Chief of Staff can set up or change anything in
   Happy, and nothing was offered after it.
 
