@@ -41,13 +41,14 @@ artifact and the closing reminder, no card. Every choice is a tap: a
 `choices` node, or `list` rows whose actions are `message`, so the person never types. Rows that
 only inform, like those in "How Happy works", are not a choice and carry no action. Typing is
 needed only after "I'll pick a folder" (the path) and "Start something new" (what to build and
-where). A shown card never changes: answer a tap with the next card. The Chief
-of Staff's instructions and [genui/USAGE.md](../genui/USAGE.md) carry the shapes, and the examples
-below compile as written; replace their values with real ones.
+where). A shown card never changes: answer a tap with the next card.
+[genui/USAGE.md](../genui/USAGE.md), read in the opening, has the shapes and the action rules; the
+examples below compile as written, so replace only their values with real ones.
 
 ### 1. "Happy is connected"
 
-The very first reply, whatever the starter message says, after the opening above. Read what is
+The very first reply, whatever the starter message says (the desktop's editable draft is "Help me
+get started with Happy."), after the opening above. Read what is
 connected on this installation, nothing else:
 
 - `agent_options` (a deferred tool: load it with tool search) lists every model you can start

@@ -168,11 +168,14 @@ for each of the first three and two for each of the last two. The game ships as
 outside the bot's folder, so Auto reviews that read.
 
 `gen_ui` is a deferred tool and its component pages are files, so a first card used to cost a
-tool search and several reads, and the model fell back to prose. The Chief of Staff prompt carries
-the shapes onboarding needs (`choices`, `steps`, `card`, `list`, `row` of `stat`s, `chart`), what
-each action is for, and tells it to read `recipe/first-project.md` directly, where the flow lives.
-A chat card's `open` takes only HTTPS, so a task or settings page is linked in the reply text.
-`gen_ui` itself stays deferred; only the Chief of Staff prompt grew.
+tool search and several reads, and the model fell back to prose. For a while the Chief of Staff
+prompt carried the card shapes and action rules itself; Kirill found that prompt too large and
+asked to point at the docs instead of copying them. The prompt now holds only the opening, the
+names of the two files the opening reads in one shot (`recipe/first-project.md` and
+`genui/USAGE.md`, which together hold every shape, action rule and card example the flow needs),
+the ending reminder, and one sentence of the rows-to-tap rule with a pointer to `USAGE.md`, since
+that rule applies outside onboarding too. A chat card's `open` takes only HTTPS, so a task or
+settings page is linked in the reply text. `gen_ui` itself stays deferred.
 
 ## The built-in bot is Chief of Staff again
 
