@@ -157,6 +157,16 @@ every draw and window resize: a fixed 480×320 store stretched by CSS made the f
 muddy on a retina screen. The recipe says any canvas in an artifact must be sized by
 `devicePixelRatio`.
 
+Kirill counts the model steps each turn costs. The first reply opens with a short introduction
+written before any tool call, so something streams at once; the same step then loads everything
+onboarding needs in parallel (tool search for its tools, and reads of the recipe and
+`genui/USAGE.md`), and nothing onboarding-related is read again, so the recipe is complete on its
+own. Later turns batch independent calls, such as the project's README, Git status and
+`list_projects` together after discovery. An ideal run is five turns at most, about four steps
+for each of the first three and two for each of the last two. The game ships as
+`recipe/snake.html` and is copied with `create_artifact`'s `fromPath`, never retyped; the file is
+outside the bot's folder, so Auto reviews that read.
+
 `gen_ui` is a deferred tool and its component pages are files, so a first card used to cost a
 tool search and several reads, and the model fell back to prose. The Chief of Staff prompt carries
 the shapes onboarding needs (`choices`, `steps`, `card`, `list`, `row` of `stat`s, `chart`), what

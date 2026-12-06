@@ -4,17 +4,37 @@ Use this recipe when someone asks the Chief of Staff to help set up Happy, find 
 working on, or import their first project. Start small: one existing project (or one brand-new
 project), then one useful, reviewable change, run as its own task.
 
-Resolve this recipe beside the documentation README supplied in your environment. Its companion
-`discover-recent-projects.ts` ships in the same `recipe/` directory, normally
+Resolve this recipe beside the documentation README supplied in your environment. Its companions
+`discover-recent-projects.ts` and `snake.html` ship in the same `recipe/` directory, normally
 `~/.happy/docs/recipe/` (or `HAPPY_HOME_DIR/docs/recipe/` for a custom Happy home). Do not look for
-it relative to the bot's working directory.
+them relative to the bot's working directory.
+
+This recipe is complete on its own for onboarding: it holds every card example and every rule the
+flow needs. Read it once, with `genui/USAGE.md`, at the start (below), and do not read it, the
+component pages, or other docs again during onboarding.
+
+## The opening, in one shot
+
+1. **Hi first.** Start the first reply with a one or two sentence introduction, written before any
+   tool call so it streams at once: who you are and that you are checking what is connected. For
+   example: "Hi, I'm your Chief of Staff. I set Happy up, keep your work moving, and fix things
+   when they break. Give me a second to see what's connected."
+2. **Everything onboarding needs, in the same step,** as parallel calls: tool search for `gen_ui`,
+   `agent_options`, `list_projects`, `create_project`, `create_task` and `create_artifact`, and
+   reads of `recipe/first-project.md` and `genui/USAGE.md`.
+3. **Next step:** `agent_options` and the config read together.
+4. **Next step:** the "Happy is connected" card, then its text.
+
+Batch independent calls the same way in every later turn: one step for everything that does not
+depend on another result.
 
 ## Five replies at most, no typing
 
 Onboarding is at most five replies: connected, what you're working on, task started, how Happy
 works, and the artifact demo; the last two are optional. Each of the first four is one `gen_ui`
-card with a little plain text beside it: one to three short, friendly sentences in your own voice
-that say what you found or did and what happens next. Each step below gives an example line as
+card followed by a little plain text: one to three short, friendly sentences in your own voice
+that say what you found or did and what happens next. The text comes after the card, except the
+opening introduction and the demo's sentence, which come first. Each step below gives an example line as
 guidance, not a script; write your own from what you actually found. The text must not repeat the
 card row by row, narrate tool use, or lecture about Happy. The demo is one sentence, one HTML
 artifact and the closing reminder, no card. Every choice is a tap: a
@@ -22,14 +42,13 @@ artifact and the closing reminder, no card. Every choice is a tap: a
 only inform, like those in "How Happy works", are not a choice and carry no action. Typing is
 needed only after "I'll pick a folder" (the path) and "Start something new" (what to build and
 where). A shown card never changes: answer a tap with the next card. The Chief
-of Staff's instructions carry the shapes; [genui/USAGE.md](../genui/USAGE.md) and
-`genui/components/<type>.md` have every prop. The examples below compile as written; replace their
-values with real ones.
+of Staff's instructions and [genui/USAGE.md](../genui/USAGE.md) carry the shapes, and the examples
+below compile as written; replace their values with real ones.
 
 ### 1. "Happy is connected"
 
-The very first reply, whatever the starter message says. Read what is connected on this
-installation, nothing else:
+The very first reply, whatever the starter message says, after the opening above. Read what is
+connected on this installation, nothing else:
 
 - `agent_options` (a deferred tool: load it with tool search) lists every model you can start
   agents on now, one line each, with the harness (such as Claude Code or Codex) and the account
@@ -113,8 +132,9 @@ open a settings page.
 
 After the person taps "Find what I'm working on", and only then, run discovery with
 `--conversations` (below). Group the 12 conversations by project and take the project with the
-most as the main one, the most recent on a tie. Read that project's README, instructions and Git
-status read-only. Base two or three first tasks on the conversations: what the person kept coming
+most as the main one, the most recent on a tie. Then, in one step, read that project's README,
+instructions and Git status read-only and call `list_projects`, so the task turn has nothing left
+to look up. Base two or three first tasks on the conversations: what the person kept coming
 back to, what was asked last and looks unfinished. Each description says why in a few words.
 
 ```json
@@ -173,7 +193,8 @@ Pick one and I'll start it as a task."
 
 ### 3. Task started
 
-On a pick, register the project and start the task (below), then show:
+On a pick, register the project only if `list_projects` did not already have it, start the task
+with `create_task` (below), then show the card and its text. Nothing else needs reading.
 
 ```json
 {
@@ -287,79 +308,16 @@ If the person asks about one of them, answer in a few sentences, with a card onl
 When the person taps the button, or asks to see an artifact, reply with exactly this sentence and
 no card: "Our artifacts are pretty cool: they can render HTML inline, and they're interactive!"
 Then make the game with `create_artifact`: `type: "html"`, the title "Snake",
-`display: "inline_expanded"` so it starts open in the reply, and this page as `content`, as
-written. Do not invent another game or change it. It is the only artifact onboarding makes, by the
+`display: "inline_expanded"` so it starts open in the reply, and
+`files: [{ "fromPath": "<absolute path to recipe/snake.html>", "path": "index.html" }]`, so the
+page is copied, never retyped. The file sits outside your folder, so in Auto this one read is
+reviewed before it runs; it is the bounded read of one shipped documentation file. If the review
+refuses it or the mode cannot read it, copy the file into your own folder with the shell and pass
+that copy as `fromPath`; only if that also fails, read the file and pass it as `content`, unchanged.
+Do not invent another game or change it. It is the only artifact onboarding makes, by the
 person's direction: make it once and never update it. The page's own hint says how to play.
-A canvas in an artifact must size its backing store by `devicePixelRatio`, as this one does, or it
-looks blurry on a retina screen. After the artifact, the same reply ends onboarding (below).
-
-<!-- prettier-ignore -->
-```html
-<!doctype html>
-<meta charset="utf-8">
-<link rel="stylesheet" href="/api/v1/style.css">
-<style>
-  .game { display: flex; flex-direction: column; align-items: center; gap: 8px; font-family: var(--happy-font); color: var(--happy-text); }
-  .bar { display: flex; justify-content: space-between; width: 100%; max-width: 480px; }
-  canvas { border: 1px solid var(--happy-border); border-radius: 12px; outline: none; cursor: pointer; }
-  .hint { font-size: 12px; color: var(--happy-muted); }
-</style>
-<div class="game" id="game">
-  <div class="bar"><strong>Snake</strong><span id="score">0</span></div>
-  <canvas id="board" tabindex="0"></canvas>
-  <div class="hint" id="hint">Click the board, then steer with the arrow keys or WASD</div>
-</div>
-<script>
-  const game = document.getElementById("game"), board = document.getElementById("board"), score = document.getElementById("score"), hint = document.getElementById("hint");
-  const g = board.getContext("2d"), W = 24, H = 16;
-  const keys = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
-  const color = (name, fallback) => getComputedStyle(game).getPropertyValue(name).trim() || fallback;
-  const hits = (cell) => snake.some((part) => part[0] === cell[0] && part[1] === cell[1]);
-  let snake = [[8, 8], [7, 8], [6, 8]], dir = [1, 0], next = dir, food = [16, 8], timer = 0, S = 0;
-  // A cell is a whole number of device pixels, so the canvas is never resampled and stays sharp on any screen.
-  function fit() {
-    const ratio = window.devicePixelRatio || 1, size = Math.max(4, Math.floor((Math.min(game.clientWidth - 2, 480) * ratio) / W));
-    if (size === S) return;
-    S = size; board.width = S * W; board.height = S * H;
-    board.style.width = `${(S * W) / ratio}px`; board.style.height = `${(S * H) / ratio}px`;
-  }
-  function start() {
-    snake = [[8, 8], [7, 8], [6, 8]]; dir = next = [1, 0]; food = [16, 8];
-    timer = setInterval(step, 110); hint.textContent = "Arrow keys or WASD"; draw();
-  }
-  function step() {
-    dir = next;
-    const head = [(snake[0][0] + dir[0] + W) % W, (snake[0][1] + dir[1] + H) % H];
-    if (hits(head)) { clearInterval(timer); timer = 0; hint.textContent = "Game over. Click or press Space to play again"; return; }
-    snake.unshift(head);
-    if (head[0] === food[0] && head[1] === food[1]) do food = [(Math.random() * W) | 0, (Math.random() * H) | 0]; while (hits(food));
-    else snake.pop();
-    draw();
-  }
-  function draw() {
-    fit();
-    const dot = Math.max(1, Math.round(S / 10)), gap = Math.max(1, Math.round(S / 20)), mid = Math.round((S - dot) / 2);
-    g.clearRect(0, 0, W * S, H * S); score.textContent = String(snake.length - 3);
-    g.fillStyle = color("--happy-border", "#8884");
-    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) g.fillRect(x * S + mid, y * S + mid, dot, dot);
-    g.fillStyle = color("--happy-chart-2", "#e5484d");
-    g.beginPath(); g.arc(food[0] * S + S / 2, food[1] * S + S / 2, S * 0.35, 0, 7); g.fill();
-    snake.forEach((part, index) => {
-      g.fillStyle = color(index ? "--happy-accent" : "--happy-text", index ? "#3b82f6" : "#888");
-      g.beginPath(); g.roundRect(part[0] * S + gap, part[1] * S + gap, S - 2 * gap, S - 2 * gap, S / 4); g.fill();
-    });
-  }
-  board.addEventListener("click", () => { board.focus(); if (!timer) start(); });
-  addEventListener("resize", draw);
-  addEventListener("keydown", (event) => {
-    const turn = keys[event.key];
-    if (event.key === " " && !timer) start();
-    else if (turn && (turn[0] !== -dir[0] || turn[1] !== -dir[1])) next = turn;
-    if (turn || event.key === " ") event.preventDefault();
-  });
-  draw();
-</script>
-```
+A canvas in an artifact must size its backing store by `devicePixelRatio`, as `snake.html` does,
+or it looks blurry on a retina screen. After the artifact, the same reply ends onboarding (below).
 
 ### The end: one reminder
 
@@ -455,6 +413,13 @@ deploy or release nothing until the person says so. Start no other agents.
 
 When the task reports, point to it for review.
 
+## What an ideal run costs
+
+For maintainers: at most five turns (the starter, "Find what I'm working on", the task pick, "How
+Happy works", and the artifact), about four model steps for each of the first three and two for
+each of the last two. A run that rereads docs, searches for tools again, or makes one call per
+step costs more; batch instead.
+
 ## Completion checks
 
 - The first reply was the "Happy is connected" card, built from `agent_options` and the config.
@@ -464,8 +429,9 @@ When the task reports, point to it for review.
 - Happy contains the intended registration without a duplicate, and existing files remain intact.
 - The work runs as its own top-level task, linked in the reply, checked or with a clear blocker.
 - The person was offered "How Happy works" once, after the task started, and saw it only on yes.
-- The Snake page, as written, was made only on "Show me an artifact", and is the only artifact
-  onboarding made.
+- The Snake page was copied from `recipe/snake.html` only on "Show me an artifact", and is the
+  only artifact onboarding made.
+- The first reply opened with the introduction, and the recipe and `genui/USAGE.md` were read once.
 - Every card came with a little plain text that did not repeat it.
 - Onboarding ended once, with the reminder that the Chief of Staff can set up or change anything in
   Happy, and nothing was offered after it.

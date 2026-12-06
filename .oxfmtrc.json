@@ -6,6 +6,7 @@
         "packages/happy-agent-modules/sources/impl/genUi/genUiCatalog.ts",
         "packages/happy-agent-modules/sources/impl/genUi/genUiRenderCatalog.ts",
         "docs/genui/**",
+        "docs/recipe/snake.html",
         "skills/**",
         "packages/happy-agent-gym-tests/fixtures/**",
         "**/API.md"
