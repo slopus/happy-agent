@@ -101,6 +101,34 @@ describe("orchestration protocol", () => {
         expect(standard.orchestration).toBeNull();
     });
 
+    it("keeps an older daemon working only while no orchestration is chosen, so apps gate it on the route's menu", async () => {
+        // An older daemon rejects any mode field it does not know.
+        const known = new Set(["providerId", "modelId", "effort", "serviceTier", "permissionMode"]);
+        const fetch: typeof globalThis.fetch = async (_input, init) => {
+            const body = JSON.parse(String(init?.body)) as { mode: Record<string, unknown> };
+            return Object.keys(body.mode).every((key) => known.has(key))
+                ? Response.json({})
+                : Response.json(
+                      { error: { code: "invalid_request", message: "Unknown mode field." } },
+                      { status: 400 },
+                  );
+        };
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+
+        await expect(
+            client.sendMessage("agent", {
+                text: "Continue",
+                mode: { ...mode, orchestration: null },
+            }),
+        ).resolves.toBeDefined();
+        await expect(
+            client.sendMessage("agent", {
+                text: "Plan it",
+                mode: { ...mode, orchestration: "ultracode" },
+            }),
+        ).rejects.toThrow();
+    });
+
     it("saves a draft with its chosen orchestration and leaves a null one out", async () => {
         const bodies: unknown[] = [];
         const fetch: typeof globalThis.fetch = async (_input, init) => {
