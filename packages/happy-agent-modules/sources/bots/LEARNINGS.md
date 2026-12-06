@@ -116,6 +116,11 @@ beside the documentation README supplied in the environment, not inside the bot'
 workspace. Missing recipes do not block ordinary work, and a recipe never supplies user
 authorization or permission to expose credentials.
 
+The first recipe lookup kept failing on machines without ripgrep: the model reached for `rg`
+by habit and the step showed as failed before it recovered. The prompt now says not to assume
+`rg`: list the directory with `ls` first, use `rg` only after `command -v rg` finds it, and fall
+back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
+
 ## The built-in bot is Chief of Staff again
 
 A release renamed the built-in bot to Happy: new installations were seeded as `Happy` (username
