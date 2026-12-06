@@ -132,6 +132,61 @@ describe("Codex CLI speed", () => {
         ]);
     }, 30_000);
 
+    it("runs an explicit Standard turn at Codex's default speed on any model, and Auto at the thread's own", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const { log, connect } = start(directory);
+        const provider = new AcpProvider({
+            connect,
+            stateDirectory: join(directory, "state"),
+            environment: () => ({ cwd: directory, permissionMode: "auto" }),
+            profile: codexCliAgent.profile,
+        });
+        const session = await provider.session("agent-1", { instructions: "Be Happy.", tools: [] });
+        sessions.push(session);
+        const messages: SessionMessage[] = [];
+        const ctx = withLifetime(
+            createRootContext().named("codex-cli-tiers-test"),
+            new AbortController().signal,
+        );
+        const run = async (model: string, serviceTier?: SessionServiceTier) => {
+            messages.push({ role: "user", content: [{ type: "text", text: "hello" }] });
+            for await (const event of session.run(ctx, {
+                context: { instructions: "Be Happy.", messages },
+                model,
+                ...(serviceTier === undefined ? {} : { serviceTier }),
+            })) {
+                if (event.type === "done") {
+                    messages.push({
+                        role: "assistant",
+                        content: [{ type: "text", text: "partial" }],
+                    });
+                    return event;
+                }
+            }
+            return undefined;
+        };
+
+        expect(await run("codex-cli/gpt-6.2-sol", "priority")).toMatchObject({ state: "normal" });
+        expect(await run("codex-cli/gpt-6.2-sol", "default")).toMatchObject({ state: "normal" });
+        expect(await run("codex-cli/gpt-6-luna", "default")).toMatchObject({ state: "normal" });
+        expect(await run("codex-cli/gpt-6-luna")).toMatchObject({ state: "normal" });
+
+        expect(
+            readFileSync(log, "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => {
+                    const turn = JSON.parse(line) as Record<string, unknown>;
+                    return [turn["model"], turn["serviceTierForTurn"]];
+                }),
+        ).toEqual([
+            ["gpt-6.2-sol", "priority"],
+            ["gpt-6.2-sol", "default"],
+            ["gpt-6-luna", "default"],
+            ["gpt-6-luna", undefined],
+        ]);
+    }, 30_000);
+
     it("asks Codex for its models again a minute after a failed answer, also in a resumed session", async () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));

@@ -15,6 +15,11 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
  * out: it bills credits and needs a new thread, neither of which this route tells the person.
  */
 const SERVICE_TIERS = ["priority"] as const;
+/**
+ * The speeds a turn may ask Codex for: explicit Standard (`default`), so a thread configured for a
+ * faster speed runs at the standard one when the person chose it, and the offered speeds.
+ */
+const TURN_TIERS: readonly string[] = ["default", ...SERVICE_TIERS];
 const SPEED_UNAVAILABLE =
     "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
 const SPEED_NOT_OFFERED = "Happy offers only Regular and Fast through Codex CLI.";
@@ -61,10 +66,7 @@ export const codexCliAgent: ForeignAgent = {
         modelOptions: (selected, effort, serviceTier) => {
             const name = foreignAgentModelName("codex-cli", selected);
             if (name === undefined) return [];
-            if (
-                serviceTier !== undefined &&
-                !(SERVICE_TIERS as readonly string[]).includes(serviceTier)
-            ) {
+            if (serviceTier !== undefined && !TURN_TIERS.includes(serviceTier)) {
                 throw new Error(SPEED_NOT_OFFERED);
             }
             return [
@@ -72,7 +74,8 @@ export const codexCliAgent: ForeignAgent = {
                 ...(effort === undefined || !(EFFORTS as readonly string[]).includes(effort)
                     ? []
                     : [{ configId: "reasoning_effort", value: effort }]),
-                // A chosen speed runs only when Codex takes it; without one, Codex's own applies.
+                // A chosen speed runs only when Codex takes it. Auto chooses none, so the thread's
+                // own speed applies, as Codex would run it.
                 serviceTier === undefined
                     ? { configId: "service_tier", value: "thread" }
                     : {
