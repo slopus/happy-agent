@@ -46,6 +46,12 @@
     "packageManager": "pnpm@10.28.1",
     "pnpm": {
         "overrides": {
+            "@slopus/happy-agent-supervisor": "0.0.21",
+            "@slopus/happy-agent-supervisor-darwin-arm64": "npm:@slopus/happy-agent-supervisor@0.0.21-darwin-arm64",
+            "@slopus/happy-agent-supervisor-darwin-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-darwin-x64",
+            "@slopus/happy-agent-supervisor-linux-arm64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-arm64",
+            "@slopus/happy-agent-supervisor-linux-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-x64",
+            "@slopus/happy-agent-supervisor-win32-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-win32-x64",
             "@slopus/happy-providers": "0.0.72",
             "@steve.kite/stdlib": "0.0.12"
         },
