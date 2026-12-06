@@ -1,9 +1,9 @@
+import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
 import {
     modelDefinitionSchema,
     routeServiceTierOptionSchema,
-    serviceTierOptionSchema,
     type DaemonConfig,
     type RouteServiceTierOption,
 } from "./protocol/daemon.js";
@@ -11,21 +11,35 @@ import type { HappyAgentEvent } from "./protocol/events.js";
 import type { Run } from "./protocol/messages.js";
 import { runSpeedSchema } from "./protocol/speed.js";
 
+const catalogEntrySchema = Type.Object({});
+const catalogListSchema = Type.Array(Type.Unknown());
+
 /** Remove unusable speed data from a freshly decoded config while retaining its generic menus. */
 export function readConfigSpeed(config: DaemonConfig | undefined): void {
     const sharedModels = config?.models ?? {};
     for (const model of Object.values(sharedModels)) {
-        for (const option of model.serviceTierOptions ?? []) {
-            if (option && !Value.Check(serviceTierOptionSchema, option as unknown)) {
-                delete option.speed;
-                delete option.offerId;
-            }
+        if (!Value.Check(catalogEntrySchema, model)) continue;
+        if (!Value.Check(catalogListSchema, model.serviceTierOptions)) {
+            delete model.serviceTierOptions;
+            continue;
         }
+        model.serviceTierOptions = model.serviceTierOptions.filter((option) =>
+            Value.Check(modelDefinitionSchema.properties.serviceTierOptions.items, option),
+        );
     }
     const now = Date.now();
     for (const provider of Object.values(config?.providers ?? {})) {
-        for (const model of provider.models ?? []) {
-            if (model.serviceTierOptions === undefined) continue;
+        if (
+            !Value.Check(catalogEntrySchema, provider) ||
+            !Value.Check(catalogListSchema, provider.models)
+        )
+            continue;
+        for (const model of provider.models) {
+            if (!Value.Check(catalogEntrySchema, model)) continue;
+            if (!Value.Check(catalogListSchema, model.serviceTierOptions)) {
+                delete model.serviceTierOptions;
+                continue;
+            }
             // An empty override disables all explicit tiers on this route.
             const tiers =
                 model.serviceTiers === undefined

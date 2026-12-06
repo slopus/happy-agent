@@ -63,6 +63,9 @@ TypeRegistry.Set(
     billingKind,
     (_schema, value) =>
         Value.Check(speedBillingShape, value) &&
+        (value.status !== "standard_rate" ||
+            value.multiplier === undefined ||
+            value.multiplier <= 1) &&
         (value.promotion === undefined ||
             (value.validUntil !== undefined && value.validUntil <= value.promotion.endsAt)),
 );
@@ -151,14 +154,23 @@ const runSpeedShape = Type.Union([
     }),
 ]);
 const runSpeedKind = "HappyAgent.RunSpeed";
-TypeRegistry.Set(
-    runSpeedKind,
-    (_schema, value) =>
-        Value.Check(runSpeedShape, value) &&
-        (value.outcome !== "confirmed" ||
-            (value.effectiveTier === value.resolvedTier &&
-                (value.requestedTier === null || value.requestedTier === value.resolvedTier))),
-);
+TypeRegistry.Set(runSpeedKind, (_schema, value) => {
+    if (!Value.Check(runSpeedShape, value)) return false;
+    if (value.outcome === "confirmed") {
+        return (
+            value.effectiveTier === value.resolvedTier &&
+            (value.requestedTier === null || value.requestedTier === value.resolvedTier)
+        );
+    }
+    // An explicit tier substituted before submission is a known adjustment even if the
+    // provider has given no final evidence. Auto can resolve any submitted tier.
+    return (
+        value.outcome !== "unconfirmed" ||
+        typeof value.requestedTier !== "string" ||
+        typeof value.resolvedTier !== "string" ||
+        value.requestedTier === value.resolvedTier
+    );
+});
 
 /** Bounded run-level evidence. A harness acknowledgement cannot confirm an effective tier. */
 export const runSpeedSchema = Type.Unsafe<Static<typeof runSpeedShape>>({

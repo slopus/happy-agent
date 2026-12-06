@@ -496,25 +496,32 @@ export const presenceConfigSchema = Type.Object({
 });
 export type PresenceConfig = Static<typeof presenceConfigSchema>;
 
-/** A generic speed choice has no route metadata. A null ID clears the service tier. */
+/** The common fields of any speed choice. A null ID clears the service tier. */
 export const serviceTierOptionSchema = Type.Object({
     id: Nullable(serviceTierSchema),
     label: Type.String(),
-    speed: Type.Optional(Type.Never()),
-    offerId: Type.Optional(Type.Never()),
 });
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
 
+const genericCatalogOptionSchema = Type.Object({
+    ...serviceTierOptionSchema.properties,
+    speed: Type.Optional(Type.Never()),
+    offerId: Type.Optional(Type.Never()),
+});
+
+// Keep the existing structural item type while excluding route metadata on the wire.
+const sharedCatalogOptionSchema = Type.Unsafe<ServiceTierOption>(genericCatalogOptionSchema);
+
 /** A route-qualified option can add billing and capability evidence to its generic fields. */
 export const routeServiceTierOptionSchema = Type.Union([
-    serviceTierOptionSchema,
+    genericCatalogOptionSchema,
     Type.Object({
-        ...serviceTierOptionSchema.properties,
+        ...genericCatalogOptionSchema.properties,
         id: Type.Null(),
         speed: autoServiceTierSpeedSchema,
     }),
     Type.Object({
-        ...serviceTierOptionSchema.properties,
+        ...genericCatalogOptionSchema.properties,
         id: speedTierIdSchema,
         speed: explicitServiceTierSpeedSchema,
     }),
@@ -535,7 +542,7 @@ export const modelDefinitionSchema = Type.Object({
     efforts: Type.Array(effortSchema),
     name: Type.String(),
     /** Complete ordered speed menu, including the default choice; absent from older daemons. */
-    serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
+    serviceTierOptions: Type.Optional(Type.Array(sharedCatalogOptionSchema)),
     /** Empty when the model has no service tiers. */
     serviceTiers: Type.Array(serviceTierSchema),
 });

@@ -1,7 +1,7 @@
 import { TypeCompiler } from "@sinclair/typebox/compiler";
 import type { TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import {
     HappyAgentClient,
@@ -18,8 +18,11 @@ import {
     userSettingKeySchema,
     type HealthResponse,
     type HistoryRun,
+    type ModelDefinition,
+    type ProviderModelReference,
     type RunSpeed,
     type SendMessageMode,
+    type ServiceTierOption,
 } from "../sources/index.js";
 
 const legacyHealth = {
@@ -80,6 +83,14 @@ function expectDecoding(schema: TSchema, value: unknown, valid: boolean): void {
 }
 
 describe("Universal Speed protocol", () => {
+    it("keeps route options assignable to the legacy generic menu types", () => {
+        expectTypeOf<
+            NonNullable<ProviderModelReference["serviceTierOptions"]>[number]
+        >().toExtend<ServiceTierOption>();
+        expectTypeOf<ProviderModelReference["serviceTierOptions"]>().toExtend<
+            ModelDefinition["serviceTierOptions"]
+        >();
+    });
     it("accepts a protocol 22 greeting and legacy menu without speed fields", () => {
         expect(Value.Check(healthResponseSchema, legacyHealth)).toBe(true);
         expect(
@@ -200,7 +211,11 @@ describe("Universal Speed protocol", () => {
         const explicit = routeOption(paidBilling);
         const autoWithId = { ...auto, id: "priority" };
         const autoWithOffer = { ...auto, speed: { ...auto.speed, billing: paidBilling } };
-        const invalidOptions = [autoWithId, autoWithOffer];
+        const autoWithIncreasedUsage = {
+            ...auto,
+            speed: { ...auto.speed, billing: { ...auto.speed.billing, multiplier: 4 } },
+        };
+        const invalidOptions = [autoWithId, autoWithOffer, autoWithIncreasedUsage];
         for (const kind of ["standard", "fast", "ultrafast"]) {
             const speed = { ...explicit.speed, kind };
             expectDecoding(routeServiceTierOptionSchema, { ...explicit, speed }, true);
@@ -364,7 +379,13 @@ describe("Universal Speed protocol", () => {
                             ...model,
                             serviceTierOptions: [
                                 { ...routeOption(paidBilling), offerId: "leaked" },
+                                genericOption,
                             ],
+                        },
+                        malformed: { ...model, serviceTierOptions: ["unexpected", genericOption] },
+                        malformedMenu: {
+                            ...model,
+                            serviceTierOptions: { ...routeOption(paidBilling), offerId: "leaked" },
                         },
                     },
                     providers: {
@@ -398,6 +419,13 @@ describe("Universal Speed protocol", () => {
                                         routeOption({ ...paidBilling, validUntil: 1500 }),
                                     ],
                                 },
+                                {
+                                    id: "malformed-menu",
+                                    serviceTierOptions: routeOption(paidBilling),
+                                },
+                                { id: "legacy-null", serviceTierOptions: null },
+                                { id: "empty-menu", serviceTierOptions: [] },
+                                { id: "absent-menu" },
                             ],
                         },
                     },
@@ -406,13 +434,28 @@ describe("Universal Speed protocol", () => {
         const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
 
         try {
-            const { config } = await client.getConfig();
-            expect(config.models["shared"]?.serviceTierOptions).toEqual([genericOption]);
-            expect(
-                config.providers["work"]?.models.map(
-                    ({ serviceTierOptions }) => serviceTierOptions,
-                ),
-            ).toEqual([[routeOption(paidBilling)], [], [], [genericOption]]);
+            for (const { config } of [
+                await client.getConfig(),
+                await client.getDesktopBootstrap(),
+            ]) {
+                expect(config.models["shared"]?.serviceTierOptions).toEqual([genericOption]);
+                expect(config.models["malformed"]?.serviceTierOptions).toEqual([genericOption]);
+                expect(config.models["malformedMenu"]?.serviceTierOptions).toBeUndefined();
+                expect(
+                    config.providers["work"]?.models.map(
+                        ({ serviceTierOptions }) => serviceTierOptions,
+                    ),
+                ).toEqual([
+                    [routeOption(paidBilling)],
+                    [],
+                    [],
+                    [genericOption],
+                    undefined,
+                    undefined,
+                    [],
+                    undefined,
+                ]);
+            }
         } finally {
             now.mockRestore();
         }
@@ -626,6 +669,9 @@ describe("Universal Speed protocol", () => {
         ],
         ["adjustment without reason", "fast", "standard", "standard", "adjusted", undefined, false],
         ["adjusted Auto route", null, "standard", "standard", "adjusted", "route_changed", true],
+        ["concealed explicit fallback", "fast", "standard", null, "unconfirmed", undefined, false],
+        ["unconfirmed explicit match", "fast", "fast", null, "unconfirmed", undefined, true],
+        ["unconfirmed Auto", null, "standard", null, "unconfirmed", undefined, true],
         ["unconfirmed adjustment", "fast", "standard", null, "adjusted", "promotion_expired", true],
         [
             "provider downgrade",
