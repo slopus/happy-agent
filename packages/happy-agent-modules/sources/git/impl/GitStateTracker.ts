@@ -31,11 +31,16 @@ const WORKTREE_PATH_LIMIT = 128;
 const WORKTREE_PATH_BATCH = 64;
 const PATH_STATUS_OUTPUT_LIMIT = 64 * 1024;
 const BACKOFF_START_MS = 1_000;
-const BACKOFF_LIMIT_MS = 30_000;
-/** However long a repository has been idle, a full scan still runs this often. */
-const FULL_SCAN_LIMIT_MS = 30 * 60 * 1000;
-/** Each unchanged stale check doubles the wait, up to this many times the starting interval. */
-const IDLE_RECONCILE_FACTOR = 10;
+/** A scan that keeps throwing is retried no more often than this. */
+const BACKOFF_LIMIT_MS = 10 * 60 * 1000;
+/** However long a repository has been idle, a stale check is a full scan at least this often. */
+const FULL_SCAN_LIMIT_MS = 2 * 60 * 60 * 1000;
+/**
+ * Each unchanged stale check doubles the wait, up to these. A watched tree reports its own
+ * changes, so its stale check is only a safety net; a polled one is checked more often.
+ */
+const POLLING_IDLE_LIMIT_MS = 30 * 60 * 1000;
+const WATCHED_IDLE_LIMIT_MS = 6 * 60 * 60 * 1000;
 /** Paths Git reported ignored are remembered this long, and at most this many per repository. */
 const IGNORED_PATHS_TTL_MS = 10 * 60 * 1000;
 const IGNORED_PATH_LIMIT = 4_096;
@@ -87,6 +92,18 @@ export interface GitStateTrackerOwner {
     stamp(state: GitChangeState): GitChangeSnapshot;
 }
 
+/**
+ * Who wants one repository watched. The caller-owned subscription set (`replace`) and renewed
+ * watches (`watch`) are separate holders, so neither retires what the other still wants. A
+ * repository is watched while any hold lasts.
+ */
+interface RepositoryHolds {
+    /** What the subscription set names, until a replacement omits it or it ages out. */
+    subscription: { entity: GitTrackedEntity; until: number } | undefined;
+    /** Renewed watches by `entityIdentity`, with when each was first asked for and lapses. */
+    readonly watches: Map<string, { entity: GitTrackedEntity; since: number; until: number }>;
+}
+
 interface RepositoryTracker {
     backoffMs: number;
     backoffTimer: NodeJS.Timeout | undefined;
@@ -95,13 +112,13 @@ interface RepositoryTracker {
     debounceTimer: NodeJS.Timeout | undefined;
     dirtyAgain: boolean;
     entity: GitTrackedEntity;
-    expiresAt: number;
     firstDirtyAt: number | undefined;
     /** The worktree fingerprint the current snapshot was scanned at. */
     fingerprint: string | undefined;
     fullScanAt: number;
     generation: number;
     gitDirectory: string | undefined;
+    readonly holds: RepositoryHolds;
     /**
      * Paths Git reported ignored, a directory with a trailing `/`. Their events are dropped without
      * asking Git again, because every question is a sandboxed process.
@@ -214,28 +231,35 @@ export class GitStateTracker {
             .map((tracker) => ({ entity: tracker.entity, snapshot: tracker.snapshot }));
     }
 
+    /**
+     * Holds one repository watched for a while; the holder renews it to keep it.
+     *
+     * Holders of the same repository that name different folders for it, such as two sessions
+     * with different working directories, do not take it from each other: the subscription set's
+     * entity wins, then the hold asked for most recently. Switching folders on every renewal would
+     * throw the watches and the snapshot away and scan from scratch each time.
+     */
     watch(entity: GitTrackedEntity): void {
         if (this.#disposed) return;
         const key = entityKey(entity);
-        const existing = this.#trackers.get(key);
-        if (existing !== undefined) {
-            if (!sameEntity(existing.entity, entity)) {
-                this.#retire(existing);
-                this.#watch(entity);
-                return;
-            }
-            const now = Date.now();
-            existing.entity = entity;
-            existing.expiresAt = now + WATCH_TTL_MS;
-            existing.lastActiveAt = now;
-            this.#scheduleMaintenance();
-            return;
-        }
-        this.#watch(entity);
+        const now = Date.now();
+        const tracker = this.#trackers.get(key);
+        const holds = tracker?.holds ?? emptyHolds();
+        const identity = entityIdentity(entity);
+        holds.watches.set(identity, {
+            entity,
+            since: holds.watches.get(identity)?.since ?? now,
+            until: now + WATCH_TTL_MS,
+        });
+        if (tracker !== undefined) tracker.lastActiveAt = now;
+        this.#hold(key, holds, tracker);
     }
 
     /**
-     * Makes the tracked set exactly match one caller-owned subscription set.
+     * Makes the subscription set exactly match one caller-owned set.
+     *
+     * A repository the set omits stops being watched at once unless a renewed `watch` still
+     * holds it, and the set never retires what such a hold wants.
      *
      * This stays synchronous deliberately: retired trackers have their generation advanced and
      * their scans aborted before new watchers are armed, so a completed asynchronous scan cannot
@@ -247,28 +271,34 @@ export class GitStateTracker {
         for (const entity of entities) desired.set(entityKey(entity), entity);
 
         for (const tracker of Array.from(this.#trackers.values())) {
-            const entity = desired.get(tracker.key);
-            if (entity === undefined || !sameEntity(tracker.entity, entity)) {
-                this.#retire(tracker);
-            }
+            if (desired.has(tracker.key) || tracker.holds.subscription === undefined) continue;
+            tracker.holds.subscription = undefined;
+            this.#hold(tracker.key, tracker.holds, tracker);
         }
 
         const now = Date.now();
         for (const [key, entity] of desired) {
-            const existing = this.#trackers.get(key);
-            if (existing === undefined) {
-                this.#watch(entity);
-                continue;
-            }
-            existing.entity = entity;
-            existing.expiresAt = now + WATCH_TTL_MS;
-            existing.lastActiveAt = now;
+            const tracker = this.#trackers.get(key);
+            const holds = tracker?.holds ?? emptyHolds();
+            holds.subscription = { entity, until: now + WATCH_TTL_MS };
+            if (tracker !== undefined) tracker.lastActiveAt = now;
+            this.#hold(key, holds, this.#trackers.get(key));
         }
         this.#scheduleMaintenance();
     }
 
-    #watch(entity: GitTrackedEntity): void {
-        const key = entityKey(entity);
+    /** Watches a repository as its holds now ask: on the folder they name, or not at all. */
+    #hold(key: string, holds: RepositoryHolds, tracker: RepositoryTracker | undefined): void {
+        const entity = heldEntity(holds, Date.now());
+        if (tracker !== undefined && entity !== undefined && sameEntity(tracker.entity, entity)) {
+            this.#scheduleMaintenance();
+            return;
+        }
+        if (tracker !== undefined) this.#retire(tracker);
+        if (entity !== undefined) this.#watch(key, entity, holds);
+    }
+
+    #watch(key: string, entity: GitTrackedEntity, holds: RepositoryHolds): void {
         const tracker: RepositoryTracker = {
             backoffMs: BACKOFF_START_MS,
             backoffTimer: undefined,
@@ -277,12 +307,12 @@ export class GitStateTracker {
             debounceTimer: undefined,
             dirtyAgain: false,
             entity,
-            expiresAt: Date.now() + WATCH_TTL_MS,
             firstDirtyAt: undefined,
             fingerprint: undefined,
             fullScanAt: 0,
             generation: 0,
             gitDirectory: undefined,
+            holds,
             ignoredPaths: new Set(),
             ignoredPathsSince: Date.now(),
             inFlight: undefined,
@@ -314,9 +344,27 @@ export class GitStateTracker {
         this.#arm(tracker, true);
     }
 
+    /** Stops watching a repository, whoever holds it. */
     unwatch(entity: GitTrackedEntity): void {
         const tracker = this.#trackers.get(entityKey(entity));
         if (tracker !== undefined) this.#retire(tracker);
+    }
+
+    /**
+     * Stops watching every repository a hold of which matches, whoever holds it. What was
+     * archived must stop costing scans the moment it is archived, not when its holds age out.
+     */
+    forget(matches: (entity: GitTrackedEntity) => boolean): void {
+        for (const tracker of Array.from(this.#trackers.values())) {
+            const { subscription, watches } = tracker.holds;
+            if (
+                matches(tracker.entity) ||
+                (subscription !== undefined && matches(subscription.entity)) ||
+                Array.from(watches.values()).some((hold) => matches(hold.entity))
+            ) {
+                this.#retire(tracker);
+            }
+        }
     }
 
     /** Brings a pending stale check forward; one already due sooner is left alone. */
@@ -681,7 +729,9 @@ export class GitStateTracker {
     #evictExpired(): void {
         const now = Date.now();
         for (const tracker of Array.from(this.#trackers.values())) {
-            if (tracker.expiresAt <= now) this.#retire(tracker);
+            if (this.#trackers.get(tracker.key) !== tracker) continue;
+            if (dropLapsedHolds(tracker.holds, now))
+                this.#hold(tracker.key, tracker.holds, tracker);
         }
         while (this.#trackers.size > TRACKED_LIMIT) {
             const oldest = [...this.#trackers.values()].reduce((left, right) =>
@@ -697,7 +747,7 @@ export class GitStateTracker {
         this.#maintenanceTimer = undefined;
         let next = Number.POSITIVE_INFINITY;
         for (const tracker of this.#trackers.values()) {
-            next = Math.min(next, tracker.expiresAt);
+            next = Math.min(next, holdsLapseAt(tracker.holds));
             if (tracker.reconcileAt !== undefined) next = Math.min(next, tracker.reconcileAt);
         }
         if (!Number.isFinite(next)) return;
@@ -799,7 +849,11 @@ export class GitStateTracker {
             if (state.error !== undefined) machine.assertAvailable();
             tracker.fingerprint = scanned.fingerprint;
             tracker.fullScanAt = Date.now();
-            const unchanged = tracker.snapshot !== undefined && sameState(tracker.snapshot, state);
+            const previous = tracker.snapshot;
+            const unchanged = previous !== undefined && sameState(previous, state);
+            // A folder that keeps failing, such as one that is not a repository, is as idle as an
+            // unchanged one, even when Git words its failure differently each time.
+            const stillFailing = state.error !== undefined && previous?.error !== undefined;
             if (!unchanged || !tracker.snapshotDelivered) {
                 const snapshot =
                     unchanged && tracker.snapshot !== undefined
@@ -809,7 +863,7 @@ export class GitStateTracker {
                 await this.#owner.deliver(ctx, tracker.entity, snapshot);
                 tracker.snapshotDelivered = true;
             }
-            this.#settleReconcile(tracker, unchanged);
+            this.#settleReconcile(tracker, unchanged || stillFailing);
             // A folder that was not a repository may have become one.
             if (!tracker.repository) this.#arm(tracker, false);
         } catch (error) {
@@ -875,8 +929,9 @@ export class GitStateTracker {
         if (tracker.backoffTimer !== undefined) clearTimeout(tracker.backoffTimer);
         tracker.backoffTimer = undefined;
         const staleAfter = this.#staleAfter(tracker);
+        const idleLimit = tracker.treeWatching ? WATCHED_IDLE_LIMIT_MS : POLLING_IDLE_LIMIT_MS;
         tracker.reconcileDelayMs = unchanged
-            ? Math.min(staleAfter * IDLE_RECONCILE_FACTOR, tracker.reconcileDelayMs * 2)
+            ? Math.min(idleLimit, Math.max(staleAfter, tracker.reconcileDelayMs * 2))
             : staleAfter;
         tracker.reconcileAt = tracker.reconcileAfterScan
             ? Date.now()
@@ -920,6 +975,59 @@ function sameEntity(left: GitTrackedEntity, right: GitTrackedEntity): boolean {
         left.projectId === right.projectId &&
         left.workspaceId === right.workspaceId
     );
+}
+
+/** Everything `sameEntity` compares, as one string. */
+function entityIdentity(entity: GitTrackedEntity): string {
+    return JSON.stringify([entity.projectId, entity.workspaceId, entity.runnerId, entity.path]);
+}
+
+function emptyHolds(): RepositoryHolds {
+    return { subscription: undefined, watches: new Map() };
+}
+
+/**
+ * The entity a repository is watched as: the subscription set's, else the hold first asked for
+ * most recently. A renewal keeps its hold's place, so holders renewing in turn never swap it.
+ */
+function heldEntity(holds: RepositoryHolds, now: number): GitTrackedEntity | undefined {
+    if (holds.subscription !== undefined && holds.subscription.until > now) {
+        return holds.subscription.entity;
+    }
+    let chosen: { identity: string; since: number; entity: GitTrackedEntity } | undefined;
+    for (const [identity, hold] of holds.watches) {
+        if (hold.until <= now) continue;
+        if (
+            chosen === undefined ||
+            hold.since > chosen.since ||
+            (hold.since === chosen.since && identity > chosen.identity)
+        ) {
+            chosen = { entity: hold.entity, identity, since: hold.since };
+        }
+    }
+    return chosen?.entity;
+}
+
+/** Removes the holds that have lapsed, and says whether any did. */
+function dropLapsedHolds(holds: RepositoryHolds, now: number): boolean {
+    let dropped = false;
+    if (holds.subscription !== undefined && holds.subscription.until <= now) {
+        holds.subscription = undefined;
+        dropped = true;
+    }
+    for (const [identity, hold] of Array.from(holds.watches)) {
+        if (hold.until > now) continue;
+        holds.watches.delete(identity);
+        dropped = true;
+    }
+    return dropped;
+}
+
+/** When the first of a repository's holds lapses. */
+function holdsLapseAt(holds: RepositoryHolds): number {
+    let at = holds.subscription?.until ?? Number.POSITIVE_INFINITY;
+    for (const hold of holds.watches.values()) at = Math.min(at, hold.until);
+    return at;
 }
 
 export function gitReferenceChangeAffectsSnapshot(

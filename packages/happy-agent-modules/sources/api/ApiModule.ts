@@ -346,6 +346,7 @@ import {
     withMobileDevice,
     withMobileTransport,
 } from "./impl/apiMobileTransport.js";
+import { archivedGitScope } from "./impl/archivedGitScope.js";
 import { jsonResponseBody } from "./impl/jsonResponseBody.js";
 import { finishApiResponse } from "./impl/finishApiResponse.js";
 import { viewerTargetReadable } from "./impl/viewerTargetReadable.js";
@@ -3203,18 +3204,22 @@ export class ApiModule implements AgentModule {
             }),
             this.#events.subscribe((event) => this.#enqueueAgentEvent(ctx, event)),
             this.#projects.onEvent(async (_eventCtx, event) => {
+                this.#untrackArchivedGit(event);
                 await this.#convertProjectEvent(ctx, event);
             }),
             this.#workspaces.onEvent(async (_eventCtx, event) => {
+                this.#untrackArchivedGit(event);
                 await this.#convertWorkspaceEvent(ctx, event);
             }),
             this.#bots.onEvent(async (_eventCtx, event) => {
+                this.#untrackArchivedGit(event);
                 await this.#convertBotEvent(ctx, event);
             }),
             ...(this.#tasks === undefined
                 ? []
                 : [
                       this.#tasks.onEvent(async (_eventCtx, event) => {
+                          this.#untrackArchivedGit(event);
                           await this.#convertTaskEvent(ctx, event);
                       }),
                   ]),
@@ -3579,6 +3584,15 @@ export class ApiModule implements AgentModule {
         await this.#updateAgentMetadata(ctx, event.agentId, {
             processes: { running: event.runningProcesses },
         });
+    }
+
+    /**
+     * Stops the live Git watch of whatever an event archived, at once. A client's watch set and
+     * the phone's renewals would otherwise keep scanning it until they next changed or aged out.
+     */
+    #untrackArchivedGit(event: BotEvent | ProjectEvent | TaskEvent | WorkspaceEvent): void {
+        const scope = archivedGitScope(event);
+        if (scope !== undefined) this.#git.untrackArchived(scope);
     }
 
     async #convertProjectEvent(ctx: Context, event: ProjectEvent): Promise<void> {

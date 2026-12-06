@@ -413,6 +413,135 @@ describe("GitStateTracker scheduling", () => {
         }
     });
 
+    it("keeps what a renewed watch holds when the subscription set omits it, without rescanning", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_000);
+        const scan = testScan();
+        const tracker = new GitStateTracker(createRootContext(), scan.run, owner());
+        const subscribed = { path: "/missing/sidebar", projectId: "project-2", workspaceId: "w2" };
+        try {
+            tracker.replace([subscribed]);
+            await startTracking(tracker);
+            await advance(150);
+            expect(scan.diffReads).toBe(2);
+
+            // A client's watch set and the phone's renewals each hold their own repositories.
+            // Each used to retire the other's, so every renewal scanned from scratch.
+            for (let round = 0; round < 10; round += 1) {
+                tracker.replace([subscribed]);
+                tracker.watch(entity);
+                await advance(60_000);
+            }
+            expect(scan.diffReads).toBe(2);
+            expect([...tracker.trackedKeys].sort()).toEqual(["project:project-1", "workspace:w2"]);
+
+            tracker.replace([]);
+            expect(tracker.trackedKeys).toEqual(["project:project-1"]);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
+    it("does not move a repository between holders that name different folders for it", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_000);
+        const scan = testScan();
+        const tracker = new GitStateTracker(createRootContext(), scan.run, owner());
+        const subfolder = { ...entity, path: `${entity.path}/src` };
+        try {
+            await startTracking(tracker);
+            tracker.watch(subfolder);
+            await advance(150);
+            const scans = scan.diffReads;
+
+            // Two sessions of one project, in different folders, renew in turn. Moving the
+            // repository on every renewal threw its snapshot away and scanned it again each time.
+            for (let round = 0; round < 10; round += 1) {
+                tracker.watch(entity);
+                tracker.watch(subfolder);
+                await advance(60_000);
+            }
+            expect(scan.diffReads).toBe(scans);
+            expect(tracker.snapshot(entity)).toBeDefined();
+
+            // The subscription set names the folder it wants, and keeps it.
+            tracker.replace([entity]);
+            await advance(150);
+            tracker.watch(subfolder);
+            await advance(60_000);
+            expect(scan.diffReads).toBe(scans + 1);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
+    it("forgets a repository at once, whoever holds it", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_000);
+        const scan = testScan();
+        const tracker = new GitStateTracker(createRootContext(), scan.run, owner());
+        try {
+            tracker.replace([entity]);
+            await startTracking(tracker);
+            tracker.forget((held) => held.projectId === entity.projectId);
+            expect(tracker.trackedKeys).toEqual([]);
+
+            const reads = scan.fullStatusReads;
+            await advance(60 * 60 * 1000);
+            expect(scan.fullStatusReads).toBe(reads);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
+    it("settles an idle watched repository to one check every six hours", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_000);
+        const scan = testScan();
+        const tree = {
+            dispose: () => undefined,
+            watch: (_root: string, observer: WorkingTreeObserver) => {
+                setTimeout(() => observer.onWatching?.(true), 0);
+                return () => undefined;
+            },
+        } as unknown as WorkingTreeWatcher;
+        const tracker = new GitStateTracker(createRootContext(), scan.run, owner(), tree);
+        try {
+            await startTracking(tracker);
+            // Doubling from two minutes reaches the six-hour wait after about eight and a half hours.
+            await renewFor(tracker, 9 * 60);
+            const reads = scan.fullStatusReads;
+            const diffs = scan.diffReads;
+            await renewFor(tracker, 12 * 60);
+            expect(scan.fullStatusReads - reads).toBe(2);
+            // Each is a full scan: two hours have passed since the last one.
+            expect(scan.diffReads - diffs).toBe(2);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
+    it("backs off a folder that keeps failing, however Git words the failure", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_000);
+        let attempts = 0;
+        const run: ScanGitRunner = async (options) => {
+            if (options.args[0] === "status") attempts += 1;
+            throw new Error(`fatal: not a git repository (attempt ${String(attempts)})`);
+        };
+        const tracker = new GitStateTracker(createRootContext(), run, owner());
+        try {
+            await renewFor(tracker, 2 * 60);
+            const before = attempts;
+            await renewFor(tracker, 2 * 60);
+            expect(attempts).toBeGreaterThan(0);
+            // Polled every thirty minutes once idle, rather than every thirty seconds.
+            expect(attempts - before).toBeLessThanOrEqual(4);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
     it("runs at most two full repository scans concurrently", async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1_000);
@@ -576,6 +705,14 @@ async function startTracking(tracker: GitStateTracker): Promise<void> {
     await vi.advanceTimersByTimeAsync(150);
     await settlePromises();
     expect(tracker.snapshot(entity)).toBeDefined();
+}
+
+/** Renews the watch every minute, as its holders do, for this many minutes. */
+async function renewFor(tracker: GitStateTracker, minutes: number): Promise<void> {
+    for (let minute = 0; minute < minutes; minute += 1) {
+        tracker.watch(entity);
+        await advance(60_000);
+    }
 }
 
 async function advance(milliseconds: number): Promise<void> {

@@ -233,6 +233,35 @@ describe("GitModule live tracking", () => {
         ).toBeUndefined();
     });
 
+    it("stops watching what was archived at once, however it was asked for", async () => {
+        const repository = await createRepository();
+        const head = await commitFile(repository, "tracked.txt", "one\n");
+        await setOriginMain(repository, head);
+        const module = open();
+        let published = 0;
+        module.onSnapshot(() => {
+            published += 1;
+        });
+        const project = { path: repository, projectId: "project-1" };
+        const workspace = { path: repository, projectId: "project-2", workspaceId: "workspace-2" };
+        const other = { path: repository, projectId: "project-3", workspaceId: "workspace-3" };
+
+        // A client's watch set and the phone's renewals both hold the workspace.
+        module.replaceTracked([project, workspace, other]);
+        module.track(workspace);
+        await waitFor(() => published === 3);
+
+        module.untrackArchived({ workspaceId: "workspace-2" });
+        expect([...module.trackedKeys()].sort()).toEqual([
+            "project:project-1",
+            "workspace:workspace-3",
+        ]);
+        module.untrackArchived({ projectId: "project-1" });
+        expect(module.trackedKeys()).toEqual(["workspace:workspace-3"]);
+        expect(module.trackedSnapshot(workspace)).toBeUndefined();
+        expect(module.trackedSnapshot(other)).toBeDefined();
+    });
+
     it("reports the configured Git boundary's failure rather than scanning around it", async () => {
         const repository = await createRepository();
         const head = await commitFile(repository, "tracked.txt", "one\n");

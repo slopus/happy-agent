@@ -2704,6 +2704,9 @@ export class HappyConnection implements HappySessionOperations, HappySpawnOperat
         ctx: Context,
         agentId: string,
     ): Promise<{ readonly completion: Promise<void> } | undefined> {
+        // Before anything below can return early: an archived session's checkout must stop being
+        // renewed for live Git now, even when it never reached the phone.
+        this.#forgetGitAgent(agentId);
         const current = this.#archivingAgents.get(agentId);
         if (current !== undefined) return { completion: current };
         if (this.#retiredAgents.has(agentId)) return;
@@ -2804,8 +2807,10 @@ export class HappyConnection implements HappySessionOperations, HappySpawnOperat
         const draft = await this.#draft(ctx, agentId, config);
         const selection = selectionFrom(draft, config, this.#defaultSelection());
         const owner = await this.#owner(ctx, agentId);
+        const archived = typeof config.metadata?.archivedAt === "number";
+        // Describing an archived session must not start watching its checkout again.
         const git =
-            owner.project === undefined
+            owner.project === undefined || archived
                 ? (this.#forgetGitAgent(agentId), undefined)
                 : this.#gitSummary(agentId, {
                       path: cwd,
@@ -2846,7 +2851,7 @@ export class HappyConnection implements HappySessionOperations, HappySpawnOperat
             ...(owner.bot === undefined ? {} : { bot: owner.bot }),
             ...(owner.task === undefined ? {} : { task: owner.task }),
             ...(owner.avatarVersion === undefined ? {} : { avatarVersion: owner.avatarVersion }),
-            archived: typeof config.metadata?.archivedAt === "number",
+            archived,
             cwd,
             draft,
             lastMode: happyLastModeFromConfig(config),

@@ -747,7 +747,8 @@ export class GitModule implements AgentModule {
      * Re-registering an unchanged entity retains its watcher and last snapshot and only renews its
      * lifetime; the stale fallback owns reconciliation. An omitted entity is retired immediately,
      * even when its first scan has not completed, so it cannot keep a filesystem watcher, timer, or
-     * pending publication alive after the caller lost interest.
+     * pending publication alive after the caller lost interest. One that `track` still holds stays
+     * watched, because the set speaks only for itself.
      */
     replaceTracked(entities: readonly GitTrackedEntity[]): void {
         if (!Value.Check(gitTrackedEntitiesSchema, entities)) {
@@ -764,6 +765,21 @@ export class GitModule implements AgentModule {
     /** Stops watching one repository and releases its watchers and timers. */
     untrack(entity: GitTrackedEntity): void {
         this.#tracker?.unwatch(entity);
+    }
+
+    /**
+     * Stops watching everything of an archived project, task, or bot (its `projectId`) or of an
+     * archived workspace at once, whoever asked for it to be watched. Only a later request to
+     * watch it watches it again.
+     */
+    untrackArchived(
+        scope: { readonly projectId: string } | { readonly workspaceId: string },
+    ): void {
+        this.#tracker?.forget((entity) =>
+            "projectId" in scope
+                ? entity.projectId === scope.projectId
+                : entity.workspaceId === scope.workspaceId,
+        );
     }
 
     /**

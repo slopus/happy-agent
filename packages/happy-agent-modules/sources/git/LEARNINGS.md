@@ -80,6 +80,32 @@ spends hundreds of watches per checkout instead of tens of thousands. Polling re
 fallback for a tree that cannot be watched, backs off while nothing changes, and proves "nothing
 changed" with a status and a stat of each changed path before it will run a diff.
 
+That was still not cheap enough on Windows, where every Git question is a sandboxed process and a
+logon through LSASS. A machine with about 40 idle workspaces logged the sandbox account on about
+2,100 times an hour (slopus/happy-agent#195), and archiving every project did not stop the scans
+until the app restarted (slopus/happy#1950). Three causes, each now fixed in the tracker:
+
+- Its two holders took repositories from each other. A client's `git/watch` set (`replace`)
+  retired every repository it did not list, including the ones the phone connection renews with
+  `watch`, and the next renewal created them again with a fresh full scan: about 7,400 launches an
+  hour for 40 repositories. Two sessions of one project in different folders also swapped its
+  folder on every renewal. Each repository now keeps its holders apart: the subscription set and
+  each renewed watch hold it until they lapse, the set never retires what a watch still holds, and
+  the folder is the set's or else the newest hold's, so renewals in turn never move it.
+- Stale checks were frequent. A watched tree reports its own changes, so its stale check is a
+  safety net: it now doubles from two minutes up to six hours (it stopped at twenty), and a polled
+  tree up to thirty minutes (it stopped at five). A check is a full scan at most every two hours
+  rather than thirty minutes. A folder that keeps failing backs off like an idle one even when Git
+  words the failure differently, and a scan that throws is retried at most every ten minutes. For
+  40 idle watched repositories that is about 33 launches an hour once settled, down from about 390.
+- Archiving dropped nothing. The API now calls `untrackArchived` when a project, workspace, task,
+  or bot is archived or deleted, which retires its repositories whoever holds them; the phone
+  connection forgets an archived session's checkout before any early return, and describing an
+  archived session no longer tracks it again.
+
+Visibility is not known to the tracker, since both holders renew whether or not anyone is looking,
+so freshness comes from the watches; a change resets the stale check to its shortest interval.
+
 ## Only a repository gets a recursive watch
 
 A long-running daemon held 127,825 of the host's 129,317 inotify watches, and every new watch then

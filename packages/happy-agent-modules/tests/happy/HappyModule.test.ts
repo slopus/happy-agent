@@ -1141,6 +1141,25 @@ describe("Happy session activity metadata", () => {
             projectId: "project-1",
         });
     });
+
+    it("does not watch an archived session's checkout again by describing it", async () => {
+        const test = await fixture();
+        test.configs.set("agent-archived", {
+            environment: {
+                osVersion: "test",
+                platform: "darwin",
+                shell: "/bin/zsh",
+                workingDirectory: "/projects/rig",
+            },
+            metadata: { archivedAt: 1, version: 1 },
+        });
+        test.projectAgents.set("agent-archived", "project-1");
+
+        const session = await test.module.session(databases.at(-1)!.context, "agent-archived");
+        expect(session).toMatchObject({ archived: true });
+        expect(session).not.toHaveProperty("git");
+        expect(test.gitState.tracked).toEqual([]);
+    });
 });
 
 describe("archiving a Happy session", () => {
