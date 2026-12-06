@@ -186,7 +186,7 @@ paragraph of prose with the options typed out, no card. The card appeared only a
 it. Telling the model to read the recipe and `genui/USAGE.md` first, and to build a "Happy is
 connected" card from `agent_options` and the config, made every first reply wait on lookups, and
 the long recipe pulled the model into prose. The first card now lives in the Chief of Staff prompt
-as a constant (`FIRST_ONBOARDING_CARD`), so the reply is one sentence, a tool search for `gen_ui`,
+as a constant (`FIRST_ONBOARDING_CARD`), so the reply is a short welcome (saying their subscriptions are connected, which Kirill wants and needs no check), a tool search for `gen_ui`,
 and the card: two model steps, no reads, no shell. The "connected" card was dropped, because a
 person reaches the Chief of Staff only once a provider works. The recipe and `USAGE.md` are read on
 the first tap, alongside that answer's own work. Every onboarding reply is one or two short

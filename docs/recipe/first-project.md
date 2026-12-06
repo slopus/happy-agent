@@ -16,10 +16,12 @@ component pages, or other docs again during onboarding.
 ## The first reply needs nothing read
 
 The first reply, whatever the starter message says (the desktop's editable draft is "Help me get
-started with Happy."), is one short sentence and one card, at once. The card is written out in the
+started with Happy."), is one or two short sentences and one card, at once. The person has just
+finished Happy's setup, where they connected their subscriptions, so the sentence welcomes them and
+says those are connected. The card is written out in the
 Chief of Staff prompt, so this reply reads nothing: no recipe, docs, config, `agent_options` or
 shell. It costs two model steps: the sentence and a tool search for `gen_ui`, then the card. People
-reach the Chief of Staff only once a provider works, so there is no "what is connected" check here.
+reach the Chief of Staff only once a subscription works, so saying so needs no check.
 
 This recipe is read after the first tap, in the same step as that answer's own work: for "Find what
 I'm working on", read it and `genui/USAGE.md` in parallel with tool search for `list_projects`,
@@ -48,7 +50,8 @@ as written, so replace only their values with real ones.
 ### 1. "Let's set up your first project"
 
 The Chief of Staff prompt holds this card; show it as written there, with one sentence before it,
-for example "Hi, I'm your Chief of Staff. Let's get your first project going." Its three options
+for example "Hi, I'm your Chief of Staff. Your subscriptions are connected, so let's get your
+first project going." Its three options
 are "Find what I'm working on", "I'll pick a folder" and "Start something new".
 
 ### 2. "You're mostly working on <project>"
