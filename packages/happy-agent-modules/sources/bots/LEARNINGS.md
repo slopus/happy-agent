@@ -138,12 +138,12 @@ is a bot and is counted, so a fresh installation shows one bot, and the Bots row
 Beside the card the Chief of Staff makes one HTML artifact, a small Snake game written out in the
 recipe, to show what an agent-made page can do; a diagram of the person's setup was tried first
 and found ugly. It is the one reply with two things in it and the one artifact onboarding makes.
-The first Snake looked muddy on a retina screen: its canvas had a fixed 480×320 backing store
-stretched by CSS, so every pixel was upscaled. The page now sizes the backing store in device
-pixels with each cell a whole number of them, re-fitted every frame so zoom and resize stay sharp;
-the body is one rounded line that glides between cells, turns are buffered two deep, "Click to
-play" and "Game over" are drawn on the board, it keeps a best score, and the first frame draws
-without a click. The recipe says any canvas in an artifact must be sized by `devicePixelRatio`. Reading
+The game moves one cell per 110 ms step, drawn as square rounded cells, because that is the feel
+Kirill wants; a version whose snake glided between cells was sharp but rejected for its feel. Its
+canvas backing store is sized in device pixels, each cell a whole number of them, and checked on
+every draw and window resize: a fixed 480×320 store stretched by CSS made the first page look
+muddy on a retina screen. The recipe says any canvas in an artifact must be sized by
+`devicePixelRatio`. Reading
 conversations is deliberate and bounded: the tap is the consent, and the recipe helper returns
 only short excerpts of the person's own first and last prompts. When the person has several
 options, they are tappable rows that send the answer (`choices`, or `list` rows with `message`

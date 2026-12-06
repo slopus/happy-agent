@@ -274,110 +274,65 @@ looks blurry on a retina screen.
 <meta charset="utf-8">
 <link rel="stylesheet" href="/api/v1/style.css">
 <style>
-  .game { display: flex; flex-direction: column; gap: 8px; max-width: 482px; margin: 0 auto; font-family: var(--happy-font); color: var(--happy-text); }
-  .bar { display: flex; justify-content: space-between; align-items: baseline; }
-  .score { font-variant-numeric: tabular-nums; color: var(--happy-muted); }
-  .score b { color: var(--happy-text); }
-  .frame { align-self: center; border: 1px solid var(--happy-border); border-radius: 12px; overflow: hidden; line-height: 0; }
-  canvas { display: block; outline: none; cursor: pointer; }
-  .hint { font-size: 12px; color: var(--happy-muted); text-align: center; }
+  .game { display: flex; flex-direction: column; align-items: center; gap: 8px; font-family: var(--happy-font); color: var(--happy-text); }
+  .bar { display: flex; justify-content: space-between; width: 100%; max-width: 480px; }
+  canvas { border: 1px solid var(--happy-border); border-radius: 12px; outline: none; cursor: pointer; }
+  .hint { font-size: 12px; color: var(--happy-muted); }
 </style>
 <div class="game" id="game">
-  <div class="bar"><strong>Snake</strong><span class="score"><b id="score">0</b> · best <span id="best">0</span></span></div>
-  <div class="frame"><canvas id="board" tabindex="0"></canvas></div>
-  <div class="hint">Click the board, then steer with the arrow keys or WASD</div>
+  <div class="bar"><strong>Snake</strong><span id="score">0</span></div>
+  <canvas id="board" tabindex="0"></canvas>
+  <div class="hint" id="hint">Click the board, then steer with the arrow keys or WASD</div>
 </div>
 <script>
-  const game = document.getElementById("game"), board = document.getElementById("board"), g = board.getContext("2d");
-  const scoreText = document.getElementById("score"), bestText = document.getElementById("best");
-  const W = 24, H = 16, TICK = 110;
-  const turns = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
-  const fresh = () => [[8, 8], [7, 8], [6, 8]];
-  let snake = fresh(), prev = snake, dir = [1, 0], queue = [], food = [16, 8], grew = false;
-  let running = false, over = false, best = 0, cell = 0, last = 0, clock = 0;
-
-  // One board cell is a whole number of device pixels, so nothing is ever resampled.
+  const game = document.getElementById("game"), board = document.getElementById("board"), score = document.getElementById("score"), hint = document.getElementById("hint");
+  const g = board.getContext("2d"), W = 24, H = 16;
+  const keys = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
+  const color = (name, fallback) => getComputedStyle(game).getPropertyValue(name).trim() || fallback;
+  const hits = (cell) => snake.some((part) => part[0] === cell[0] && part[1] === cell[1]);
+  let snake = [[8, 8], [7, 8], [6, 8]], dir = [1, 0], next = dir, food = [16, 8], timer = 0, S = 0;
+  // A cell is a whole number of device pixels, so the canvas is never resampled and stays sharp on any screen.
   function fit() {
-    const ratio = window.devicePixelRatio || 1, width = Math.min(game.clientWidth - 2, 480);
-    const size = Math.max(4, Math.floor((width * ratio) / W));
-    if (size === cell) return;
-    cell = size; board.width = size * W; board.height = size * H;
-    board.style.width = `${(size * W) / ratio}px`; board.style.height = `${(size * H) / ratio}px`;
+    const ratio = window.devicePixelRatio || 1, size = Math.max(4, Math.floor((Math.min(game.clientWidth - 2, 480) * ratio) / W));
+    if (size === S) return;
+    S = size; board.width = S * W; board.height = S * H;
+    board.style.width = `${(S * W) / ratio}px`; board.style.height = `${(S * H) / ratio}px`;
   }
-  const hit = (cells, at) => cells.some((part) => part[0] === at[0] && part[1] === at[1]);
-  // The step from one cell to its neighbour, also across an edge.
-  const toward = (from, to) => [0, 1].map((axis) => {
-    const size = axis ? H : W, delta = to[axis] - from[axis];
-    return delta > 1 ? delta - size : delta < -1 ? delta + size : delta;
-  });
   function start() {
-    snake = fresh(); prev = snake; dir = [1, 0]; queue = []; food = [16, 8]; grew = false;
-    running = true; over = false; clock = TICK;
+    snake = [[8, 8], [7, 8], [6, 8]]; dir = next = [1, 0]; food = [16, 8];
+    timer = setInterval(step, 110); hint.textContent = "Arrow keys or WASD"; draw();
   }
   function step() {
-    if (queue.length) dir = queue.shift();
+    dir = next;
     const head = [(snake[0][0] + dir[0] + W) % W, (snake[0][1] + dir[1] + H) % H];
-    const eats = head[0] === food[0] && head[1] === food[1], body = eats ? snake : snake.slice(0, -1);
-    if (hit(body, head)) { running = false; over = true; prev = snake; best = Math.max(best, snake.length - 3); return; }
-    prev = snake; grew = eats; snake = [head, ...body];
-    if (eats) do food = [Math.floor(Math.random() * W), Math.floor(Math.random() * H)]; while (hit(snake, food));
+    if (hits(head)) { clearInterval(timer); timer = 0; hint.textContent = "Game over. Click or press Space to play again"; return; }
+    snake.unshift(head);
+    if (head[0] === food[0] && head[1] === food[1]) do food = [(Math.random() * W) | 0, (Math.random() * H) | 0]; while (hits(food));
+    else snake.pop();
+    draw();
   }
-  function draw(progress, now) {
-    const style = getComputedStyle(game), ink = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
-    const still = prev === snake, t = still ? 0 : progress, dot = Math.max(1, Math.round(cell / 10));
-    g.clearRect(0, 0, board.width, board.height);
-    g.fillStyle = ink("--happy-border", "#8885");
-    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++)
-      g.fillRect(x * cell + Math.round((cell - dot) / 2), y * cell + Math.round((cell - dot) / 2), dot, dot);
-    g.fillStyle = ink("--happy-chart-2", "#e5484d");
-    g.beginPath(); g.arc((food[0] + 0.5) * cell, (food[1] + 0.5) * cell, cell * (0.3 + 0.03 * Math.sin(now / 220)), 0, 7); g.fill();
-    // The body as one line through the cells it is leaving, unwrapped so a crossing of an edge stays whole.
-    const face = still ? dir : toward(prev[0], snake[0]), line = [[prev[0][0] + face[0] * t, prev[0][1] + face[1] * t], [...prev[0]]];
-    for (let i = 1; i < prev.length; i++) {
-      const delta = toward(prev[i - 1], prev[i]), at = line[line.length - 1];
-      line.push([at[0] + delta[0], at[1] + delta[1]]);
-    }
-    if (!still && !grew) {
-      const tail = line[line.length - 1], before = line[line.length - 2];
-      line[line.length - 1] = [tail[0] + (before[0] - tail[0]) * t, tail[1] + (before[1] - tail[1]) * t];
-    }
-    const span = (axis, size) => { const all = line.map((point) => point[axis]); return [Math.floor((Math.min(...all) - 0.5) / size), Math.floor((Math.max(...all) + 0.5) / size)]; };
-    const across = span(0, W), down = span(1, H), color = over ? ink("--happy-muted", "#888") : ink("--happy-accent", "#3b82f6");
-    g.lineWidth = cell * 0.72; g.lineCap = g.lineJoin = "round"; g.strokeStyle = g.fillStyle = color;
-    for (let i = across[0]; i <= across[1]; i++) for (let j = down[0]; j <= down[1]; j++) {
-      const px = (point) => [(point[0] - i * W + 0.5) * cell, (point[1] - j * H + 0.5) * cell], head = px(line[0]);
-      g.beginPath(); line.forEach((point) => g.lineTo(...px(point))); g.stroke();
-      g.beginPath(); g.arc(head[0], head[1], cell * 0.44, 0, 7); g.fill();
-      g.globalCompositeOperation = "destination-out";
-      for (const side of [-1, 1]) {
-        g.beginPath(); g.arc(head[0] + (face[0] * 0.1 - face[1] * 0.2 * side) * cell, head[1] + (face[1] * 0.1 + face[0] * 0.2 * side) * cell, cell * 0.085, 0, 7); g.fill();
-      }
-      g.globalCompositeOperation = "source-over";
-    }
-    if (!running) {
-      g.fillStyle = ink("--happy-text", "#888"); g.textAlign = "center"; g.textBaseline = "middle";
-      g.font = `600 ${Math.round(cell * 0.8)}px ${style.fontFamily}`;
-      g.fillText(over ? "Game over · click to play again" : "Click to play", board.width / 2, board.height * 0.28);
-    }
-    const score = String(snake.length - 3);
-    if (scoreText.textContent !== score) scoreText.textContent = score;
-    if (bestText.textContent !== String(best)) bestText.textContent = String(best);
-  }
-  function frame(now) {
+  function draw() {
     fit();
-    if (running) { clock += Math.min(now - last, 250); while (running && clock >= TICK) { clock -= TICK; step(); } }
-    last = now; draw(clock / TICK, now); requestAnimationFrame(frame);
+    const dot = Math.max(1, Math.round(S / 10)), gap = Math.max(1, Math.round(S / 20)), mid = Math.round((S - dot) / 2);
+    g.clearRect(0, 0, W * S, H * S); score.textContent = String(snake.length - 3);
+    g.fillStyle = color("--happy-border", "#8884");
+    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) g.fillRect(x * S + mid, y * S + mid, dot, dot);
+    g.fillStyle = color("--happy-chart-2", "#e5484d");
+    g.beginPath(); g.arc(food[0] * S + S / 2, food[1] * S + S / 2, S * 0.35, 0, 7); g.fill();
+    snake.forEach((part, index) => {
+      g.fillStyle = color(index ? "--happy-accent" : "--happy-text", index ? "#3b82f6" : "#888");
+      g.beginPath(); g.roundRect(part[0] * S + gap, part[1] * S + gap, S - 2 * gap, S - 2 * gap, S / 4); g.fill();
+    });
   }
-  board.addEventListener("click", () => { board.focus(); if (!running) start(); });
+  board.addEventListener("click", () => { board.focus(); if (!timer) start(); });
+  addEventListener("resize", draw);
   addEventListener("keydown", (event) => {
-    const turn = turns[event.key.length === 1 ? event.key.toLowerCase() : event.key];
-    if (!turn && event.key !== " " && event.key !== "Enter") return;
-    event.preventDefault();
-    if (!running) start();
-    const facing = queue.length ? queue[queue.length - 1] : dir;
-    if (turn && queue.length < 2 && turn[0] !== -facing[0] && turn[0] !== facing[0]) queue.push(turn);
+    const turn = keys[event.key];
+    if (event.key === " " && !timer) start();
+    else if (turn && (turn[0] !== -dir[0] || turn[1] !== -dir[1])) next = turn;
+    if (turn || event.key === " ") event.preventDefault();
   });
-  requestAnimationFrame(frame);
+  draw();
 </script>
 ```
 
