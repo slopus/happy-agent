@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The phone is a test-only implementation written from API.md, independent of `impl/`.
 import {
     commitment,
+    mac,
     parseQr,
     phoneKey,
     phoneRequest,
@@ -71,7 +72,6 @@ async function waitForStatus(
 async function pairedPhone(target: MobileConnectorWorld) {
     const started = await target.mobile.startPairing(target.ctx);
     const session = await startPhonePairing(started.pairing!.qr!, phone(target));
-    await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
     return await session.confirm();
 }
 
@@ -87,7 +87,6 @@ describe("MobileConnectorModule", () => {
         });
         const session = await startPhonePairing(started.pairing!.qr!, phone(target));
         expect((await target.mobile.snapshot(target.ctx)).pairing!.emoji).toEqual(session.emoji);
-        await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
         const paired = await session.confirm();
         expect(
             (await target.mobile.authenticate(target.ctx, `Bearer ${paired.deviceToken}`))?.kind,
@@ -126,7 +125,7 @@ describe("MobileConnectorModule", () => {
         expect((await target.mobile.startPairing(target.ctx)).status).toBe("open");
     });
 
-    it("pairs a phone over its own Tailcat socket only after both people confirm", async () => {
+    it("pairs a phone over its own Tailcat socket as soon as the phone confirms", async () => {
         const target = await world();
         const initial = await target.mobile.snapshot(target.ctx);
         expect(initial).toMatchObject({
@@ -154,13 +153,8 @@ describe("MobileConnectorModule", () => {
             mobileConfirmed: false,
         });
 
-        const confirmed = session.confirm();
-        await vi.waitFor(async () => {
-            expect((await target.mobile.snapshot(target.ctx)).pairing?.mobileConfirmed).toBe(true);
-        });
         expect(await storedDevices(target)).toEqual([]);
-        await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
-        const paired = await confirmed;
+        const paired = await session.confirm();
 
         expect(paired).toMatchObject({ address: FAKE_TAILCAT_ADDRESS, port: target.port });
         const rows = await storedDevices(target);
@@ -174,7 +168,11 @@ describe("MobileConnectorModule", () => {
             },
         ]);
         const done = await target.mobile.snapshot(target.ctx);
-        expect(done.pairing).toMatchObject({ status: "completed", desktopConfirmed: true });
+        expect(done.pairing).toMatchObject({
+            status: "completed",
+            desktopConfirmed: true,
+            mobileConfirmed: true,
+        });
         expect(done.devices).toEqual([
             {
                 id: paired.deviceId,
@@ -191,14 +189,20 @@ describe("MobileConnectorModule", () => {
         expect(invocations).not.toContain("default.private.json");
     });
 
-    it("completes in either order of confirmation", async () => {
+    it("accepts the desktop's confirmation while verifying and lets it change nothing", async () => {
         const target = await world();
         const started = await target.mobile.startPairing(target.ctx);
         const session = await startPhonePairing(started.pairing!.qr!, phone(target));
-        await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
-        expect((await target.mobile.snapshot(target.ctx)).pairing?.desktopConfirmed).toBe(true);
+        const before = await target.mobile.snapshot(target.ctx);
+        const confirmed = await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
+        expect(confirmed.pairing).toEqual(before.pairing);
+        expect(confirmed.pairing).toMatchObject({ status: "verifying", desktopConfirmed: false });
+        expect(await storedDevices(target)).toEqual([]);
         await expect(session.confirm()).resolves.toMatchObject({ address: FAKE_TAILCAT_ADDRESS });
         expect(await storedDevices(target)).toHaveLength(1);
+        await expect(
+            target.mobile.confirmPairing(target.ctx, started.pairing!.id),
+        ).rejects.toMatchObject({ code: "conflict" });
     });
 
     it("knows each credential only while it can be used", async () => {
@@ -217,7 +221,6 @@ describe("MobileConnectorModule", () => {
         await expect(
             target.mobile.authenticate(target.ctx, `Bearer ${session.handshakeId}`),
         ).resolves.toEqual({ kind: "handshake", handshakeId: session.handshakeId });
-        await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
         const paired = await session.confirm();
 
         const device = await target.mobile.authenticate(target.ctx, `Bearer ${paired.deviceToken}`);
@@ -241,7 +244,7 @@ describe("MobileConnectorModule", () => {
         }
     });
 
-    it("lets a leaked code start once and never pair without the desktop person", async () => {
+    it("lets a leaked code start once, and pairs nothing once the desktop cancels", async () => {
         const target = await world();
         const started = await target.mobile.startPairing(target.ctx);
         const attacker = await startPhonePairing(started.pairing!.qr!, phone(target));
@@ -250,14 +253,10 @@ describe("MobileConnectorModule", () => {
             status: 401,
         });
 
-        const confirming = attacker.confirm();
-        confirming.catch(() => undefined);
-        await vi.waitFor(async () => {
-            expect((await target.mobile.snapshot(target.ctx)).pairing?.mobileConfirmed).toBe(true);
-        });
-        // The desktop person sees emoji that do not match their own phone and cancels.
+        // The phone's confirmation alone would pair it. The desktop person sees a phone that is not
+        // their own, or emoji that do not match it, and cancels first.
         await target.mobile.cancelPairing(target.ctx, started.pairing!.id);
-        await expect(confirming).rejects.toMatchObject({ code: "rejected" });
+        await expect(attacker.confirm()).rejects.toMatchObject({ code: "rejected" });
         expect(await storedDevices(target)).toEqual([]);
         const cancelled = await target.mobile.snapshot(target.ctx);
         expect(cancelled.pairing).toMatchObject({ status: "cancelled", emoji: attacker.emoji });
@@ -341,7 +340,6 @@ describe("MobileConnectorModule", () => {
             publicKey: keys.publicKey.toString("base64url"),
             nonce: nonce.toString("base64url"),
         });
-        await target.mobile.confirmPairing(target.ctx, started.pairing!.id);
         await expect(
             phoneRequest(phone(target), "POST", `${HANDSHAKE}/confirm`, handshakeId, {
                 mac: randomBytes(32).toString("base64url"),
@@ -369,14 +367,12 @@ describe("MobileConnectorModule", () => {
         const target = await world();
         const started = await target.mobile.startPairing(target.ctx);
         const session = await startPhonePairing(started.pairing!.qr!, phone(target));
-        const confirming = session.confirm();
-        confirming.catch(() => undefined);
-        await vi.waitFor(async () => {
-            expect((await target.mobile.snapshot(target.ctx)).pairing?.mobileConfirmed).toBe(true);
-        });
+        const confirmation = { mac: mac(session.secrets, "mobile").toString("base64url") };
         await expect(
             target.ctx.inTx(async (txCtx) => {
-                await target.mobile.confirmPairing(txCtx, started.pairing!.id);
+                await expect(
+                    target.mobile.confirmHandshake(txCtx, session.handshakeId, confirmation),
+                ).resolves.toEqual({ status: "verifying" });
                 expect(await storedDevices({ ...target, ctx: txCtx })).toHaveLength(1);
                 expect((await target.mobile.snapshot(txCtx)).pairing?.status).toBe("verifying");
                 throw new Error("Roll back");
@@ -386,17 +382,17 @@ describe("MobileConnectorModule", () => {
         expect((await target.mobile.snapshot(target.ctx)).pairing?.status).toBe("verifying");
 
         // The claimed completion cannot be repeated; the pairing ends by its deadline instead,
-        // which the next access notices and the phone's waiting status read reports.
+        // which the next access notices and the phone's status read reports.
         await expect(
-            target.mobile.confirmPairing(target.ctx, started.pairing!.id),
-        ).resolves.toMatchObject({ pairing: { status: "verifying" } });
+            target.mobile.confirmHandshake(target.ctx, session.handshakeId, confirmation),
+        ).resolves.toEqual({ status: "verifying" });
         expect(await storedDevices(target)).toEqual([]);
         const now = Date.now();
         vi.spyOn(Date, "now").mockReturnValue(now + 5 * 60 * 1_000);
         await expect(
-            target.mobile.confirmPairing(target.ctx, started.pairing!.id),
-        ).rejects.toMatchObject({ code: "conflict" });
-        await expect(confirming).rejects.toMatchObject({ code: "expired" });
+            phoneRequest(phone(target), "GET", HANDSHAKE, session.handshakeId),
+        ).resolves.toEqual({ status: "expired" });
+        expect((await target.mobile.snapshot(target.ctx)).pairing?.status).toBe("expired");
         expect(await storedDevices(target)).toEqual([]);
     });
 
@@ -404,16 +400,14 @@ describe("MobileConnectorModule", () => {
         const target = await world();
         const started = await target.mobile.startPairing(target.ctx);
         const session = await startPhonePairing(started.pairing!.qr!, phone(target));
-        const confirming = session.confirm();
-        confirming.catch(() => undefined);
-        await vi.waitFor(async () => {
-            expect((await target.mobile.snapshot(target.ctx)).pairing?.mobileConfirmed).toBe(true);
-        });
+        const confirmation = { mac: mac(session.secrets, "mobile").toString("base64url") };
         await target.ctx.inTx(async (txCtx) => {
-            await target.mobile.confirmPairing(txCtx, started.pairing!.id);
+            await target.mobile.confirmHandshake(txCtx, session.handshakeId, confirmation);
             await target.mobile.cancelPairing(txCtx, started.pairing!.id);
         });
-        await expect(confirming).rejects.toMatchObject({ code: "rejected" });
+        await expect(
+            phoneRequest(phone(target), "GET", HANDSHAKE, session.handshakeId),
+        ).resolves.toEqual({ status: "rejected" });
         await vi.waitFor(async () => {
             expect(await storedDevices(target)).toEqual([]);
         });
@@ -564,7 +558,6 @@ describe("MobileConnectorModule", () => {
         await expect(target.mobile.confirmPairing(bob, started.pairing!.id)).rejects.toMatchObject({
             code: "not_found",
         });
-        await target.mobile.confirmPairing(alice, started.pairing!.id);
         const paired = await session.confirm();
         expect((await target.mobile.snapshot(bob)).devices).toEqual([]);
         expect((await target.mobile.snapshot(bob)).pairing).toBeNull();

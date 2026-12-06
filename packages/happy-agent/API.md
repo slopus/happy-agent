@@ -4995,8 +4995,11 @@ The mobile connector lets a phone reach this daemon directly, without a relay. T
 code shown on the desktop, runs a key exchange with the daemon over a dedicated private Tailcat
 socket or a configured public HTTPS endpoint, and derives a long-term device token from that
 exchange. Both screens then show the same
-four emoji. Pairing completes only when the person at the desktop and the person on the phone have
-both confirmed that the emoji match, so a leaked QR code by itself never yields a paired device.
+four emoji. Pairing completes as soon as the person on the phone confirms that the emoji match and
+the phone's confirmation MAC verifies; the desktop does not have to confirm. This is a deliberate
+trade-off: a leaked QR code is enough to pair. Whoever scans it first, before it expires and before
+the owner's own phone uses it, can complete the pairing unless the person at the desktop cancels
+while it is still `"verifying"`.
 A paired phone then uses this same API over that socket with its device token.
 
 Happy Agent ships no phone code. A phone implements its side from this section alone; the fixed
@@ -5095,7 +5098,7 @@ once a minute as the phone uses its token.
         "device": { "name": "Steve's iPhone", "platform": "ios" },
         "emoji": ["🐶", "🎸", "🍕", "🚀"],
         "desktopConfirmed": false,
-        "mobileConfirmed": true,
+        "mobileConfirmed": false,
         "error": null
     },
     "devices": [
@@ -5130,10 +5133,11 @@ once a minute as the phone uses its token.
           is `null`. Once a phone has used it, `qr` is `null` and `device` is set, until the
           phone's key arrives a moment later.
         - `"verifying"` — the keys are exchanged. `device` and `emoji` are set, and the pairing
-          waits for both confirmations.
-        - `"completed"` — both people confirmed and the phone is paired; it is in `devices`.
+          waits for the phone's confirmation. The desktop can still cancel it.
+        - `"completed"` — the person on the phone confirmed and the phone is paired; it is in
+          `devices`.
         - `"rejected"` — the person on the phone said the emoji do not match.
-        - `"expired"` — five minutes passed before both confirmations arrived.
+        - `"expired"` — five minutes passed before the phone's confirmation arrived.
         - `"cancelled"` — the desktop cancelled it, or a newer pairing replaced it.
         - `"failed"` — the phone's key did not match the one it committed to, the phone's key
           could not be used, the phone's confirmation did not prove it derived the same keys, or
@@ -5142,14 +5146,18 @@ once a minute as the phone uses its token.
       `null` otherwise. It contains a one-time secret token and the socket's secret address, so
       clients show it only on screen and never log or store it. Its format is specified under "The
       QR code"; desktop clients treat it as opaque.
-    - `expiresAt` — epoch milliseconds five minutes after the pairing started. Everything, both
-      confirmations included, must happen before it.
+    - `expiresAt` — epoch milliseconds five minutes after the pairing started. Everything, the
+      phone's confirmation included, must happen before it.
     - `device` — `{ name, platform }` as the phone described itself, or `null`. `name` is 1–128
       printable characters; `platform` is `"ios"`, `"android"`, or `"other"`. The phone chose
       these values, so they are for display and prove nothing.
     - `emoji` — the four emoji to compare, set from `"verifying"` on and kept on a finished
       pairing that reached it; `null` otherwise. Show them exactly as given.
-    - `desktopConfirmed`, `mobileConfirmed` — which confirmations have arrived.
+    - `desktopConfirmed` — kept for older clients. The desktop no longer confirms, so it is `true`
+      exactly when `status` is `"completed"` and `false` otherwise.
+    - `mobileConfirmed` — the phone's confirmation arrived and verified. Because that completes the
+      pairing, it is normally seen `true` only on a `"completed"` pairing, or on one that ended
+      while its device was being saved.
     - `error` — `null`, or an English message for a `"failed"` pairing.
 - `devices` — the caller's paired phones, oldest first. `createdAt` is when pairing completed;
   `lastSeenAt` starts equal to it and afterwards moves forward, at most once a minute, when the
@@ -5180,9 +5188,10 @@ returns `503` with code `unsupported`.
 { "pairingId": "pq7xk2m9r4t8w1y5z3a6b0c2" }
 ```
 
-The person at the desktop says the emoji match. If the phone has already confirmed, the phone is
-paired and the pairing becomes `"completed"` in the response; otherwise the pairing stays
-`"verifying"` with `desktopConfirmed: true` until the phone confirms.
+Kept for compatibility with older desktop clients. The desktop no longer confirms: the phone's
+confirmation alone completes a pairing. While the pairing is `"verifying"` the request is accepted
+and changes nothing; the response is the current snapshot. To stop a pairing whose emoji do not
+match, the desktop cancels it.
 
 Response — `200`: `{ "mobileConnector": { ... } }`. A `pairingId` that is not the caller's current
 pairing returns `404` with code `not_found`. A pairing that is not `"verifying"`, including one
@@ -5296,10 +5305,12 @@ POST /v0/mobile-connector/handshake/reveal   Bearer handshakeId
      {publicKey: A, nonce: Nm}
                                                         check C; derive the secrets
                        ←  {status: "verifying"}
-both people compare the emoji
+the person on the phone compares the emoji
 POST /v0/mobile-connector/handshake/confirm  Bearer handshakeId
      {mac: MAC("mobile")}
-GET  /v0/mobile-connector/handshake?wait=25  Bearer handshakeId, until "completed"
+                                                        check MAC("mobile"); save the device
+                       ←  {status: "completed", deviceId, mac: MAC("daemon")}
+GET  /v0/mobile-connector/handshake?wait=25  Bearer handshakeId, if still "verifying"
                        ←  {status: "completed", deviceId, mac: MAC("daemon")}
 check MAC("daemon"), then store {address, port, deviceId, deviceToken}
 ```
@@ -5388,9 +5399,10 @@ under "Credentials on the connector's socket". A handshake's status is described
 
 `status` is one of:
 
-- `"verifying"` — the pairing is in progress, including while it waits for either confirmation;
-- `"completed"` — both people confirmed. Only this status carries `deviceId` and `mac`, which is
-  `MAC("daemon")`. The phone stores nothing until that MAC checks out.
+- `"verifying"` — the pairing is in progress, including while it waits for the phone's
+  confirmation and while the confirmed device is being saved;
+- `"completed"` — the phone confirmed and the device is saved. Only this status carries `deviceId`
+  and `mac`, which is `MAC("daemon")`. The phone stores nothing until that MAC checks out.
 - `"rejected"` — the pairing ended without a device: the phone or the desktop said the emoji do not
   match, the desktop cancelled, or a key or MAC was wrong;
 - `"expired"` — five minutes passed first.
@@ -5450,9 +5462,11 @@ Authenticated by the handshake credential.
 { "mac": "…MAC(\"mobile\")…" }
 ```
 
-The person on the phone says the emoji match. Response — `200`: a handshake status. It is
-`"completed"` when the desktop had already confirmed, `"verifying"` while the desktop has not, and
-`"rejected"` for a wrong MAC. Confirming before revealing returns `409` with code `conflict`.
+The person on the phone says the emoji match. A correct MAC completes the pairing: the device is
+saved and the response is normally `"completed"`. It can still be `"verifying"` while the device is
+being saved, in which case the phone reads the status until it finishes. A wrong MAC answers
+`"rejected"`, and so does a pairing the desktop already cancelled. Confirming before revealing
+returns `409` with code `conflict`.
 
 ### `POST /v0/mobile-connector/handshake/reject`
 

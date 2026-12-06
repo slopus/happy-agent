@@ -20,13 +20,13 @@ import {
     type PairingSecrets,
 } from "./mobilePairingCrypto.js";
 
-/** Pairing must finish, both confirmations included, within five minutes of the QR code. */
+/** Pairing must finish, the phone's confirmation included, within five minutes of the QR code. */
 export const MOBILE_PAIRING_TTL_MS = 5 * 60 * 1_000;
 
 /** Every way a pairing can end. Each leaves no device behind except `completed`. */
 export type MobilePairingEnding = "rejected" | "expired" | "cancelled" | "failed";
 
-/** The values the module persists once both people have confirmed. */
+/** The values the module persists once the phone has confirmed. */
 export interface MobilePairingCompletion {
     readonly device: MobileDeviceDescription;
     readonly tokenHash: string;
@@ -45,7 +45,6 @@ type Phase =
           readonly kind: "verifying";
           readonly device: MobileDeviceDescription;
           readonly secrets: PairingSecrets;
-          desktopConfirmed: boolean;
           mobileConfirmed: boolean;
       }
     | {
@@ -60,7 +59,6 @@ type Phase =
           readonly device: MobileDeviceDescription | null;
           readonly emoji: readonly string[] | null;
           readonly mobileConfirmed: boolean;
-          readonly desktopConfirmed: boolean;
           readonly error: string | null;
       };
 
@@ -68,7 +66,7 @@ type Phase =
  * One pairing's memory-only state machine.
  *
  * ```text
- * waiting ──start──▶ committed ──reveal──▶ verifying ──both confirmed──▶ completed
+ * waiting ──start──▶ committed ──reveal──▶ verifying ──phone confirmed──▶ completed
  *    │                   │                    │
  *    └───────────────────┴────────────────────┴──▶ rejected | expired | cancelled | failed
  * ```
@@ -76,6 +74,10 @@ type Phase =
  * The token is consumed by `start`, the daemon's private key is discarded by `reveal`, and the
  * confirmation key and device token are discarded once the device is persisted or the pairing
  * ends. Transitions are synchronous; the module serializes them and owns every side effect.
+ *
+ * Only the phone confirms the emoji: its MAC completes the pairing, so whoever scans a leaked QR
+ * code first can pair unless the desktop cancels while the pairing is verifying. The desktop's
+ * confirmation is not recorded; `desktopConfirmed` reads true once the pairing completed.
  */
 export class MobilePairing {
     readonly id: string;
@@ -198,7 +200,6 @@ export class MobilePairing {
             kind: "verifying",
             device: phase.device,
             secrets,
-            desktopConfirmed: false,
             mobileConfirmed: false,
         };
         this.#changed();
@@ -220,25 +221,13 @@ export class MobilePairing {
         this.#changed();
     }
 
-    /** The person at the desktop clicked "Emoji match". */
-    confirmDesktop(): void {
-        const phase = this.#requireVerifying();
-        phase.desktopConfirmed = true;
-        this.#changed();
-    }
-
     /**
-     * Both confirmed: claim the completion once and return what to persist. The token itself
+     * The phone confirmed: claim the completion once and return what to persist. The token itself
      * never leaves this object. The pairing becomes `completed` only after the row commits.
      */
     beginCompletion(): MobilePairingCompletion | undefined {
         const phase = this.#phase;
-        if (
-            this.#completing ||
-            phase.kind !== "verifying" ||
-            !phase.desktopConfirmed ||
-            !phase.mobileConfirmed
-        ) {
+        if (this.#completing || phase.kind !== "verifying" || !phase.mobileConfirmed) {
             return undefined;
         }
         this.#completing = true;
@@ -321,7 +310,7 @@ export class MobilePairing {
                     qr: null,
                     device: { ...phase.device },
                     emoji: [...phase.secrets.emoji],
-                    desktopConfirmed: phase.desktopConfirmed,
+                    desktopConfirmed: false,
                     mobileConfirmed: phase.mobileConfirmed,
                     error: null,
                 };
@@ -343,7 +332,7 @@ export class MobilePairing {
                     qr: null,
                     device: phase.device === null ? null : { ...phase.device },
                     emoji: phase.emoji === null ? null : [...phase.emoji],
-                    desktopConfirmed: phase.desktopConfirmed,
+                    desktopConfirmed: false,
                     mobileConfirmed: phase.mobileConfirmed,
                     error: phase.error,
                 };
@@ -384,7 +373,6 @@ export class MobilePairing {
             device: phase.kind === "waiting" || phase.kind === "completed" ? null : phase.device,
             emoji: verifying?.secrets.emoji ?? null,
             mobileConfirmed: verifying?.mobileConfirmed ?? false,
-            desktopConfirmed: verifying?.desktopConfirmed ?? false,
             error,
         };
         this.#changed();

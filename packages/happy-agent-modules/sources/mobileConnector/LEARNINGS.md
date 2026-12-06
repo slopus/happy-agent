@@ -14,6 +14,16 @@ must never authorize a fallback. Configuration now owns `[api]` endpoint selecti
 binds the shared transport, and the connector consumes its readiness and advertisement. None of
 this authorizes exposing a running installation.
 
+## Only the phone confirms the emoji
+
+Pairing used to complete only after both the desktop and the phone confirmed the emoji, so a
+leaked QR code alone could never pair. The product owner decided on 2026-12-06 that only the
+scanning side confirms, knowing that whoever scans a leaked code first can then pair unless the
+desktop cancels while the pairing is verifying. The phone's verified MAC now completes the pairing;
+the device row still commits before the pairing reports `completed`. The desktop confirm route and
+`desktopConfirmed` stay on the wire for older clients: the route changes nothing, and the flag is
+true only on a completed pairing.
+
 ## A finished pairing must not close the socket under its own answer
 
 Closing the socket as soon as nothing needed it cut off the phone at the worst moment. A phone

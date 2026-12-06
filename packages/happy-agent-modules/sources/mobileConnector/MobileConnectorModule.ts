@@ -70,7 +70,7 @@ const LINGER_MS = 3_000;
  * it. Public mode consumes the daemon-owned shared listener without opening another transport.
  * Pairing is memory-only and single-use: a QR
  * code holds a five-minute token, the phone commits to its key before seeing the daemon's, and a
- * device is persisted, by the SHA-256 of its derived token, only after both people confirm the
+ * device is persisted, by the SHA-256 of its derived token, as soon as the phone confirms the
  * emoji. The API asks `authenticate` about every credential on that transport before anything
  * else, and serves the handshake through this module.
  */
@@ -382,7 +382,10 @@ export class MobileConnectorModule implements AgentModule {
         return await this.#snapshotFor(ctx, owner);
     }
 
-    /** The desktop person says the emoji match. The device is persisted once the phone agrees. */
+    /**
+     * Kept for older desktops: the phone's confirmation alone completes a pairing, so this only
+     * checks that the pairing is still verifying and changes nothing.
+     */
     async confirmPairing(ctx: Context, pairingId: string): Promise<MobileConnectorSnapshot> {
         const owner = this.#owner(ctx);
         await this.#pairingLock.runInLock(ctx, async () => {
@@ -396,10 +399,7 @@ export class MobileConnectorModule implements AgentModule {
                     "That pairing is not waiting for emoji confirmation.",
                 );
             }
-            pairing.confirmDesktop();
-            await this.#completeIfReady(ctx, pairing);
         });
-        this.#announce(ctx, [owner]);
         return await this.#snapshotFor(ctx, owner);
     }
 
@@ -600,7 +600,7 @@ export class MobileConnectorModule implements AgentModule {
     }
 
     /**
-     * Persist the device once both people confirmed. The row joins the caller's transaction, and
+     * Persist the device once the phone confirmed. The row joins the caller's transaction, and
      * only after it commits does the pairing complete and prove itself to the phone. A rollback
      * leaves the pairing verifying with its completion claimed, so it ends by expiry or cancel.
      */

@@ -111,17 +111,7 @@ async function startPairing(gym: AgentGym): Promise<MobileConnector> {
 async function pairPhone(gym: AgentGym): Promise<PairedPhone> {
     const started = await startPairing(gym);
     const session = await startPhonePairing(started.pairing.qr!, httpPhoneTransport(PHONE));
-    const confirming = session.confirm();
-    await gym.waitUntil(async () => {
-        const current = await gym.http.ok<{
-            mobileConnector: { pairing: { mobileConfirmed: boolean; emoji: string[] } };
-        }>("GET", "/v0/mobile-connector");
-        return current.mobileConnector.pairing.mobileConfirmed ? current : undefined;
-    }, "the phone to confirm the emoji");
-    await gym.http.ok("POST", "/v0/mobile-connector/pairing/confirm", {
-        pairingId: started.pairing.id,
-    });
-    return await confirming;
+    return await session.confirm();
 }
 
 /** One request to the connector's socket with any bearer, or none. */
@@ -715,7 +705,6 @@ describe("public phone endpoint settings", () => {
         });
         const started = (await alice.startMobilePairing()).mobileConnector;
         const session = await startPhonePairing(started.pairing!.qr!, httpPhoneTransport(PHONE));
-        await alice.confirmMobilePairing(started.pairing!.id);
         const paired = await session.confirm();
         await expect(phoneHttp("GET", "/v0/projects", paired.deviceToken)).resolves.toMatchObject({
             status: 200,

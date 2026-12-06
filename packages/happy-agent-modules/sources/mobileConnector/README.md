@@ -82,7 +82,7 @@ restart reopens the socket when devices exist without holding up startup. Its st
 `impl/MobilePairing.ts` is one pairing's memory-only state machine:
 
 ```text
-waiting ──start──▶ committed ──reveal──▶ verifying ──both confirmed──▶ completed
+waiting ──start──▶ committed ──reveal──▶ verifying ──phone confirmed──▶ completed
    └───────────────────┴─────────────────────┴──▶ rejected | expired | cancelled | failed
 ```
 
@@ -93,9 +93,11 @@ waiting ──start──▶ committed ──reveal──▶ verifying ──bot
   at a time. The handshake ID that start returns is the phone's credential for the rest.
 - The phone commits to `SHA256(label ‖ A ‖ Nm)` before it learns the daemon's key. A wrong
   commitment, an unusable key, or a wrong confirmation MAC fails the pairing.
-- The desktop's `confirmPairing` and the phone's confirmation arrive in either order. When both
-  have, one transaction inserts the device with the SHA-256 of its derived token, then the
-  pairing forgets its secrets and gives the phone the daemon's MAC.
+- Only the phone confirms. When its MAC checks out, one transaction inserts the device with the
+  SHA-256 of its derived token, and only after it commits does the pairing complete, forget its
+  secrets, and give the phone the daemon's MAC. The desktop can still cancel while verifying.
+  `confirmPairing` stays for older desktops: it answers while verifying and changes nothing.
+  `desktopConfirmed` is true only on a completed pairing.
 - A finished pairing stays in the owner's snapshot, and readable by its handshake ID, until the
   next start or cancel. Cancelling an active pairing ends it; cancelling a finished one dismisses
   it; anything else changes nothing.
