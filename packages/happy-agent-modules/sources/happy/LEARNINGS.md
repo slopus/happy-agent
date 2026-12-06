@@ -328,6 +328,19 @@ before any missing-session response; metadata-only retirement never creates by t
 - The Happy draft schema must accept the same additional fields as the desktop draft API. A stricter mirror interpreted a valid desktop draft as a timestamped clear. Accept those fields when projecting the draft; do not change the public API to accommodate the adapter.
 - Compare metadata by content rather than serialized key order: the phone's parser reorders keys without changing values, and byte comparisons doubled metadata traffic. A failed phone write must also remain scheduled while connected instead of waiting for another edit or reconnect. Reuse its single per-session timer with capped backoff, read the latest draft on retry, and stop when the draft catches up, the session disappears, or the socket disconnects.
 
+## Questions push to the phone
+
+A question (`request_user_input`, or a permission a harness or MCP server asks for) was only
+published in the session's agent state, so the phone showed it only once the person opened that
+session; nothing reached a phone in a pocket (slopus/happy-desktop#120). Happy CLI notifies through
+Happy's `POST /v1/sessions/:id/push-event`, which skips the push while the person has an app in
+front of them; Happy Agent never called it. The session client now calls it once per question,
+right after the agent state holding it is published, with kind `question` or `permission`. The
+title and body are fixed and name no session or question, because Happy reads push text in the
+clear while everything else it relays is encrypted. The questions Happy already holds when a
+session hydrates count as announced, so a restart or reattachment does not notify again. The push
+is best effort: it never holds up or fails a pass, and is not retried.
+
 ## Sync passes share the daemon's only thread
 
 A full session pass re-reads the session, asks Happy for new messages, and republishes metadata

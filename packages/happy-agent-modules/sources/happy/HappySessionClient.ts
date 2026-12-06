@@ -76,6 +76,23 @@ const MAX_MISSING_SESSION_ERROR_BYTES = 4_096;
 
 const missingSessionSchema = Type.Object({ error: Type.Literal("Session not found") });
 
+/** The questions a published agent state holds, read back to know what the phone was told. */
+const publishedQuestionsSchema = Type.Object({
+    communications: Type.Record(Type.String(), Type.Unknown()),
+});
+
+/** Push copy for Happy's session-event push, kept free of anything the session says. */
+const QUESTION_PUSH = {
+    body: "An agent is waiting for your answer.",
+    kind: "question",
+    title: "Question",
+} as const;
+const PERMISSION_PUSH = {
+    body: "An agent is waiting for your permission.",
+    kind: "permission",
+    title: "Permission request",
+} as const;
+
 /** Only the session messages endpoint can establish that its binding has disappeared. */
 class HappyRemoteSessionMissing extends Error {
     constructor(readonly remoteSessionId: string) {
@@ -285,6 +302,8 @@ export class HappySessionClient {
     #remoteController = new AbortController();
     readonly #completedQuestions = new Map<string, HappyResolvedCommunication>();
     readonly #questionFirstSeen = new Map<string, number>();
+    /** Pending questions the phone has already been notified about, or already held on hydration. */
+    readonly #questionsAnnounced = new Set<string>();
     readonly #pendingAttachments = new Map<string, Promise<HappyInboundImage | undefined>>();
     #agentStateVersion: number | undefined;
     #avatarClient: HappySessionAvatarClient | undefined;
@@ -859,6 +878,9 @@ export class HappySessionClient {
         // already holds must be reconciled rather than assumed to match.
         this.#lastAgentState =
             remote.agentState === undefined || remote.agentState === null ? "null" : undefined;
+        if (typeof remote.agentState === "string") {
+            this.#rememberAnnouncedQuestions(current, remote.agentState);
+        }
         if (remote.metadata !== undefined) {
             const decoded = this.#decode(current, remote.metadata);
             if (Value.Check(recordSchema, decoded)) {
@@ -1486,6 +1508,9 @@ export class HappySessionClient {
         for (const requestId of this.#questionFirstSeen.keys()) {
             if (!pendingIds.has(requestId)) this.#questionFirstSeen.delete(requestId);
         }
+        for (const requestId of this.#questionsAnnounced) {
+            if (!pendingIds.has(requestId)) this.#questionsAnnounced.delete(requestId);
+        }
         const agentState = createHappyAgentState({
             completed: this.#completedQuestions,
             createdAt: (requestId) => this.#firstSeen(requestId),
@@ -1493,7 +1518,10 @@ export class HappySessionClient {
             usage: this.#options.operations.providerUsage(snapshot.providerId),
         });
         const serialized = happyAgentStateContent(agentState);
-        if (serialized === this.#lastAgentState) return;
+        if (serialized === this.#lastAgentState) {
+            this.#announceQuestions(state, pending);
+            return;
+        }
         for (let attempt = 0; attempt < 3; attempt += 1) {
             const answer = await this.#emitWithAck("update-state", {
                 agentState: agentState === null ? null : this.#encode(state, agentState),
@@ -1506,6 +1534,7 @@ export class HappySessionClient {
             if (answer.result === "success" && answer.version !== undefined) {
                 this.#agentStateVersion = answer.version;
                 this.#lastAgentState = serialized;
+                this.#announceQuestions(state, pending);
                 return;
             }
             // Happy owns the version, not the contents: Happy Agent is the only writer
@@ -1526,6 +1555,53 @@ export class HappySessionClient {
         const now = Date.now();
         this.#questionFirstSeen.set(requestId, now);
         return now;
+    }
+
+    /**
+     * Treats the questions Happy already holds as announced, so a restart or a reattached
+     * session does not notify the phone again about a question it was already told of.
+     */
+    #rememberAnnouncedQuestions(state: HappySyncSession, agentState: string): void {
+        let published: unknown;
+        try {
+            published = this.#decode(state, agentState);
+        } catch {
+            return;
+        }
+        if (!Value.Check(publishedQuestionsSchema, published)) return;
+        for (const requestId of Object.keys(published.communications)) {
+            this.#questionsAnnounced.add(requestId);
+        }
+    }
+
+    /**
+     * Asks Happy to notify the phone about each question just published, once.
+     *
+     * Publishing a question only reaches a phone that has the session open; this push is what
+     * reaches one in a pocket. Happy skips it while the person is looking at an app. The text
+     * names no session or question: Happy reads it in the clear, unlike everything else here.
+     */
+    #announceQuestions(state: HappySyncSession, pending: readonly UserInputRequest[]): void {
+        const remoteSessionId = state.remoteSessionId;
+        if (remoteSessionId === undefined || this.#archiving) return;
+        for (const request of pending) {
+            if (this.#questionsAnnounced.has(request.id)) continue;
+            this.#questionsAnnounced.add(request.id);
+            const copy = request.permissionRequest === undefined ? QUESTION_PUSH : PERMISSION_PUSH;
+            // Best effort, and never retried: a missed push must not hold up the session.
+            void this.#request(
+                `${this.#options.configuration.serverUrl}/v1/sessions/${encodeURIComponent(remoteSessionId)}/push-event`,
+                { body: JSON.stringify(copy), method: "POST" },
+            )
+                .then((response) => response.body?.cancel())
+                .catch((error: unknown) => {
+                    this.#options.context.log.debug(
+                        "Happy did not send a push for a question.",
+                        { agentId: this.#options.agentId },
+                        error,
+                    );
+                });
+        }
     }
 
     #sendKeepAlive(remoteSessionId: string, snapshot: HappySessionSnapshot): void {

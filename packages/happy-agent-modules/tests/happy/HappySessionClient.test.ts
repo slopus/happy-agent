@@ -1587,6 +1587,95 @@ describe("keeping one session in step with Happy", () => {
         await session.close();
     });
 
+    it("asks Happy to notify the phone once about each question it publishes", async () => {
+        const socket = new FakeSocket();
+        const server = fakeServer();
+        const { operations, pending } = fakeOperations();
+        const question = (id: string, extra: Record<string, unknown> = {}) =>
+            ({
+                askingAgentId: AGENT_ID,
+                createdAt: 1_000,
+                id,
+                question: "Which way?",
+                status: "pending",
+                updatedAt: 1_000,
+                ...extra,
+            }) as UserInputRequest;
+        pending.push(question("req-1"));
+        const session = client({ operations, server, socket });
+        try {
+            await session.settle();
+            await vi.waitFor(() => expect(server.posted("/push-event")).toHaveLength(1));
+            expect(server.posted("/push-event")[0]).toEqual({
+                body: {
+                    body: "An agent is waiting for your answer.",
+                    kind: "question",
+                    title: "Question",
+                },
+                method: "POST",
+                url: `${SERVER}/v1/sessions/remote-1/push-event`,
+            });
+
+            // A permission a harness asks for is announced as one; the open question is not again.
+            pending.push(
+                question("req-2", {
+                    permissionRequest: { server: "printer", source: "mcp_elicitation" },
+                }),
+            );
+            session.kick();
+            await session.settle();
+            await vi.waitFor(() => expect(server.posted("/push-event")).toHaveLength(2));
+            expect(server.posted("/push-event")[1]?.body).toMatchObject({ kind: "permission" });
+
+            session.kick();
+            await session.settle();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect(server.posted("/push-event")).toHaveLength(2);
+        } finally {
+            await session.close();
+        }
+    });
+
+    it("does not notify again about a question Happy already held before a restart", async () => {
+        const socket = new FakeSocket();
+        const server = fakeServer();
+        const { operations, pending } = fakeOperations();
+        pending.push({
+            askingAgentId: AGENT_ID,
+            createdAt: 1_000,
+            id: "req-1",
+            question: "Which way?",
+            status: "pending",
+            updatedAt: 1_000,
+        } as UserInputRequest);
+        const fetch = (async (input: string | URL, init: RequestInit = {}) => {
+            const response = await server.fetch(input, init);
+            if (String(input).endsWith("/v1/sessions") && init.method === "POST") {
+                const answer = (await response.json()) as { session: Record<string, unknown> };
+                return Response.json({
+                    session: {
+                        ...answer.session,
+                        agentState: encode({
+                            communications: { "req-1": { kind: "form", toolUseId: "req-1" } },
+                            completedCommunications: {},
+                        }),
+                        agentStateVersion: 3,
+                    },
+                });
+            }
+            return response;
+        }) as typeof globalThis.fetch;
+        const session = client({ operations, server: { ...server, fetch }, socket });
+        try {
+            await session.settle();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect(socket.emittedValues("update-state")).toHaveLength(1);
+            expect(server.posted("/push-event")).toEqual([]);
+        } finally {
+            await session.close();
+        }
+    });
+
     it("publishes Fable account quota where the native app reads session limits", async () => {
         const socket = new FakeSocket();
         const session = client({

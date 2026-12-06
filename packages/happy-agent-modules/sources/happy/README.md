@@ -296,6 +296,10 @@ pick up where it stopped. Nothing is republished unless it changed, and a
 version conflict is resolved by taking the server's version, putting Happy Agent's own
 facts back on top, and trying again.
 
+Once a new question is published, the client asks Happy once to push a notification about it
+(`POST /v1/sessions/:id/push-event`, kind `question` or `permission`), so a phone that does not
+have the session open still hears of it. The text is fixed and names nothing the session says.
+
 ## One connection for every session
 
 Every session travels over the machine's own socket. `HappySessionSockets` hands each session
