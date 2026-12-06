@@ -560,6 +560,7 @@ function draftsEqual(left: AgentDraftSnapshot, right: AgentDraftSnapshot): boole
         left.value.modelId === right.value.modelId &&
         left.value.permissionMode === right.value.permissionMode &&
         left.value.providerId === right.value.providerId &&
-        left.value.serviceTier === right.value.serviceTier
+        left.value.serviceTier === right.value.serviceTier &&
+        (left.value.orchestration ?? null) === (right.value.orchestration ?? null)
     );
 }

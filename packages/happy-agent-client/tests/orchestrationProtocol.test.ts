@@ -100,4 +100,23 @@ describe("orchestration protocol", () => {
         ]);
         expect(standard.orchestration).toBeNull();
     });
+
+    it("saves a draft with its chosen orchestration and leaves a null one out", async () => {
+        const bodies: unknown[] = [];
+        const fetch: typeof globalThis.fetch = async (_input, init) => {
+            bodies.push(JSON.parse(String(init?.body)));
+            return Response.json({});
+        };
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+        const chosen = Object.freeze({ ...mode, text: "Plan it", orchestration: "ultracode" });
+        const standard = Object.freeze({ ...mode, text: "Plan it", orchestration: null });
+
+        await client.saveAgentDraft("agent", { draft: chosen, updatedAt: 7 });
+        await client.saveAgentDraft("agent", { draft: standard, updatedAt: 8 });
+
+        expect(bodies).toEqual([
+            { draft: chosen, updatedAt: 7 },
+            { draft: { ...mode, text: "Plan it" }, updatedAt: 8 },
+        ]);
+    });
 });
