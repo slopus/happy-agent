@@ -1739,7 +1739,8 @@ Fields:
   `userEnvironment: true` advertises `PUT /v0/environment`, `deviceId` on agent sends, and the
   `user_environment.updated` event, described under User environment.
   `viewers: true` advertises `PUT /v0/viewers/streams/:streamId` and the `viewers.updated` event,
-  described under Viewers; it is reported only in team mode.
+  described under Viewers; it is reported only in team mode. `viewersPresence: true` advertises
+  `active` and `deviceKind` on that route, described under Viewers; Happy Agent does not report it.
   `artifactSecretActions: true` advertises `POST /v0/artifacts/:artifactId/versions/:number/actions`
   for `secret` actions and the `request_secret` tool, described under Artifacts; clients enable
   `secret` actions only with it. `plugins: true` advertises the routes under `/v0/plugins` and the
@@ -16177,6 +16178,19 @@ More targets, a duplicate, a target that is not an object with a
 string `type` and a string `id`, a malformed agent or Surface ID, or a body field other than
 `targets` returns `400 invalid_request`.
 `targets: []` means the window is hidden, unfocused, idle, or closed.
+
+A server that reports `capabilities.viewersPresence: true` also accepts two optional fields, so the
+body is `{ "targets": [...], "active": true, "deviceKind": "desktop" }`:
+
+- `active` — whether the person is at this stream's device now. Absent leaves it unchanged. A
+  stream counts as active until it sends `active: false`, closes, or goes 30 seconds without
+  sending `active: true` again, so a client that stays active sends it with every heartbeat.
+- `deviceKind` — the kind of device the stream runs on: `"phone"`, `"tablet"`, `"desktop"`, or
+  `"web"`, as under User environment. `active: true` requires it.
+
+Any other `deviceKind`, or `active: true` without `deviceKind`, returns `400 invalid_request`.
+Neither field changes the targets or the response. Happy Cloud uses them to hold back push
+notifications while the person is active at a desktop.
 
 A target the caller may not read, or that does not exist, is dropped silently and answered with
 an empty list, so a stale target never breaks a window's heartbeat. Access is checked again on

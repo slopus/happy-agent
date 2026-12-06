@@ -7,6 +7,7 @@ import { type Static, Type } from "@sinclair/typebox";
 
 import { timestampSchema } from "./common.js";
 import { surfaceIdSchema } from "./surfaces.js";
+import { userDeviceKindSchema } from "./userEnvironment.js";
 import { userIdSchema } from "./userId.js";
 
 /**
@@ -63,10 +64,35 @@ export type Viewer = Static<typeof viewerSchema>;
  * daemon also refuses two targets of any type with the same type and ID that differ only in ignored
  * fields, which `uniqueItems` cannot express.
  */
-export const putViewersRequestSchema = Type.Object(
-    { targets: Type.Array(viewerRequestTargetSchema, { maxItems: 8, uniqueItems: true }) },
-    { additionalProperties: false },
-);
+const putViewersTargetsSchema = Type.Array(viewerRequestTargetSchema, {
+    maxItems: 8,
+    uniqueItems: true,
+});
+
+/**
+ * What one event stream views now, and optionally whether the person is at its device (`active`,
+ * absent leaves it unchanged) and what kind of device it is. Send `active` and `deviceKind` only
+ * when health reports `capabilities.viewersPresence`; other servers refuse them. `active: true`
+ * needs `deviceKind`.
+ */
+export const putViewersRequestSchema = Type.Union([
+    Type.Object(
+        {
+            targets: putViewersTargetsSchema,
+            active: Type.Optional(Type.Literal(false)),
+            deviceKind: Type.Optional(userDeviceKindSchema),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            targets: putViewersTargetsSchema,
+            active: Type.Literal(true),
+            deviceKind: userDeviceKindSchema,
+        },
+        { additionalProperties: false },
+    ),
+]);
 export type PutViewersRequest = Static<typeof putViewersRequestSchema>;
 
 /**

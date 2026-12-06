@@ -237,6 +237,11 @@ export const healthResponseSchema = Type.Object({
              */
             viewers: Type.Optional(Type.Boolean()),
             /**
+             * True when `PUT /v0/viewers/streams/:streamId` also accepts `active` and `deviceKind`,
+             * under Viewers; send them only then. Happy Agent does not report it.
+             */
+            viewersPresence: Type.Optional(Type.Boolean()),
+            /**
              * True when the daemon serves `POST /v0/artifacts/:artifactId/versions/:number/actions`
              * for `secret` actions and offers `request_secret`; enable `secret` actions only then.
              */

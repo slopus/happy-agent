@@ -2801,7 +2801,8 @@ export class HappyAgentClient {
 
     /**
      * Says what the event stream named by its hello `streamId` views now, replacing what it viewed,
-     * and returns who else views each target. Team mode only; `404` elsewhere.
+     * and returns who else views each target. Team mode only; `404` elsewhere. Pass `active` and
+     * `deviceKind` only when health reports `capabilities.viewersPresence`.
      */
     async putViewers(
         streamId: string,
