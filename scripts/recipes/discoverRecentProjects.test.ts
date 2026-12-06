@@ -7,6 +7,7 @@ import {
     realpathSync,
     rmSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -223,6 +224,116 @@ test("malformed and stale location records do not hide a later valid suggestion"
         assert.equal(output.partial, false);
         assert.equal(output.projects[0].path, realpathSync(f.project));
         assert.doesNotMatch(result.stdout, /PRIVATE_/u);
+    } finally {
+        rmSync(f.root, { recursive: true, force: true });
+    }
+});
+
+test("conversation excerpts are opt-in, bounded, and only the user's own prompts", () => {
+    const f = fixture();
+    try {
+        const claudeProjects = join(f.claude, "projects", "encoded-project");
+        const codexDay = join(f.codex, "sessions", "2026", "12", "05");
+        mkdirSync(claudeProjects, { recursive: true });
+        mkdirSync(codexDay, { recursive: true });
+        const claudeUser = (content: unknown, extra = {}) =>
+            JSON.stringify({
+                type: "user",
+                cwd: f.project,
+                message: { role: "user", content },
+                ...extra,
+            });
+        writeFileSync(
+            join(claudeProjects, "one.jsonl"),
+            [
+                claudeUser("Caveat: PRIVATE_META_SENTINEL", { isMeta: true }),
+                claudeUser("<command-name>/clear</command-name>"),
+                claudeUser("Fix the login\nredirect loop"),
+                JSON.stringify({
+                    type: "assistant",
+                    message: { content: "PRIVATE_ASSISTANT_SENTINEL" },
+                }),
+                claudeUser([{ type: "tool_result", content: "PRIVATE_TOOL_SENTINEL" }]),
+                claudeUser([
+                    {
+                        type: "text",
+                        text: `Use key sk-${"a".repeat(40)} then ${"word ".repeat(80)}`,
+                    },
+                ]),
+                "",
+            ].join("\n"),
+        );
+        writeFileSync(
+            join(codexDay, "two.jsonl"),
+            [
+                JSON.stringify({ type: "session_meta", payload: { cwd: f.project } }),
+                JSON.stringify({
+                    type: "response_item",
+                    payload: {
+                        type: "message",
+                        role: "user",
+                        content: [
+                            {
+                                type: "input_text",
+                                text: "<environment_context>PRIVATE_ENV_SENTINEL",
+                            },
+                        ],
+                    },
+                }),
+                JSON.stringify({
+                    type: "event_msg",
+                    payload: { type: "user_message", message: "Add dark mode" },
+                }),
+                "",
+            ].join("\n"),
+        );
+        for (let index = 0; index < 14; index += 1) {
+            const extra = join(claudeProjects, `extra-${index}.jsonl`);
+            writeFileSync(extra, claudeUser(`Extra ${index}`) + "\n");
+            const older = new Date(Date.UTC(2026, 0, 1, 0, index));
+            utimesSync(extra, older, older);
+        }
+
+        const plain = f.run();
+        assert.equal(plain.status, 0, plain.stderr);
+        assert.equal(JSON.parse(plain.stdout).conversations, undefined);
+        assert.doesNotMatch(plain.stdout, /login|dark mode|Extra/u);
+
+        const result = f.run([
+            "--claude-home",
+            f.claude,
+            "--codex-home",
+            f.codex,
+            "--conversations",
+        ]);
+        assert.equal(result.status, 0, result.stderr);
+        const output = JSON.parse(result.stdout);
+        assert.equal(output.conversations.length, 12);
+        assert.doesNotMatch(result.stdout, /PRIVATE_|sk-a{8}/u);
+        const all = output.conversations;
+        assert.equal(
+            all.filter((entry: { firstPrompt: string }) => /^Extra/u.test(entry.firstPrompt))
+                .length,
+            10,
+        );
+        assert.equal(
+            all.some((entry: { firstPrompt: string }) => entry.firstPrompt === "Extra 0"),
+            false,
+        );
+        const codex = all.find((entry: { assistant: string }) => entry.assistant === "Codex");
+        assert.equal(codex.firstPrompt, "Add dark mode");
+        assert.equal(codex.lastPrompt, "Add dark mode");
+        const claude = all.find(
+            (entry: { firstPrompt: string }) => entry.firstPrompt === "Fix the login redirect loop",
+        );
+        assert.ok(claude, result.stdout);
+        assert.equal(claude.project, realpathSync(f.project));
+        assert.match(claude.lastPrompt, /^Use key \[removed\] then (word )+w?o?r?d?…$/u);
+        assert.ok(claude.lastPrompt.length <= 240);
+        for (const entry of all as { project: string; firstPrompt: string | null }[]) {
+            assert.equal(entry.project, realpathSync(f.project));
+            assert.ok(entry.firstPrompt === null || entry.firstPrompt.length <= 240);
+        }
     } finally {
         rmSync(f.root, { recursive: true, force: true });
     }

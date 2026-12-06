@@ -1,4 +1,8 @@
-/** Read-only, bounded suggestions from external Claude/Codex cwd metadata. Node 22.19+. */
+/**
+ * Read-only, bounded suggestions from external Claude/Codex cwd metadata. Node 22.19+.
+ * `--conversations`, passed only after the user asked to find what they work on, also returns the
+ * 12 most recent sessions with a short excerpt of their first and last user prompts.
+ */
 import {
     constants,
     closeSync,
@@ -18,12 +22,13 @@ const { values } = parseArgs({
     options: {
         "claude-home": { type: "string" },
         "codex-home": { type: "string" },
+        conversations: { type: "boolean" },
         help: { type: "boolean" },
     },
 });
 if (values.help) {
     console.log(
-        "Read-only recent project discovery. Options: --claude-home PATH --codex-home PATH",
+        "Read-only recent project discovery. Options: --claude-home PATH --codex-home PATH --conversations",
     );
     process.exit(0);
 }
@@ -32,6 +37,10 @@ const deadline = performance.now() + 5_000;
 let remainingEntries = 12_000;
 let partial = false;
 const candidates = new Map<string, { modified: number; assistant: string }>();
+const sessions: { file: string; project: string; assistant: string; modified: number }[] = [];
+const PREFIX_BYTES = 65_536;
+const RECENT_CONVERSATIONS = 12;
+const EXCERPT_CHARACTERS = 240;
 const userHome = homedir();
 let accountHome: string | null = null;
 try {
@@ -102,35 +111,10 @@ for (const source of sources) {
             break;
         }
         try {
-            const before = lstatSync(file.path);
-            if (!before.isFile()) continue;
-            const descriptor = openSync(
-                file.path,
-                constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
-            );
-            let prefix: Buffer;
-            try {
-                const opened = fstatSync(descriptor);
-                if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino)
-                    continue;
-                const buffer = Buffer.alloc(65_536);
-                let bytes = 0;
-                while (bytes < buffer.length) {
-                    if (performance.now() >= deadline) {
-                        markPartial(result);
-                        break;
-                    }
-                    const count = readSync(descriptor, buffer, bytes, buffer.length - bytes, bytes);
-                    if (count === 0) break;
-                    bytes += count;
-                }
-                if (bytes < Math.min(opened.size, buffer.length)) markPartial(result);
-                prefix = buffer.subarray(0, bytes);
-            } finally {
-                closeSync(descriptor);
-            }
+            const prefix = readBounded(file.path, "start", result);
+            if (prefix === null) continue;
             const lines = prefix.toString("utf8").split("\n");
-            if (prefix.length === 65_536) {
+            if (prefix.length === PREFIX_BYTES) {
                 lines.pop();
                 markPartial(result);
             }
@@ -164,6 +148,12 @@ for (const source of sources) {
                     const canonical = realpathSync(cwd);
                     if (canonical === realpathSync(userHome) || canonical === parse(canonical).root)
                         continue;
+                    sessions.push({
+                        file: file.path,
+                        project: canonical,
+                        assistant: source.assistant,
+                        modified: file.modified,
+                    });
                     const previous = candidates.get(canonical);
                     if (!previous || previous.modified < file.modified)
                         candidates.set(canonical, {
@@ -182,6 +172,8 @@ for (const source of sources) {
     }
 }
 
+const conversations = values.conversations ? recentConversations() : undefined;
+
 console.log(
     JSON.stringify({
         projects: [...candidates]
@@ -192,6 +184,7 @@ console.log(
                 assistant: metadata.assistant,
                 lastSeen: new Date(metadata.modified).toISOString(),
             })),
+        ...(conversations === undefined ? {} : { conversations }),
         partial: partial || performance.now() >= deadline || remainingEntries <= 0,
         home: { path: userHome, accountPath: accountHome },
         sources: sourceResults,
@@ -201,6 +194,121 @@ console.log(
 function markPartial(source: SourceResult, status: SourceResult["status"] = "partial"): void {
     partial = true;
     source.status = status;
+}
+
+/** Up to 64 KiB from the start or end of a regular file, never through a symlink; null if skipped. */
+function readBounded(path: string, from: "start" | "end", source: SourceResult): Buffer | null {
+    const before = lstatSync(path);
+    if (!before.isFile()) return null;
+    const descriptor = openSync(
+        path,
+        constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+        const opened = fstatSync(descriptor);
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) return null;
+        const start = from === "end" ? Math.max(0, opened.size - PREFIX_BYTES) : 0;
+        const buffer = Buffer.alloc(PREFIX_BYTES);
+        let bytes = 0;
+        while (bytes < buffer.length) {
+            if (performance.now() >= deadline) {
+                markPartial(source);
+                break;
+            }
+            const count = readSync(descriptor, buffer, bytes, buffer.length - bytes, start + bytes);
+            if (count === 0) break;
+            bytes += count;
+        }
+        if (bytes < Math.min(opened.size - start, buffer.length)) markPartial(source);
+        return buffer.subarray(0, bytes);
+    } finally {
+        closeSync(descriptor);
+    }
+}
+
+/**
+ * The most recent sessions with the first and last user prompt each, shortened and with long
+ * token-like runs removed. Tool output, assistant text, and injected context are never returned.
+ */
+function recentConversations() {
+    return sessions
+        .sort((left, right) => right.modified - left.modified)
+        .slice(0, RECENT_CONVERSATIONS)
+        .map((session) => {
+            const source = sourceResults.find((entry) => entry.assistant === session.assistant)!;
+            let prompts: string[] = [];
+            let lastPrompts: string[] = [];
+            if (performance.now() < deadline) {
+                try {
+                    const head = readBounded(session.file, "start", source);
+                    prompts = head === null ? [] : userPrompts(head, session.assistant, false);
+                    const tail = readBounded(session.file, "end", source);
+                    lastPrompts = tail === null ? [] : userPrompts(tail, session.assistant, true);
+                } catch {
+                    markPartial(source);
+                }
+            } else markPartial(source);
+            return {
+                project: session.project,
+                assistant: session.assistant,
+                lastActive: new Date(session.modified).toISOString(),
+                firstPrompt: prompts[0] ?? null,
+                lastPrompt: lastPrompts.at(-1) ?? null,
+            };
+        });
+}
+
+function userPrompts(bytes: Buffer, assistant: string, fromEnd: boolean): string[] {
+    const lines = bytes.toString("utf8").split("\n");
+    // A bounded window may cut the first (tail) or last (head) record in half.
+    if (fromEnd) lines.shift();
+    else if (bytes.length === PREFIX_BYTES) lines.pop();
+    const prompts: string[] = [];
+    for (const line of lines) {
+        let text: unknown;
+        try {
+            // External, version-dependent log formats: take only the user's own typed text.
+            const record = JSON.parse(line);
+            if (assistant === "Claude Code") {
+                if (record?.type !== "user" || record.isMeta || record.isSidechain) continue;
+                const content = record.message?.content;
+                text = Array.isArray(content)
+                    ? content
+                          .filter((block) => block?.type === "text")
+                          .map((block) => block.text)
+                          .join(" ")
+                    : content;
+            } else if (record?.type === "event_msg" && record.payload?.type === "user_message") {
+                text = record.payload.message;
+            } else if (
+                record?.type === "response_item" &&
+                record.payload?.type === "message" &&
+                record.payload.role === "user" &&
+                Array.isArray(record.payload.content)
+            ) {
+                text = record.payload.content
+                    .filter((block) => block?.type === "input_text")
+                    .map((block) => block.text)
+                    .join(" ");
+            }
+        } catch {
+            continue;
+        }
+        if (typeof text !== "string") continue;
+        const excerpt = text
+            .replace(/[A-Za-z0-9_\-+=]{32,}/gu, "[removed]")
+            .replace(/[\u0000-\u001f\u007f\s]+/gu, " ")
+            .trim();
+        // Commands, injected instructions, and environment context start with markup.
+        if (excerpt === "" || excerpt.startsWith("<") || excerpt.startsWith("# AGENTS.md"))
+            continue;
+        prompts.push(
+            excerpt.length > EXCERPT_CHARACTERS
+                ? `${excerpt.slice(0, EXCERPT_CHARACTERS - 1)}…`
+                : excerpt,
+        );
+    }
+    return prompts;
 }
 
 function recentFiles(source: SourceResult, depth: number): { path: string; modified: number }[] {

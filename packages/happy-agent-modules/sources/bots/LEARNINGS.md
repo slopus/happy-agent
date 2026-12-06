@@ -121,18 +121,26 @@ by habit and the step showed as failed before it recovered. The prompt now says 
 `rg`: list the directory with `ls` first, use `rg` only after `command -v rg` finds it, and fall
 back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
 
-## Onboarding is three card replies and one tap
+## Onboarding is four card replies, and nobody types
 
-Onboarding took four turns with three typed answers, and the Chief of Staff over-explained. The
-direction given: fewer steps, nobody types, show Gen UI off a little, start the first change as a
-top-level task rather than a subtask or inline, and after starting it offer a tour in these
-words: projects are just repositories, tasks are how work gets done, bots are for repeated work.
+Onboarding took four turns with three typed answers, and the Chief of Staff over-explained. Kirill
+settled the flow: at most four replies, each one `gen_ui` card and at most two short sentences,
+and every choice a tap. First "Happy is connected" (what `agent_options` and the config show),
+then, only after the person taps "Find what I'm working on", the project their last 12 Claude
+Code and Codex conversations point to with first tasks grounded in them, then the picked work
+started as a top-level task with `create_task`, then a tour only on yes, in his words: projects
+are just repositories, tasks are how you do your work, bots are for repeated work. Reading
+conversations is deliberate and bounded: the tap is the consent, and the recipe helper returns
+only short excerpts of the person's own first and last prompts. When the person has several
+options, they are tappable rows that send the answer (`choices`, or `list` rows with `message`
+actions), never a question to type.
+
 `gen_ui` is a deferred tool and its component pages are files, so a first card used to cost a
-tool search and several reads, and the model fell back to prose. The Chief of Staff prompt now
-carries the three shapes onboarding needs (`choices`, `steps`, `card` with buttons) and tells it
-to read `recipe/first-project.md` directly; the recipe holds the flow: suggest the most recent
-project with two or three changes in one card, start the picked change with `create_task`, then
-offer the tour. `gen_ui` itself stays deferred; only the Chief of Staff prompt grew.
+tool search and several reads, and the model fell back to prose. The Chief of Staff prompt carries
+the shapes onboarding needs (`choices`, `steps`, `card`, `list`, `row` of `stat`s, `chart`), what
+each action is for, and tells it to read `recipe/first-project.md` directly, where the flow lives.
+A chat card's `open` takes only HTTPS, so a task or settings page is linked in the reply text.
+`gen_ui` itself stays deferred; only the Chief of Staff prompt grew.
 
 ## The built-in bot is Chief of Staff again
 
