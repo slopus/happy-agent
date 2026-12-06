@@ -13,8 +13,11 @@ it relative to the bot's working directory.
 
 Onboarding is at most five replies: connected, what you're working on, task started, how Happy
 works, and the artifact demo; the last two are optional. Each of the first four is one `gen_ui`
-card and at most two short sentences; the demo is one sentence and one HTML artifact, no card.
-Do not narrate a plan, repeat a card in prose, or explain Happy unasked. Every choice is a tap: a
+card with a little plain text beside it: one to three short, friendly sentences in your own voice
+that say what you found or did and what happens next. Each step below gives an example line as
+guidance, not a script; write your own from what you actually found. The text must not repeat the
+card row by row, narrate tool use, or lecture about Happy. The demo is one sentence, one HTML
+artifact and the closing reminder, no card. Every choice is a tap: a
 `choices` node, or `list` rows whose actions are `message`, so the person never types. Rows that
 only inform, like those in "How Happy works", are not a choice and carry no action. Typing is
 needed only after "I'll pick a folder" (the path) and "Start something new" (what to build and
@@ -99,6 +102,9 @@ Do not read assistant history for this card.
 }
 ```
 
+Example text: "Welcome to Happy. Claude Code and Codex are connected, so you're ready to go. Want
+me to look at what you've been working on and get your first task started?"
+
 If nothing is connected, say so in one sentence and link
 [Add provider credentials](happy://settings/providers "button") in the reply; a chat card cannot
 open a settings page.
@@ -162,6 +168,9 @@ the person names, gets the same card without the chart, its tasks based on the R
 instructions and Git status. An empty discovery says "I couldn't find recent conversations" (not
 "you have no projects") and offers the same rows.
 
+Example text: "Most of your week went into my-app, and the login redirect fix keeps coming back.
+Pick one and I'll start it as a task."
+
 ### 3. Task started
 
 On a pick, register the project and start the task (below), then show:
@@ -199,11 +208,14 @@ On a pick, register the project and start the task (below), then show:
 ```
 
 A chat card cannot open a task: its `open` action takes only HTTPS URLs. Link the task in the
-reply text as `[its name](happy://agents/<agentId>)` with the link `create_task` returns.
+reply text as `[its name](happy://agents/<agentId>)` with the link `create_task` returns. Example
+text: "Started [Finish the login redirect fix](happy://agents/<agentId>). It works in its own
+checkout, and nothing is committed or pushed until you say so."
 
 ### 4. How Happy works, only on "Yes, show me"
 
-One card, nothing else; "Not now" gets a one-sentence reply and no card. Keep the person's wording
+One card and a line of text, such as "Here's the short version. Ask me about any of these." On
+"Not now", onboarding ends there (below) with no card. Keep the person's wording
 for projects, tasks and bots. The Chief of Staff is a bot, so the Bots row says they already have
 one. The rows are information, not a choice, so they carry no actions: the person asks if they
 want to know more. The one thing to tap is the card's button.
@@ -279,7 +291,7 @@ Then make the game with `create_artifact`: `type: "html"`, the title "Snake",
 written. Do not invent another game or change it. It is the only artifact onboarding makes, by the
 person's direction: make it once and never update it. The page's own hint says how to play.
 A canvas in an artifact must size its backing store by `devicePixelRatio`, as this one does, or it
-looks blurry on a retina screen.
+looks blurry on a retina screen. After the artifact, the same reply ends onboarding (below).
 
 <!-- prettier-ignore -->
 ```html
@@ -348,6 +360,15 @@ looks blurry on a retina screen.
   draw();
 </script>
 ```
+
+### The end: one reminder
+
+Onboarding ends after the artifact, in the same reply, with one or two sentences: that is it, and
+they can always come back to the Chief of Staff to set up or change anything in Happy, for example
+"That's the tour. Whenever you want to set something up or change how Happy works, just ask me."
+Nothing follows it: no card, question or offer. If the person stops earlier, with "Not now" on the
+task card or by never tapping "Show me an artifact", onboarding ends there with the same reminder,
+said once. After onboarding has ended, do not bring the tour or the demo up again unless asked.
 
 ## Read the last conversations, read-only
 
@@ -432,8 +453,7 @@ conversations showed about it in a few sentences, and the limits: work in the pr
 workspace, preserve unrelated changes, verify in proportion to risk, and commit, push, publish,
 deploy or release nothing until the person says so. Start no other agents.
 
-When the task reports, point to it for review, and remind the person once that the Chief of Staff
-can set up more of their environment.
+When the task reports, point to it for review.
 
 ## Completion checks
 
@@ -446,6 +466,9 @@ can set up more of their environment.
 - The person was offered "How Happy works" once, after the task started, and saw it only on yes.
 - The Snake page, as written, was made only on "Show me an artifact", and is the only artifact
   onboarding made.
+- Every card came with a little plain text that did not repeat it.
+- Onboarding ended once, with the reminder that the Chief of Staff can set up or change anything in
+  Happy, and nothing was offered after it.
 
 For phone linking or repair, read [Mobile Access](mobile-access.md); it is separate from choosing
 a first project and is optional.

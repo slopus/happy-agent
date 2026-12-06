@@ -124,8 +124,10 @@ back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
 ## Onboarding is a few card replies, and nobody types
 
 Onboarding took four turns with three typed answers, and the Chief of Staff over-explained. Kirill
-settled the flow: each reply one `gen_ui` card and at most two short sentences, and every choice a
-tap. First "Happy is connected" (what `agent_options` and the config show), then, only after the
+settled the flow: each reply one `gen_ui` card, and every choice a tap. Card-only replies then felt
+bare, so each card comes with one to three short, friendly sentences of the Chief of Staff's own
+that say what it found or did and what happens next, without repeating the card, narrating tools,
+or lecturing; the recipe gives an example line per step as guidance, not a script. First "Happy is connected" (what `agent_options` and the config show), then, only after the
 person taps "Find what I'm working on", the project their last 12 Claude Code and Codex
 conversations point to with first tasks grounded in them, then the picked work started as a
 top-level task with `create_task`. Reading conversations is deliberate and bounded: the tap is the
@@ -144,7 +146,9 @@ row of project, task and bot counts was dropped as pointless. The card's one but
 artifact", leads to the demo: one sentence and a small Snake game written out in the recipe, the
 only artifact onboarding makes. The game is its own step behind a button because the person wanted
 it there rather than beside the card; a diagram of the person's setup was tried first and found
-ugly.
+ugly. Onboarding has a clear end: after the game, or wherever the person stops, one
+reminder that they can always ask the Chief of Staff to set up or change anything in Happy, and
+nothing offered after it; the tour and demo are not brought up again unless asked.
 
 The game moves one cell per 110 ms step, drawn as square rounded cells, because that is the feel
 Kirill wants; a version whose snake glided between cells was sharp but rejected for its feel. Its
