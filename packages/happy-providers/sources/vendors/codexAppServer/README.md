@@ -5,8 +5,8 @@ Drives Codex through `codex app-server` (JSON-RPC over stdio) and presents it to
 
 - Sessions are threads (`thread/start`, `thread/resume`); prompts are `turn/start` with the
   selected model, effort and sandbox policy, and `serviceTierForTurn` when a speed was chosen:
-  `default` for explicit Standard, which every model accepts, or a speed Codex reported for the
-  model. Without one (Auto) the turn runs at the thread's own speed, whatever Codex was
+  `default` for explicit Standard or a speed Codex reported for the model. A Codex whose
+  `model/list` has no `serviceTiers` field is not asked for any speed. Without one (Auto) the turn runs at the thread's own speed, whatever Codex was
   configured with.
 - `steer` is `turn/steer` against the running turn; `cancel` is `turn/interrupt`.
 - Models, efforts and speeds come from `model/list` (`serviceTiers`). The

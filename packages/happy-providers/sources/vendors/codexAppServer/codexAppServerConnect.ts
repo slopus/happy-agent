@@ -39,7 +39,7 @@ interface CodexModel {
 
 /** The `service_tier` value that sends no tier, so a turn runs at the thread's own speed. */
 const THREAD_TIER = "thread";
-/** Codex's own name for its default speed, which every model runs at when asked. */
+/** Codex's own name for its default speed, which any model it lists speeds for accepts. */
 const STANDARD_TIER = "default";
 const SPEED_UNAVAILABLE =
     "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
@@ -376,10 +376,13 @@ class CodexAppServer implements AcpAgentConnection {
     /**
      * The speeds a turn of the thread's model may ask for: Codex's default, which turns away a
      * faster speed the thread would otherwise inherit, and those Codex reported for the model.
+     * Only a Codex whose model list carries `serviceTiers` is known to take a speed with a turn;
+     * an older one, or a list that could not be read, gets none, so no speed is assumed applied.
      */
     async #turnTiers(thread: CodexThread): Promise<readonly string[]> {
         const model = (await this.#catalog()).find((candidate) => candidate.model === thread.model);
-        return [...new Set([STANDARD_TIER, ...(model?.serviceTiers ?? []).map((tier) => tier.id)])];
+        if (model === undefined || !Array.isArray(model.serviceTiers)) return [];
+        return [...new Set([STANDARD_TIER, ...model.serviceTiers.map((tier) => tier.id)])];
     }
 
     /**
