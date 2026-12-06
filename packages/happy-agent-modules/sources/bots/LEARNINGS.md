@@ -121,6 +121,16 @@ by habit and the step showed as failed before it recovered. The prompt now says 
 `rg`: list the directory with `ls` first, use `rg` only after `command -v rg` finds it, and fall
 back to `find` and `grep`. The hint is in the Chief of Staff prompt only.
 
+## Onboarding asks with cards and carries their shapes
+
+Onboarding was asked to be simpler: the person should tap, not type, and the Chief of Staff
+should not over-explain. `gen_ui` is a deferred tool and its component pages are files, so a first
+card cost a tool search and several reads, and the model fell back to prose questions. The Chief of
+Staff prompt now carries the three shapes onboarding needs (`choices`, `steps`, `card` with
+buttons), tells it to read `recipe/first-project.md` directly, to ask every onboarding question as
+a card whose options are the answers, and to keep each turn to one card and two short sentences.
+`gen_ui` itself stays deferred; only the Chief of Staff prompt grew.
+
 ## The built-in bot is Chief of Staff again
 
 A release renamed the built-in bot to Happy: new installations were seeded as `Happy` (username
