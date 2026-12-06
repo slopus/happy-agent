@@ -1,0 +1,103 @@
+import { Value } from "@sinclair/typebox/value";
+import { describe, expect, it } from "vitest";
+
+import {
+    HappyAgentClient,
+    messageModeSchema,
+    modelDefinitionSchema,
+    orchestrationOptionSchema,
+    providerModelReferenceSchema,
+    type MessageMode,
+} from "../sources/index.js";
+
+const mode: MessageMode = {
+    effort: "max",
+    modelId: "claude-code/opus",
+    permissionMode: "auto",
+    providerId: "claude_code",
+    serviceTier: null,
+};
+
+const ultraCode = {
+    id: "ultracode",
+    label: "Ultra Code",
+    description: "Orchestrates subagents and uses more of the account's usage.",
+};
+
+const model = {
+    contextWindow: 1_000_000,
+    defaultEffort: "high",
+    efforts: ["high", "xhigh", "max"],
+    name: "Claude Code · Opus",
+    serviceTiers: [],
+};
+
+describe("orchestration protocol", () => {
+    it("reads a mode with no orchestration, a null one, or a 1–64 character ID", () => {
+        expect(Value.Check(messageModeSchema, mode)).toBe(true);
+        for (const orchestration of [null, "ultracode", "x".repeat(64)]) {
+            expect(Value.Check(messageModeSchema, { ...mode, orchestration })).toBe(true);
+        }
+        for (const orchestration of ["", "x".repeat(65), 1, true]) {
+            expect(Value.Check(messageModeSchema, { ...mode, orchestration })).toBe(false);
+        }
+    });
+
+    it("reads the Mode menu on a model definition and a provider's override, and its absence", () => {
+        const menu = [{ id: null, label: "Standard" }, ultraCode];
+        expect(Value.Check(modelDefinitionSchema, model)).toBe(true);
+        expect(Value.Check(modelDefinitionSchema, { ...model, orchestrationOptions: menu })).toBe(
+            true,
+        );
+        const reference = { enabled: true, id: "claude-code/opus" };
+        expect(Value.Check(providerModelReferenceSchema, reference)).toBe(true);
+        expect(
+            Value.Check(providerModelReferenceSchema, {
+                ...reference,
+                orchestrationOptions: [{ id: null, label: "Standard" }],
+            }),
+        ).toBe(true);
+        const malformed = [{ id: "ultracode" }];
+        expect(
+            Value.Check(modelDefinitionSchema, { ...model, orchestrationOptions: malformed }),
+        ).toBe(false);
+        expect(
+            Value.Check(providerModelReferenceSchema, {
+                ...reference,
+                orchestrationOptions: malformed,
+            }),
+        ).toBe(false);
+    });
+
+    it("requires an ID and a label on each option, with an optional description", () => {
+        expect(Value.Check(orchestrationOptionSchema, ultraCode)).toBe(true);
+        expect(Value.Check(orchestrationOptionSchema, { id: null, label: "Standard" })).toBe(true);
+        expect(Value.Check(orchestrationOptionSchema, { id: "ultracode" })).toBe(false);
+        expect(Value.Check(orchestrationOptionSchema, { label: "Ultra Code" })).toBe(false);
+        expect(Value.Check(orchestrationOptionSchema, { ...ultraCode, description: 1 })).toBe(
+            false,
+        );
+    });
+
+    it("sends a chosen orchestration unchanged and leaves a null one out for older daemons", async () => {
+        const bodies: unknown[] = [];
+        const fetch: typeof globalThis.fetch = async (_input, init) => {
+            bodies.push(JSON.parse(String(init?.body)));
+            return Response.json({});
+        };
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+        const chosen = Object.freeze({ ...mode, orchestration: "ultracode" });
+        const standard = Object.freeze({ ...mode, orchestration: null });
+
+        await client.sendMessage("agent", { text: "Plan it", mode: chosen });
+        await client.sendMessage("agent", { text: "Continue", mode: standard });
+        await client.invokeSlashCommand("agent", "review", { mode: standard });
+
+        expect(bodies).toEqual([
+            { text: "Plan it", mode: chosen },
+            { text: "Continue", mode },
+            { mode },
+        ]);
+        expect(standard.orchestration).toBeNull();
+    });
+});

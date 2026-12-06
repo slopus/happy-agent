@@ -61,6 +61,13 @@ export const serviceTierSchema = Type.String();
 export type ServiceTier = Static<typeof serviceTierSchema>;
 
 /**
+ * How a route's agent organizes its work, as an opaque ID from the route's
+ * `orchestrationOptions`, such as `"ultracode"` on Claude Code harness routes.
+ */
+export const orchestrationSchema = Type.String({ minLength: 1, maxLength: 64 });
+export type Orchestration = Static<typeof orchestrationSchema>;
+
+/**
  * How much a run is allowed to do without asking, as the wire carries it.
  *
  * The modes are `"auto"` and `"full_access"`. Read only and Workspace write were removed: a daemon
@@ -111,6 +118,12 @@ export const messageModeSchema = Type.Object({
     /** `null` means the provider's default tier. */
     serviceTier: Nullable(serviceTierSchema),
     permissionMode: permissionModeSchema,
+    /**
+     * One of the route's non-null `orchestrationOptions` IDs; omitted or `null` is the harness's
+     * standard behavior. Send it only for a route that advertises `orchestrationOptions`: older
+     * daemons reject unknown `mode` fields.
+     */
+    orchestration: Type.Optional(Nullable(orchestrationSchema)),
 });
 export type MessageMode = Static<typeof messageModeSchema>;
 
