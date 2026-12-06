@@ -3,7 +3,7 @@ import type { Context } from "@steve.kite/stdlib";
 import { BaseProvider } from "@/core/BaseProvider.js";
 import type { ProviderModality } from "@/core/ProviderModality.js";
 import type { SessionOptions } from "@/core/SessionOptions.js";
-import type { SessionReasoningEffort } from "@/core/SessionRunRequest.js";
+import type { SessionReasoningEffort, SessionServiceTier } from "@/core/SessionRunRequest.js";
 import type { AcpConnect } from "@/protocol/acp/AcpConnection.js";
 import { AcpSession } from "@/protocol/acp/AcpSession.js";
 
@@ -62,6 +62,11 @@ export interface AcpConfigOptionValue {
      */
     readonly category?: string;
     readonly value: string | boolean;
+    /**
+     * Set when the turn must not run without this value: the reason it fails, when the agent
+     * does not advertise the value or its options do not show it selected after setting it.
+     */
+    readonly required?: string;
 }
 
 /**
@@ -69,10 +74,14 @@ export interface AcpConfigOptionValue {
  * maps permission in its own way.
  */
 export interface AcpAgentProfile {
-    /** The agent's config-option values for the selected Happy model and effort. */
+    /**
+     * The agent's config-option values for the selected Happy model, effort and speed. It throws
+     * for a choice the agent is never given, which fails the turn before it is prompted.
+     */
     readonly modelOptions?: (
         model: string | undefined,
         effort: SessionReasoningEffort | undefined,
+        serviceTier?: SessionServiceTier,
     ) => readonly AcpConfigOptionValue[];
     /** The agent's config-option values that best match a Happy permission mode. */
     readonly permissionOptions?: (mode: AcpPermissionMode) => readonly AcpConfigOptionValue[];

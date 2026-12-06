@@ -18,6 +18,8 @@ import { codexUsageFromAppServerRateLimits } from "@/vendors/codex/codexUsageFro
 import { codexItemUpdates } from "@/vendors/codexAppServer/impl/codexItemUpdates.js";
 
 const REQUEST_TIMEOUT_MS = 120_000;
+/** How long a failed `model/list` stands before Codex is asked again. */
+const MODEL_LIST_RETRY_MS = 60_000;
 /**
  * Happy's permission modes in Codex's terms. `auto` is the workspace sandbox with Codex's own
  * reviewer deciding what the sandbox would block; `workspace-write` asks the person instead.
@@ -31,12 +33,21 @@ interface CodexModel {
     readonly hidden: boolean;
     readonly supportedReasoningEfforts: readonly { readonly reasoningEffort: string }[];
     readonly defaultReasoningEffort: string;
+    /** The speeds the account may run the model at besides the default, as `model/list` reports them. */
+    readonly serviceTiers?: readonly { readonly id: string }[];
 }
+
+/** The `service_tier` value that sends no tier, so a turn runs at the thread's own speed. */
+const THREAD_TIER = "thread";
+const SPEED_UNAVAILABLE =
+    "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
 
 interface CodexThread {
     readonly cwd: string;
     model: string | undefined;
     effort: string | undefined;
+    /** The speed asked for each turn, or undefined for the thread's own. */
+    serviceTier: string | undefined;
     mode: Mode;
     /** The running turn and the prompt waiting for it to end. */
     turn:
@@ -106,6 +117,8 @@ class CodexAppServer implements AcpAgentConnection {
     /** An API key to sign Codex in with, when the account has no Codex login of its own. */
     readonly #apiKey: string | undefined;
     #models: Promise<readonly CodexModel[]> | undefined;
+    /** When `model/list` last failed, while that answer stands. */
+    #modelsRefusedAt: number | undefined;
     readonly exited: Promise<Error>;
 
     constructor(
@@ -198,6 +211,12 @@ class CodexAppServer implements AcpAgentConnection {
         // Codex takes these with the next turn/start, for that turn and the ones after it.
         if (params.configId === "model") thread.model = value;
         if (params.configId === "reasoning_effort") thread.effort = value;
+        if (params.configId === "service_tier") {
+            if (value !== THREAD_TIER && !(await this.#serviceTiers(thread)).includes(value)) {
+                throw new Error(SPEED_UNAVAILABLE);
+            }
+            thread.serviceTier = value === THREAD_TIER ? undefined : value;
+        }
         if (params.configId === "mode" && (MODES as readonly string[]).includes(value)) {
             thread.mode = value as Mode;
         }
@@ -207,6 +226,14 @@ class CodexAppServer implements AcpAgentConnection {
     async prompt(params: acp.PromptRequest): Promise<acp.PromptResponse> {
         const thread = this.#thread(params.sessionId);
         if (thread.turn !== undefined) throw new Error("A Codex turn is already running.");
+        // A speed chosen for another model is never sent with this one.
+        const serviceTier = thread.serviceTier;
+        if (
+            serviceTier !== undefined &&
+            !(await this.#serviceTiers(thread)).includes(serviceTier)
+        ) {
+            throw new Error(SPEED_UNAVAILABLE);
+        }
         const ended = new Promise<acp.PromptResponse>((resolve, reject) => {
             thread.turn = { id: undefined, resolve, reject, usage: undefined };
         });
@@ -216,6 +243,8 @@ class CodexAppServer implements AcpAgentConnection {
                 input: userInput(params.prompt),
                 ...(thread.model === undefined ? {} : { model: thread.model }),
                 ...(thread.effort === undefined ? {} : { effort: thread.effort }),
+                // For this turn only, so the thread's own speed stays what Codex was told.
+                ...(serviceTier === undefined ? {} : { serviceTierForTurn: serviceTier }),
                 ...turnPolicy(thread.mode, thread.cwd),
             })) as { turn: { id: string } };
             const waiting = thread.turn as CodexThread["turn"];
@@ -276,6 +305,7 @@ class CodexAppServer implements AcpAgentConnection {
             cwd,
             model: started.model,
             effort: started.reasoningEffort ?? undefined,
+            serviceTier: undefined,
             mode: "workspace-write",
             turn: undefined,
         };
@@ -290,8 +320,7 @@ class CodexAppServer implements AcpAgentConnection {
     }
 
     async #configOptions(thread: CodexThread): Promise<acp.SessionConfigOption[]> {
-        this.#models ??= this.#listModels().catch(() => []);
-        const models = await this.#models;
+        const models = await this.#catalog();
         const efforts = [
             ...new Set(
                 models.flatMap((model) =>
@@ -312,6 +341,7 @@ class CodexAppServer implements AcpAgentConnection {
                     _meta: {
                         efforts: model.supportedReasoningEfforts.map((e) => e.reasoningEffort),
                         defaultEffort: model.defaultReasoningEffort,
+                        serviceTiers: (model.serviceTiers ?? []).map((tier) => tier.id),
                     },
                 })),
             },
@@ -324,6 +354,16 @@ class CodexAppServer implements AcpAgentConnection {
                 options: efforts.map((effort) => ({ value: effort, name: effort })),
             },
             {
+                id: "service_tier",
+                name: "Speed",
+                type: "select",
+                currentValue: thread.serviceTier ?? THREAD_TIER,
+                options: [THREAD_TIER, ...(await this.#serviceTiers(thread))].map((tier) => ({
+                    value: tier,
+                    name: tier,
+                })),
+            },
+            {
                 id: "mode",
                 name: "Permissions",
                 category: "mode",
@@ -332,6 +372,32 @@ class CodexAppServer implements AcpAgentConnection {
                 options: MODES.map((mode) => ({ value: mode, name: mode })),
             },
         ] as acp.SessionConfigOption[];
+    }
+
+    /** The speeds Codex reported for the thread's model; none until it has been asked. */
+    async #serviceTiers(thread: CodexThread): Promise<readonly string[]> {
+        const model = (await this.#catalog()).find((candidate) => candidate.model === thread.model);
+        return (model?.serviceTiers ?? []).map((tier) => tier.id);
+    }
+
+    /**
+     * The models Codex serves, asked once per connection. A failed answer stands for a minute and
+     * is then asked again, so a speed is not refused until Codex restarts and a catalog that
+     * stopped answering does not hold up every option change for the whole request timeout.
+     */
+    async #catalog(): Promise<readonly CodexModel[]> {
+        if (
+            this.#modelsRefusedAt !== undefined &&
+            Date.now() - this.#modelsRefusedAt >= MODEL_LIST_RETRY_MS
+        ) {
+            this.#models = undefined;
+            this.#modelsRefusedAt = undefined;
+        }
+        this.#models ??= this.#listModels().catch(() => {
+            this.#modelsRefusedAt = Date.now();
+            return [];
+        });
+        return await this.#models;
     }
 
     async #listModels(): Promise<readonly CodexModel[]> {

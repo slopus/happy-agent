@@ -10,6 +10,14 @@ import { codexAppServerLaunch } from "@/vendors/codexAppServer/resolveCodexExecu
 import { getCodexModelProperties } from "@/vendors/codex/impl/getCodexModelProperties.js";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * The speeds Happy offers through Codex, on the models Codex reports them for. Ultrafast is left
+ * out: it bills credits and needs a new thread, neither of which this route tells the person.
+ */
+const SERVICE_TIERS = ["priority"] as const;
+const SPEED_UNAVAILABLE =
+    "Codex doesn't offer this speed for this model on this account. Choose Regular and try again.";
+const SPEED_NOT_OFFERED = "Happy offers only Regular and Fast through Codex CLI.";
 
 const models: readonly ForeignAgentModel[] = [
     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
@@ -40,19 +48,38 @@ export const codexCliAgent: ForeignAgent = {
         ),
     models,
     modelsFromSelector: (values) =>
-        foreignModelsWithEfforts("codex-cli", values, (value, name) => ({
-            name: `Codex · ${name}`,
-            contextWindow: getCodexModelProperties(value)?.contextWindow ?? 272_000,
-        })),
+        foreignModelsWithEfforts(
+            "codex-cli",
+            values,
+            (value, name) => ({
+                name: `Codex · ${name}`,
+                contextWindow: getCodexModelProperties(value)?.contextWindow ?? 272_000,
+            }),
+            SERVICE_TIERS,
+        ),
     profile: {
-        modelOptions: (selected, effort) => {
+        modelOptions: (selected, effort, serviceTier) => {
             const name = foreignAgentModelName("codex-cli", selected);
             if (name === undefined) return [];
+            if (
+                serviceTier !== undefined &&
+                !(SERVICE_TIERS as readonly string[]).includes(serviceTier)
+            ) {
+                throw new Error(SPEED_NOT_OFFERED);
+            }
             return [
                 { configId: "model", value: name },
                 ...(effort === undefined || !(EFFORTS as readonly string[]).includes(effort)
                     ? []
                     : [{ configId: "reasoning_effort", value: effort }]),
+                // A chosen speed runs only when Codex takes it; without one, Codex's own applies.
+                serviceTier === undefined
+                    ? { configId: "service_tier", value: "thread" }
+                    : {
+                          configId: "service_tier",
+                          value: serviceTier,
+                          required: SPEED_UNAVAILABLE,
+                      },
             ];
         },
         // Codex's sandbox and who decides what it would block: the person in Workspace write,
