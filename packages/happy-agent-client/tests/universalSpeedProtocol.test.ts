@@ -269,6 +269,68 @@ describe("Universal Speed protocol", () => {
         }
     });
 
+    it("keeps advertised Codex Standard distinct from Auto in the catalog and on send", async () => {
+        const auto = { id: null, label: "Auto" };
+        const standard = {
+            id: "default",
+            label: "Standard",
+            speed: {
+                kind: "standard",
+                change: "same_session",
+                billing: { status: "standard_rate", basis: "plan_allowance" },
+            },
+        };
+        const sent: unknown[] = [];
+        const fetch: typeof globalThis.fetch = async (_input, init) => {
+            if (init?.method === "POST") {
+                sent.push(JSON.parse(String(init.body)));
+                return Response.json({});
+            }
+            return Response.json({
+                config: {
+                    models: { [mode.modelId]: model },
+                    providers: {
+                        [mode.providerId]: {
+                            models: [
+                                {
+                                    id: mode.modelId,
+                                    serviceTiers: ["default"],
+                                    serviceTierOptions: [auto, standard],
+                                },
+                                {
+                                    id: "unsupported",
+                                    serviceTiers: [],
+                                    serviceTierOptions: [auto, standard],
+                                },
+                                { id: "legacy", serviceTierOptions: [auto] },
+                            ],
+                        },
+                    },
+                },
+            });
+        };
+        const client = new HappyAgentClient({ endpoint: "http://agent.local", token: "t", fetch });
+
+        expectDecoding(routeServiceTierOptionSchema, standard, true);
+        expectDecoding(routeServiceTierOptionSchema, { ...standard, id: null }, false);
+        for (const { config } of [await client.getConfig(), await client.getDesktopBootstrap()]) {
+            const options = config.providers[mode.providerId]?.models;
+            expect(options?.map((reference) => reference.serviceTierOptions)).toEqual([
+                [auto, standard],
+                [auto],
+                [auto],
+            ]);
+        }
+
+        const text = "Continue";
+        await client.sendMessage("agent", { text, mode: { ...mode, serviceTier: standard.id } });
+        await client.sendMessage("agent", { text, mode: { ...mode, serviceTier: auto.id } });
+        expect(sent).toEqual([
+            { text, mode: { ...mode, serviceTier: "default" } },
+            { text, mode: { ...mode, serviceTier: null } },
+        ]);
+    });
+
     it("keeps legacy shared model options and rejects route metadata in the shared catalog", () => {
         expect(Value.Check(modelDefinitionSchema, model)).toBe(true);
         expect(

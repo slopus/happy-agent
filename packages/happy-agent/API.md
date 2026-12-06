@@ -2094,7 +2094,7 @@ Field groups:
   `efforts`, the `defaultEffort`, and the supported `serviceTiers` (empty when the model has none).
   Optional `serviceTierOptions` is the complete ordered speed menu, with each option carrying
   a unique opaque `id` and a human-readable English `label`. Exactly one option has `id: null` to
-  clear the service tier and select the default route; each non-null ID is a supported
+  select Auto with no explicit service tier; each non-null ID is a supported
   `serviceTiers` value. Clients display these labels and submit these IDs unchanged through
   `mode.serviceTier`, without inferring labels or supported choices from tier strings.
   Older daemons may omit the field; clients must not invent a speed menu when it is absent.
@@ -2111,7 +2111,7 @@ Field groups:
   shared definition (Bedrock resells other vendors' models without service tiers, for example),
   the reference entry overrides just those fields, such as `"serviceTiers": []`.
   A reference may also override `serviceTierOptions`, replacing the shared menu in full with
-  that account/model's currently eligible choices, including its default option. Current
+  that account/model's currently eligible choices, including Auto. Current
   daemons supply the complete menu on every provider model reference, independently of shared
   definition inheritance, and keep its non-null IDs identical to the effective `serviceTiers`;
   eligibility changes use the existing configuration-change notification.
@@ -2303,6 +2303,19 @@ reinterpreting their label and ID as an eligible legacy choice.
 
 - `kind` is `auto`, `standard`, `fast`, or `ultrafast`. Clients send the option ID unchanged.
   The route advertises an explicit Standard option only when it can enforce it.
+- A Codex CLI route that can enforce Standard advertises `id: "default"`, `label: "Standard"`,
+  and `speed.kind: "standard"`. The daemon sends that choice as `serviceTierForTurn: "default"`
+  to the Codex app-server. When Auto can safely inherit the thread's tier, the daemon omits
+  the per-turn override. If Auto resolves to explicit Standard instead, `requestedTier` remains
+  `null` and `resolvedTier` records the tier submitted. Other routes use their own opaque IDs.
+- In Happy's `happy.toml`, `[defaults]` with `service_tier = "default"` clears the configured
+  tier override, which means Auto. Codex's `model/list` field `defaultServiceTier` describes a
+  default, and selecting Standard requires the separate per-turn override.
+- A route advertises Codex Standard only when it has established that the actual executable
+  and transport can apply the per-turn override. An older `codex` on `PATH` may ignore it and
+  retain the thread's tier. Omit `"default"` from the route's effective `serviceTiers` and
+  `serviceTierOptions` when support is unknown or unavailable. If a previously offered Standard
+  selection can no longer be enforced on the actual route, reject it before inference.
 - `change` is `same_session` or `new_session`. A speed-only `same_session` change preserves
   effort and provider conversation identity. Clients disclose `new_session` before submission.
 - `billing.status` is `standard_rate`, `additional_usage`, or `unknown`. `billing.basis` is
