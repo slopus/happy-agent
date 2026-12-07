@@ -157,6 +157,11 @@ export type AgentEnforcedCompute = Static<typeof agentEnforcedComputeSchema>;
 export const agentSchema = Type.Recursive((agent) =>
     Type.Object({
         archivedAt: Nullable(timestampSchema),
+        /**
+         * When the agent's archive began while it cleans up after itself before it is archived;
+         * `null` otherwise. Clients treat it as archived. Sent only by Happy Cloud.
+         */
+        archivingAt: Type.Optional(Nullable(timestampSchema)),
         /** Whether the user-facing send route accepts messages for this agent. */
         canSendMessages: Type.Optional(Type.Boolean()),
         /** Where a Happy Cloud agent runs; Happy Agent never sends it. */

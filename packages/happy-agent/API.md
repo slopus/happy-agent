@@ -8214,6 +8214,13 @@ Fields:
   from exactly where the snapshot left off.
 - `createdAt`, `updatedAt`, `archivedAt` — lifecycle timestamps; `archivedAt` is `null` while
   active.
+- `archivingAt` — optional additive timestamp or `null`, sent only by Happy Cloud; Happy Agent
+  archives at once and never emits it. Set when the agent's archive began and it is cleaning up
+  after itself before it is archived: from then on it refuses messages (`canSendMessages` is
+  `false`), and it runs only that cleanup. Clients treat an agent with `archivingAt` set as
+  archived: it leaves every active list and the subtask tree at once, and the cleanup run is
+  never shown as the agent coming back. `archivedAt` is set and `archivingAt` returns to `null`
+  when the cleanup ends. Absent means the server has no cleanup phase.
 - `compute` — optional additive object, sent only by Happy Cloud; Happy Agent never emits it.
   Where the agent's work runs: `{ "type": "none" }` when detached,
   `{ "type": "pool", "poolId": "…" }`, or `{ "type": "runner", "runnerId": "…" }`. A pool or
@@ -10855,7 +10862,9 @@ but it leaves the default list and receives no messages. Archiving a working age
 run first. Its permanent owner association and `orderKey` are retained. Idempotent. Archiving a
 workspace-bound subtask also archives its workspace in the same transaction; see Subtasks.
 
-Response — `200`: `{ "agent": { ... }, "profiles": [ ... ], "slashCommands": [ ... ] }` with `archivedAt` set.
+Response — `200`: `{ "agent": { ... }, "profiles": [ ... ], "slashCommands": [ ... ] }` with `archivedAt` set,
+or on Happy Cloud `archivingAt` set while the agent first cleans up after itself; clients treat
+either as archived.
 
 ### `POST /v0/agents/:agentId/unarchive`
 
@@ -13223,7 +13232,11 @@ Fields:
 - `creatorAgentId` — the agent whose `create_task` call created the task, or `null`.
 - `workspaceId` — the task's dedicated workspace, its own distinct ID.
 - `compute` — where the task's folder lives, same shape as on projects, workspaces, and bots.
-- `status` — `"active"` or `"archived"`.
+- `status` — `"active"`, `"archiving"`, or `"archived"`. `"archiving"` is sent only by Happy Cloud:
+  the archive is decided and the task's agent is cleaning up after itself (see `archivingAt`).
+  Clients treat an `"archiving"` task as archived: it leaves every active list at once and does
+  not come back while its agent works on the cleanup. It becomes `"archived"` when the cleanup
+  ends. Clients that predate it may show it as active.
 - `canArchive` — whether the caller may archive and unarchive the task, under the archival
   permission above. It depends on the caller, so it appears in route responses and the bootstrap
   but not in `task.created` events, which reach every member alike, nor in `task.updated`
@@ -13235,6 +13248,9 @@ Fields:
 - `version` — the UUIDv7 concurrency version; see the basics.
 - `createdAt`, `updatedAt`, `archivedAt` — lifecycle timestamps; `archivedAt` is `null` while
   active.
+- `archivingAt` — optional additive timestamp or `null`, sent only by Happy Cloud: when the
+  archive began, while `status` is `"archiving"`, else `null`. It equals the task agent's own
+  `archivingAt`. Absent means the server has no cleanup phase.
 - `ownerLeftAt` — when the owner left the task, taking it out of their own list, or `null` while
   the owner is a member. The owner rejoining sets it back to `null`. Changes arrive in
   `task.updated` `changes` together with `updatedAt`. Additive and optional: older compatible
@@ -13433,9 +13449,13 @@ readable. The folder is kept on disk — archival is logical, never a deletion. 
 unchanged. Only an admin bot's [permanent deletion](#permanent-deletion) removes the folder and
 the task.
 
-Response — `200`: `{ "task": { ... }, "membership": { ... } }` with `status` `"archived"`; the
+Response — `200`: `{ "task": { ... }, "membership": { ... } }` with `status` `"archived"`, or on
+Happy Cloud `"archiving"` while the task's agent first cleans up after itself; the archive is
+decided either way, and a client removes the task from its active lists on either. The
 membership is the caller's, or `null`. Archival emits `task.updated` after commit, echoing
-`mutationId`. `403 forbidden` when the caller may not archive the task, `404` when no such task
+`mutationId`; a task that went through `"archiving"` emits a second `task.updated` with
+`"archived"` when the cleanup ends. Archiving or unarchiving an `"archiving"` task changes
+nothing. `403 forbidden` when the caller may not archive the task, `404` when no such task
 exists, and the usual `409` when `If-Match` names an older version.
 
 ### `POST /v0/tasks/:taskId/unarchive`
@@ -17136,8 +17156,9 @@ event is idempotent by attachment ID.
 - `task.created` — a task was created, with its dedicated workspace, folder, and one agent; the
   agent also emits its own `agent.created`.
     - `task` (full task object).
-- `task.updated` — rename, automatic naming, archive, unarchive, or the owner leaving or
-  rejoining (`ownerLeftAt`). The embedded agent's own
+- `task.updated` — rename, automatic naming, archive (on Happy Cloud first `"archiving"` with
+  `archivingAt`, then `"archived"`), unarchive, or the owner leaving or rejoining
+  (`ownerLeftAt`). The embedded agent's own
   state changes travel as `agent.updated` and do not advance the task. A task's workspace has no
   `workspace.*` events of its own; it follows the task.
     - `taskId` (ID string), `previousVersion`, `version`, `changes`.
@@ -17251,8 +17272,8 @@ surface and are not part of bootstrap.
 - `agent.updated` — any change to the agent object. This is the agent **state-change** event:
   every `status` move between `"idle"`, `"thinking"`, `"working"`, `"generating_tools"`, and
   `"running_tools"` is one of these, as is every change to the `subagents` and `processes`
-  counts, `wait`, `pendingQuestionId`, title generation, unread, reorder, subtask reorder, archive
-  and unarchive. `changes` carries exactly the fields that moved — a status flip is
+  counts, `wait`, `pendingQuestionId`, title generation, unread, reorder, subtask reorder, the start of an
+  archive's cleanup (`archivingAt`), archive and unarchive. `changes` carries exactly the fields that moved — a status flip is
   `{ "status": "running_tools", "updatedAt": ... }`, nothing more.
     - `agentId` (ID string), `previousVersion`, `version`, `changes`.
 - `agent.removed` — protocol 33 or newer. The agent was permanently deleted with its whole

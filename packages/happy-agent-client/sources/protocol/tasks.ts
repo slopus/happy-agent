@@ -36,6 +36,11 @@ export const taskSchema = Type.Object({
     agent: agentSchema,
     archivedAt: Nullable(timestampSchema),
     /**
+     * When the archive began while the task's agent cleans up after itself, with `status`
+     * `"archiving"`; `null` otherwise. Sent only by Happy Cloud.
+     */
+    archivingAt: Type.Optional(Nullable(timestampSchema)),
+    /**
      * Whether the caller may archive and unarchive the task. Caller-relative: absent from
      * `task.created` events and from daemons older than task archival routes.
      */
@@ -61,7 +66,15 @@ export const taskSchema = Type.Object({
      * member. Absent from older daemons and daemons that do not track it.
      */
     ownerLeftAt: Type.Optional(Nullable(timestampSchema)),
-    status: Type.Union([Type.Literal("active"), Type.Literal("archived")]),
+    /**
+     * `"archiving"`, sent only by Happy Cloud, is the window where the archive is decided and the
+     * task's agent cleans up after itself; clients treat it as archived.
+     */
+    status: Type.Union([
+        Type.Literal("active"),
+        Type.Literal("archiving"),
+        Type.Literal("archived"),
+    ]),
     updatedAt: timestampSchema,
     version: resourceVersionSchema,
     /** The task's dedicated workspace, distinct from the task and agent IDs. */
