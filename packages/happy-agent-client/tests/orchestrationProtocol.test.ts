@@ -109,7 +109,7 @@ describe("orchestration protocol", () => {
             return Object.keys(body.mode).every((key) => known.has(key))
                 ? Response.json({})
                 : Response.json(
-                      { error: { code: "invalid_request", message: "Unknown mode field." } },
+                      { error: "Unknown mode field.", code: "invalid_request" },
                       { status: 400 },
                   );
         };
@@ -126,7 +126,7 @@ describe("orchestration protocol", () => {
                 text: "Plan it",
                 mode: { ...mode, orchestration: "ultracode" },
             }),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
     });
 
     it("saves a draft with its chosen orchestration and leaves a null one out", async () => {
