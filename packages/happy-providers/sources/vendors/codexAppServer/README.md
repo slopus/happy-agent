@@ -13,7 +13,7 @@ Drives Codex through `codex app-server` (JSON-RPC over stdio) and presents it to
   carries the `serviceTiers` field, even an empty one: then `default` and the speeds listed there.
   Without the field (an older Codex) no speed is accepted, not even `default`. A chosen speed
   the model cannot take is refused before the turn starts, saying whether this Codex reports no
-  speeds or the model lacks that one. A failed `model/list` stands for a minute, then Codex is
+  speeds, its model list could not be read, or the model lacks that one. A failed `model/list` stands for a minute, then Codex is
   asked again.
 - Happy tools are an `mcp_servers` entry in the thread config, pre-approved; command and file
   approvals go to the client's `requestPermission`.

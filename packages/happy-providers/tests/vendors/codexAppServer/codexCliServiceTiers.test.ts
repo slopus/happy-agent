@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,14 +64,24 @@ function start(directory: string, env: Record<string, string> = {}) {
 }
 
 const sessions: AcpSession[] = [];
+const directories: string[] = [];
 afterEach(async () => {
     vi.useRealTimers();
     await Promise.all(sessions.splice(0).map((session) => session.destroy()));
+    for (const directory of directories.splice(0))
+        rmSync(directory, { recursive: true, force: true });
 });
+
+/** A folder for one scenario, removed after it with the Codex processes that used it. */
+function scratchDirectory(): string {
+    const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+    directories.push(directory);
+    return directory;
+}
 
 describe("Codex CLI speed", () => {
     it("offers Fast on exactly the models Codex reports it for", async () => {
-        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const directory = scratchDirectory();
         const values = await acpDiscoverModels(start(directory).connect, directory);
         const models = codexCliAgent.modelsFromSelector(values);
         expect(models.map((model) => [model.id, model.serviceTiers])).toEqual([
@@ -82,7 +92,7 @@ describe("Codex CLI speed", () => {
     }, 30_000);
 
     it("runs a Fast turn at priority, a Regular turn at Codex's own tier, and refuses Fast where Codex has none", async () => {
-        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const directory = scratchDirectory();
         const { log, connect } = start(directory);
         const provider = new AcpProvider({
             connect,
@@ -133,7 +143,7 @@ describe("Codex CLI speed", () => {
     }, 30_000);
 
     it("runs an explicit Standard turn at Codex's default speed on any model, and Auto at the thread's own", async () => {
-        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const directory = scratchDirectory();
         const { log, connect } = start(directory);
         const provider = new AcpProvider({
             connect,
@@ -188,7 +198,7 @@ describe("Codex CLI speed", () => {
     }, 30_000);
 
     it("asks for no speed at all from a Codex whose model list does not know speeds", async () => {
-        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const directory = scratchDirectory();
         // An older Codex: its model/list carries no `serviceTiers` field.
         const older = MODELS.map(
             ({ serviceTiers: _tiers, additionalSpeedTiers: _speeds, ...model }) => model,
@@ -243,7 +253,7 @@ describe("Codex CLI speed", () => {
 
     it("says why a chosen speed was refused without blaming the account or naming Regular", async () => {
         const refusal = async (models: readonly object[], model: string, serviceTier: string) => {
-            const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+            const directory = scratchDirectory();
             const { connect } = start(directory, { SCRIPTED_CODEX_MODELS: JSON.stringify(models) });
             const provider = new AcpProvider({
                 connect,
@@ -292,9 +302,44 @@ describe("Codex CLI speed", () => {
         }
     }, 30_000);
 
+    it("says a speed waits for Codex's model list when the list could not be read", async () => {
+        const directory = scratchDirectory();
+        const { connect } = start(directory, { SCRIPTED_CODEX_MODELS_FAIL_FIRST: "1" });
+        const provider = new AcpProvider({
+            connect,
+            stateDirectory: join(directory, "state"),
+            environment: () => ({ cwd: directory, permissionMode: "auto" }),
+            profile: codexCliAgent.profile,
+        });
+        const session = await provider.session("agent-1", { instructions: "Be Happy.", tools: [] });
+        sessions.push(session);
+        const ctx = withLifetime(
+            createRootContext().named("codex-cli-tiers-test"),
+            new AbortController().signal,
+        );
+        let done: SessionEvent | undefined;
+        for await (const event of session.run(ctx, {
+            context: {
+                instructions: "Be Happy.",
+                messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+            },
+            model: "codex-cli/gpt-6.2-sol",
+            serviceTier: "priority",
+        })) {
+            if (event.type === "done") {
+                done = event;
+                break;
+            }
+        }
+        expect(done).toMatchObject({ state: "error" });
+        expect(done?.type === "done" && done.state === "error" ? done.message : "").toContain(
+            "Couldn't read Codex's model list. Try again in a minute, or send without a chosen speed.",
+        );
+    }, 30_000);
+
     it("asks Codex for its models again a minute after a failed answer, also in a resumed session", async () => {
         vi.useFakeTimers({ toFake: ["Date"] });
-        const directory = mkdtempSync(join(tmpdir(), "codex-cli-tiers-"));
+        const directory = scratchDirectory();
         const stateDirectory = join(directory, "state");
         const messages: SessionMessage[] = [];
         const ctx = withLifetime(

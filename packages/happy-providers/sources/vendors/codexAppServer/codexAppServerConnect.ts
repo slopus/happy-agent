@@ -46,6 +46,9 @@ const SPEEDS_UNREPORTED =
     "This Codex doesn't report speeds for this model. Send without a chosen speed to run at Codex's own speed.";
 const SPEED_UNAVAILABLE =
     "Codex doesn't offer this speed for this model. Choose another speed, or none to run at Codex's own speed.";
+/** While the model list stands refused, the speeds are unknown rather than unsupported. */
+const SPEEDS_UNREAD =
+    "Couldn't read Codex's model list. Try again in a minute, or send without a chosen speed.";
 
 interface CodexThread {
     readonly cwd: string;
@@ -376,7 +379,13 @@ class CodexAppServer implements AcpAgentConnection {
     async #requireTier(thread: CodexThread, tier: string): Promise<void> {
         const tiers = await this.#turnTiers(thread);
         if (tiers.includes(tier)) return;
-        throw new Error(tiers.length === 0 ? SPEEDS_UNREPORTED : SPEED_UNAVAILABLE);
+        throw new Error(
+            tiers.length > 0
+                ? SPEED_UNAVAILABLE
+                : this.#modelsRefusedAt === undefined
+                  ? SPEEDS_UNREPORTED
+                  : SPEEDS_UNREAD,
+        );
     }
 
     /**
