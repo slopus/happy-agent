@@ -10,6 +10,19 @@ import { codexAppServerLaunch } from "@/vendors/codexAppServer/resolveCodexExecu
 import { getCodexModelProperties } from "@/vendors/codex/impl/getCodexModelProperties.js";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * The speeds Happy offers through Codex, on the models Codex reports them for. Ultrafast is left
+ * out: it bills credits and needs a new thread, neither of which this route tells the person.
+ */
+const SERVICE_TIERS = ["priority"] as const;
+/**
+ * The speeds a turn may ask Codex for: explicit Standard (`default`), so a thread configured for a
+ * faster speed runs at the standard one when the person chose it, and the offered speeds.
+ */
+const TURN_TIERS: readonly string[] = ["default", ...SERVICE_TIERS];
+const SPEED_NOT_TAKEN =
+    "Codex didn't take the chosen speed for this model. Send without a chosen speed to run at Codex's own speed.";
+const SPEED_NOT_OFFERED = "Happy doesn't offer this speed through Codex CLI.";
 
 const models: readonly ForeignAgentModel[] = [
     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
@@ -40,19 +53,36 @@ export const codexCliAgent: ForeignAgent = {
         ),
     models,
     modelsFromSelector: (values) =>
-        foreignModelsWithEfforts("codex-cli", values, (value, name) => ({
-            name: `Codex · ${name}`,
-            contextWindow: getCodexModelProperties(value)?.contextWindow ?? 272_000,
-        })),
+        foreignModelsWithEfforts(
+            "codex-cli",
+            values,
+            (value, name) => ({
+                name: `Codex · ${name}`,
+                contextWindow: getCodexModelProperties(value)?.contextWindow ?? 272_000,
+            }),
+            SERVICE_TIERS,
+        ),
     profile: {
-        modelOptions: (selected, effort) => {
+        modelOptions: (selected, effort, serviceTier) => {
             const name = foreignAgentModelName("codex-cli", selected);
             if (name === undefined) return [];
+            if (serviceTier !== undefined && !TURN_TIERS.includes(serviceTier)) {
+                throw new Error(SPEED_NOT_OFFERED);
+            }
             return [
                 { configId: "model", value: name },
                 ...(effort === undefined || !(EFFORTS as readonly string[]).includes(effort)
                     ? []
                     : [{ configId: "reasoning_effort", value: effort }]),
+                // A chosen speed runs only when Codex takes it. Auto chooses none, so the thread's
+                // own speed applies, as Codex would run it.
+                serviceTier === undefined
+                    ? { configId: "service_tier", value: "thread" }
+                    : {
+                          configId: "service_tier",
+                          value: serviceTier,
+                          required: SPEED_NOT_TAKEN,
+                      },
             ];
         },
         // Codex's sandbox and who decides what it would block: the person in Workspace write,

@@ -2,7 +2,7 @@ import type { ProviderUsage } from "@/core/ProviderUsage.js";
 import type { AcpConnect } from "@/protocol/acp/AcpConnection.js";
 import type { AcpAgentLaunch, AcpAgentProfile } from "@/protocol/acp/AcpProvider.js";
 import { acpConnectionSpawn } from "@/protocol/acp/impl/acpConnectionSpawn.js";
-import type { SessionReasoningEffort } from "@/core/SessionRunRequest.js";
+import type { SessionReasoningEffort, SessionServiceTier } from "@/core/SessionRunRequest.js";
 import type { AcpSelectValue } from "@/protocol/acp/impl/acpConfigOptions.js";
 
 /**
@@ -29,6 +29,8 @@ export interface ForeignAgentModel {
     readonly effortLevels: readonly SessionReasoningEffort[];
     readonly defaultEffort: SessionReasoningEffort;
     readonly contextWindow: number;
+    /** The speeds the agent itself reported for this model, when Happy offers any of them. */
+    readonly serviceTiers?: readonly SessionServiceTier[];
 }
 
 /** Credentials a foreign agent may be started with instead of its CLI's default login. */
@@ -104,9 +106,9 @@ const HAPPY_EFFORTS: readonly SessionReasoningEffort[] = [
 ];
 
 /**
- * Happy models from a model selector whose values carry their efforts in `_meta`, as the
- * first-party drivers report them. Efforts Happy has no name for are left out, and a value with
- * none is offered at medium.
+ * Happy models from a model selector whose values carry their efforts and speeds in `_meta`, as
+ * the first-party drivers report them. Efforts Happy has no name for are left out, and a value
+ * with none is offered at medium. Only the reported speeds named in `serviceTiers` are offered.
  */
 export function foreignModelsWithEfforts(
     prefix: string,
@@ -115,8 +117,13 @@ export function foreignModelsWithEfforts(
         value: string,
         name: string,
     ) => { readonly name: string; readonly contextWindow: number },
+    serviceTiers: readonly SessionServiceTier[] = [],
 ): readonly ForeignAgentModel[] {
     return values.map(({ value, name, meta }) => {
+        const reported = Array.isArray(meta?.["serviceTiers"])
+            ? (meta["serviceTiers"] as unknown[])
+            : [];
+        const tiers = serviceTiers.filter((tier) => reported.includes(tier));
         const offered = Array.isArray(meta?.["efforts"]) ? (meta["efforts"] as unknown[]) : [];
         const efforts = HAPPY_EFFORTS.filter((effort) => offered.includes(effort));
         const effortLevels = efforts.length === 0 ? (["medium"] as const) : efforts;
@@ -124,7 +131,13 @@ export function foreignModelsWithEfforts(
         const defaultEffort =
             effortLevels.find((effort) => effort === preferred) ??
             (effortLevels.includes("medium") ? "medium" : effortLevels[0]!);
-        return { id: `${prefix}/${value}`, ...shape(value, name), effortLevels, defaultEffort };
+        return {
+            id: `${prefix}/${value}`,
+            ...shape(value, name),
+            effortLevels,
+            defaultEffort,
+            ...(tiers.length === 0 ? {} : { serviceTiers: tiers }),
+        };
     });
 }
 
