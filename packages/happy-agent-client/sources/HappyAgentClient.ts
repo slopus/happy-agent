@@ -5379,10 +5379,15 @@ function rangeHeader(range: ByteRange): string {
     return `bytes=${String(range.start)}-${range.end === undefined ? "" : String(range.end)}`;
 }
 
-/** Provenance is output-only, and older compatible daemons reject it in request modes. */
+/**
+ * Provenance is output-only, and older compatible daemons reject it in request modes. A null
+ * orchestration means the same as none, and older daemons reject the field, so it is left out.
+ */
 function requestedMode<T extends MessageMode>(mode: T): Omit<T, "account" | "providerType"> {
     const { account: _account, providerType: _providerType, ...requested } = mode;
-    return requested;
+    if (requested.orchestration !== null) return requested;
+    const { orchestration: _standard, ...standard } = requested;
+    return standard as Omit<T, "account" | "providerType">;
 }
 
 function clusterSecretPath(secretId: Cuid2): string {

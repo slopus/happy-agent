@@ -6,6 +6,7 @@ import {
     effortSchema,
     instanceIdSchema,
     Nullable,
+    orchestrationSchema,
     permissionModeSchema,
     serviceTierSchema,
     timestampSchema,
@@ -502,6 +503,15 @@ export const serviceTierOptionSchema = Type.Object({
 });
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
 
+/** One daemon-owned Mode choice. A null ID is the harness's standard behavior. */
+export const orchestrationOptionSchema = Type.Object({
+    id: Nullable(orchestrationSchema),
+    label: Type.String(),
+    /** English text on what the option does, such as its extra usage. */
+    description: Type.Optional(Type.String()),
+});
+export type OrchestrationOption = Static<typeof orchestrationOptionSchema>;
+
 /** Everything a client needs to present a model, defined once. */
 export const modelDefinitionSchema = Type.Object({
     /**
@@ -515,6 +525,11 @@ export const modelDefinitionSchema = Type.Object({
     defaultEffort: effortSchema,
     efforts: Type.Array(effortSchema),
     name: Type.String(),
+    /**
+     * Complete ordered Mode menu, including the standard choice. Absent when the route offers no
+     * choice and from older daemons; clients then show no Mode control.
+     */
+    orchestrationOptions: Type.Optional(Type.Array(orchestrationOptionSchema)),
     /** Complete ordered speed menu, including the default choice; absent from older daemons. */
     serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
     /** Empty when the model has no service tiers. */
@@ -539,6 +554,8 @@ export const providerModelReferenceSchema = Type.Object({
     hidden: Type.Optional(Type.Boolean()),
     id: Type.String(),
     name: Type.Optional(Type.String()),
+    /** Replaces the shared Mode menu, for an account that cannot run an option it lists. */
+    orchestrationOptions: Type.Optional(Type.Array(orchestrationOptionSchema)),
     /** Replaces the shared speed menu with this account/model's eligible choices. */
     serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
     serviceTiers: Type.Optional(Type.Array(serviceTierSchema)),
