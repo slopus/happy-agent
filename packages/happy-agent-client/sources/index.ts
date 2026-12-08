@@ -80,6 +80,7 @@ export * from "./protocol/common.js";
 export * from "./protocol/connections.js";
 export * from "./protocol/daemon.js";
 export * from "./protocol/providerRoutes.js";
+export * from "./protocol/speed.js";
 export * from "./protocol/providerClis.js";
 export * from "./protocol/providerSignIn.js";
 export * from "./protocol/providerAccounts.js";

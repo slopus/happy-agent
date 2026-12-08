@@ -3,9 +3,12 @@
  * person from device to device. The daemon checks only the shape and size of keys and values.
  */
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { type Static, Type } from "@sinclair/typebox";
 
-import { eventCursorSchema, mutationIdSchema, resourceVersionSchema } from "./common.js";
+import { eventCursorSchema, mutationIdSchema, Nullable, resourceVersionSchema } from "./common.js";
+import { speedTierIdSchema } from "./speed.js";
 
 export const MAX_USER_SETTING_KEY_LENGTH = 128;
 /** A value's limit as compact UTF-8 JSON. */
@@ -91,3 +94,20 @@ export const saveUserSettingRequestSchema = Type.Object({
     updatedAt: Type.Optional(userSettingTimestampSchema),
 });
 export type SaveUserSettingRequest = Static<typeof saveUserSettingRequestSchema>;
+
+/** A saved choice. A null tier selects Auto; a null setting value clears the choice. */
+export const speedPreferenceSchema = Type.Object(
+    { serviceTier: Nullable(speedTierIdSchema) },
+    { additionalProperties: false },
+);
+export type SpeedPreference = Static<typeof speedPreferenceSchema>;
+
+/** The per-person setting key for a stable requested route, never a transient fallback. */
+export function speedPreferenceKey(
+    harnessId: string,
+    providerId: string,
+    modelId: string,
+): UserSettingKey {
+    const route = JSON.stringify([harnessId, providerId, modelId]);
+    return `speed.preference.v1.${bytesToHex(sha256(route))}`;
+}

@@ -1,7 +1,6 @@
 /** The daemon itself: its greeting, health, configuration, and debug surface. */
 
 import { type Static, Type } from "@sinclair/typebox";
-
 import {
     effortSchema,
     instanceIdSchema,
@@ -11,6 +10,11 @@ import {
     timestampSchema,
 } from "./common.js";
 import { providerCredentialSchema } from "./providerSignIn.js";
+import {
+    autoServiceTierSpeedSchema,
+    explicitServiceTierSpeedSchema,
+    speedTierIdSchema,
+} from "./speed.js";
 
 /**
  * The newest wire protocol this client was built for.
@@ -172,6 +176,8 @@ export const healthResponseSchema = Type.Object({
             providerClis: Type.Optional(Type.Boolean()),
             /** True when the daemon serves `/v0/provider-routes`, described under Provider routes. */
             providerRoutes: Type.Optional(Type.Boolean()),
+            /** True when the daemon supports route speed metadata, send offers, and run evidence. */
+            universalSpeed: Type.Optional(Type.Boolean()),
             /**
              * True when the daemon serves `/v0/providers/:providerId/sign-in`, the token route,
              * `provider_sign_in.updated`, and provider `credential`, under Provider sign-in.
@@ -495,12 +501,37 @@ export const presenceConfigSchema = Type.Object({
 });
 export type PresenceConfig = Static<typeof presenceConfigSchema>;
 
-/** One daemon-owned speed choice. A null ID clears the service tier. */
+/** The common fields of any speed choice. A null ID clears the service tier. */
 export const serviceTierOptionSchema = Type.Object({
     id: Nullable(serviceTierSchema),
     label: Type.String(),
 });
 export type ServiceTierOption = Static<typeof serviceTierOptionSchema>;
+
+const genericCatalogOptionSchema = Type.Object({
+    ...serviceTierOptionSchema.properties,
+    speed: Type.Optional(Type.Never()),
+    offerId: Type.Optional(Type.Never()),
+});
+
+// Keep the existing structural item type while excluding route metadata on the wire.
+const sharedCatalogOptionSchema = Type.Unsafe<ServiceTierOption>(genericCatalogOptionSchema);
+
+/** A route-qualified option can add billing and capability evidence to its generic fields. */
+export const routeServiceTierOptionSchema = Type.Union([
+    genericCatalogOptionSchema,
+    Type.Object({
+        ...genericCatalogOptionSchema.properties,
+        id: Type.Null(),
+        speed: autoServiceTierSpeedSchema,
+    }),
+    Type.Object({
+        ...genericCatalogOptionSchema.properties,
+        id: speedTierIdSchema,
+        speed: explicitServiceTierSpeedSchema,
+    }),
+]);
+export type RouteServiceTierOption = Static<typeof routeServiceTierOptionSchema>;
 
 /** Everything a client needs to present a model, defined once. */
 export const modelDefinitionSchema = Type.Object({
@@ -516,7 +547,7 @@ export const modelDefinitionSchema = Type.Object({
     efforts: Type.Array(effortSchema),
     name: Type.String(),
     /** Complete ordered speed menu, including the default choice; absent from older daemons. */
-    serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
+    serviceTierOptions: Type.Optional(Type.Array(sharedCatalogOptionSchema)),
     /** Empty when the model has no service tiers. */
     serviceTiers: Type.Array(serviceTierSchema),
 });
@@ -540,7 +571,7 @@ export const providerModelReferenceSchema = Type.Object({
     id: Type.String(),
     name: Type.Optional(Type.String()),
     /** Replaces the shared speed menu with this account/model's eligible choices. */
-    serviceTierOptions: Type.Optional(Type.Array(serviceTierOptionSchema)),
+    serviceTierOptions: Type.Optional(Type.Array(routeServiceTierOptionSchema)),
     serviceTiers: Type.Optional(Type.Array(serviceTierSchema)),
 });
 export type ProviderModelReference = Static<typeof providerModelReferenceSchema>;
