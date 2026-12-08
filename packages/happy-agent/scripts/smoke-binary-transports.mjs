@@ -184,7 +184,7 @@ async function main() {
         await waitFor(async () => ((await client.getHealth()).ready ? true : undefined), daemon);
 
         if (process.platform !== "win32" && !process.argv.includes("--bun-source")) {
-            const cache = `${nativeCacheTmp}/happy-agent-${process.getuid()}/binary-assets`;
+            const cache = `${happyHome}/dist/assets`;
             const groups = (await readdir(cache)).filter((name) => name.startsWith("libsql-"));
             if (groups.length !== 1)
                 throw new Error("Expected exactly one embedded database binding.");
@@ -209,6 +209,12 @@ async function main() {
                 );
             }
             process.stdout.write("Embedded native database binding matches the verified build.\n");
+            // Programs unpack under the Happy home: other software empties the temporary directory.
+            if ((await readdir(nativeCacheTmp)).some((name) => name.startsWith("happy-agent-"))) {
+                throw new Error(
+                    "The release binary unpacked programs into the temporary directory.",
+                );
+            }
         }
 
         process.stdout.write("Checking standalone HTTP keep-alive.\n");
@@ -305,7 +311,7 @@ async function main() {
         process.stdout.write("Standalone file indexing is healthy.\n");
 
         if (process.platform !== "win32" && !process.argv.includes("--bun-source")) {
-            const cache = `${nativeCacheTmp}/happy-agent-${process.getuid()}/binary-assets`;
+            const cache = `${happyHome}/dist/assets`;
             const groups = await waitFor(async () => {
                 const found = (await readdir(cache)).filter((name) =>
                     name.startsWith("parcel-watcher-"),

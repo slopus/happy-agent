@@ -2,6 +2,7 @@ import { HappyAgentNewerDataError } from "@slopus/happy-agent-modules";
 
 import { startHappyAgentDaemon, type HappyAgentDaemon } from "../main.js";
 import { AgentDaemonError } from "./AgentDaemonError.js";
+import { syncHappyAgentBinaries } from "../binary/syncHappyAgentBinaries.js";
 import { syncHappyAgentDocs } from "../documentation/syncHappyAgentDocs.js";
 import { syncHappyAgentSkills } from "../nativeSkills/syncHappyAgentSkills.js";
 import { removeDaemonPidSync } from "./daemonPid.js";
@@ -30,6 +31,7 @@ export async function runAgentDaemon(
     const paths = getHappyDaemonPaths();
     await syncHappyAgentDocs(paths.happyHome);
     await syncHappyAgentSkills(paths.happyHome);
+    await syncHappyAgentBinaries(paths.happyHome);
     const persistPid = options.persistPid ?? true;
     const hardExit = options.hardExit ?? persistPid;
     if (persistPid) {

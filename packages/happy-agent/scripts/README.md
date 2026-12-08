@@ -48,6 +48,20 @@ binary smoke compares the extracted watcher with that verified build. The macOS 
 incident workaround has been removed; Windows retains its established watcher behavior.
 The native fix is submitted upstream as [Parcel Watcher #267](https://github.com/parcel-bundler/watcher/pull/267).
 
+### Where the binary's programs live
+
+Helper programs and native libraries (Claude Code, Tailcat, the supervisor, the menu bar app, the
+Python worker, libSQL, ffi-rs, fff, the Parcel watcher and the just-bash workers) are embedded and
+unpacked on first use into `<happy home>/dist/assets/<name>-<hash>/`, beside the versions Happy
+Desktop installs in `dist/version/`. The Happy home is `~/.happy`, or `HAPPY_HOME_DIR`. They used
+to go to `$TMPDIR`, which other programs empty while the agent runs. Folders are content-addressed,
+owned by the user with mode 0700 (a protected access list on Windows), and unpacked again if they
+are deleted while the daemon runs.
+
+Each daemon start records the groups its binary uses in
+`dist/in-use/<hash of the binary path>.json` and removes what no installed binary claims and
+nothing used in the last day. A claim is dropped once its binary is deleted or replaced.
+
 Every standalone target embeds Bun's `--smol` runtime flag, so each launch uses
 more frequent garbage collection to reduce JavaScript heap growth at a potential
 performance cost. This is not a hard memory limit and does not constrain native
@@ -112,7 +126,8 @@ verification workflows build and verify this worker once per host and cache iden
 The Windows standalone artifact includes the Bun runtime, Happy's supervisor,
 matching sandbox runner and setup helper, native database binding, Python worker,
 and provider assets. These files are embedded in one `happy-agent-win32-x64.exe`
-and materialized into an owner-controlled, content-addressed cache when used.
+and materialized into the owner-controlled, content-addressed `dist\assets` folder of the Happy
+home when used.
 The end user does not install Bun, Rust, a compiler, or Codex's app server to run
 Happy Agent. Project-specific tools such as Git and Node.js remain requirements
 of the projects that use them. Bundled provider executables still require valid

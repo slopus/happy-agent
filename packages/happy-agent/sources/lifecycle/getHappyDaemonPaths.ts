@@ -1,6 +1,8 @@
 import { localAgentSocketPath } from "@slopus/happy-agent-compute";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
+
+import { resolveHappyHome } from "./resolveHappyHome.js";
 
 /** Filesystem locations of the local Happy agent daemon. */
 export interface HappyDaemonPaths {
@@ -33,15 +35,4 @@ export function getHappyDaemonPaths(
         socketPath: localAgentSocketPath(directory),
         tokenPath: join(directory, "token"),
     };
-}
-
-function resolveHappyHome(environment: NodeJS.ProcessEnv, homeDirectory: string): string {
-    const configured = environment.HAPPY_HOME_DIR?.trim();
-    if (configured === undefined || configured.length === 0) {
-        return join(homeDirectory, ".happy");
-    }
-    const expanded = configured.startsWith("~")
-        ? join(homeDirectory, configured.slice(1))
-        : configured;
-    return isAbsolute(expanded) ? expanded : join(homeDirectory, expanded);
 }

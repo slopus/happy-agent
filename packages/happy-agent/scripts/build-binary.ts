@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire, type Require } from "node:module";
 import { basename, dirname, extname, join, resolve } from "node:path";
 
+import { embeddedGroupIdentity, type EmbeddedFile } from "./embeddedAssetRuntime.js";
 import { orderIconLargestFirst } from "./orderIconLargestFirst.js";
 import { resolveBinaryVersion } from "./resolveBinaryVersion.js";
 import { resolveTailcatBinaryAsset } from "./resolveTailcatBinaryAsset.js";
@@ -812,6 +813,12 @@ export function resolveBinaryForTarget(key, binaryPath) {
                 `export const MENU_BAR_TARGETS = ["darwin-arm64", "darwin-x64", "win32-x64", "linux-arm64", "linux-x64"];\nexport { getMenuBarApp as resolveMenuBarApp } from ${JSON.stringify(VIRTUAL_ASSETS_MODULE)};\n`,
         });
     }
+    addAdapter(adapters, join(happyAgentRoot, "dist", "binary", "syncHappyAgentBinaries.js"), {
+        name: "Happy Agent programs",
+        required: true,
+        adapt: () =>
+            `export { syncHappyAgentBinaries } from ${JSON.stringify(VIRTUAL_ASSETS_MODULE)};\n`,
+    });
     addDocumentationAdapter(adapters);
     addNativeSkillsAdapter(adapters);
     addPermissionPromptAdapter(adapters, modulesRoot);
@@ -906,65 +913,86 @@ function renderAssetModule(binaryAssets: BinaryAssets): string {
                 : [`import ${variable} from ${JSON.stringify(source)} with { type: "file" };`],
         )
         .join("\n");
-    const files = (variables: readonly string[]) => {
+    const embedded = (variable: string) => {
+        const candidate = binaryAssets.assets.find((asset) => asset.variable === variable);
+        if (candidate === undefined) throw new Error(`Unknown embedded asset: ${variable}`);
+        return candidate;
+    };
+    // Every group the binary can unpack, by folder name, so the daemon can claim them at start.
+    const identities: string[] = [];
+    /** The expression unpacking one group, which also records the folder it unpacks into. */
+    const group = (name: string, variables: readonly string[]) => {
+        const files: EmbeddedFile[] = variables.map((variable) => {
+            const { contents, executable, relativePath, source } = embedded(variable);
+            return {
+                executable: executable === true,
+                relativePath,
+                ...(source === undefined ? { contents } : { source }),
+            };
+        });
+        identities.push(embeddedGroupIdentity(name, files));
         const rendered = variables.map((variable) => {
-            const candidate = binaryAssets.assets.find((asset) => asset.variable === variable);
-            if (candidate === undefined) throw new Error(`Unknown embedded asset: ${variable}`);
+            const candidate = embedded(variable);
             const contents =
                 candidate.source === undefined
                     ? `contents: ${JSON.stringify(candidate.contents)}`
                     : `source: ${variable}`;
             return `{ ${contents}, relativePath: ${JSON.stringify(candidate.relativePath)}, executable: ${candidate.executable === true} }`;
         });
-        return `[${rendered.join(", ")}]`;
+        return `materializeEmbeddedFiles(${JSON.stringify(name)}, [${rendered.join(", ")}])`;
     };
+    const variablesWhere = (match: (variable: string) => boolean) =>
+        binaryAssets.assets.filter((entry) => match(entry.variable)).map((entry) => entry.variable);
     const supervisorCases = Object.entries(binaryAssets.supervisorGroups)
-        .map(([key, group]) => {
-            return `case ${JSON.stringify(key)}: return join(materializeEmbeddedFiles("supervisor-${key}", ${files(group.variables)}), ${JSON.stringify(group.relativePath)});`;
+        .map(([key, entry]) => {
+            return `case ${JSON.stringify(key)}: return join(${group(`supervisor-${key}`, entry.variables)}, ${JSON.stringify(entry.relativePath)});`;
         })
         .join("\n        ");
     const justBashWorkerCases = Object.entries(binaryAssets.justBashWorkerGroups)
         .map(
-            ([kind, group]) =>
-                `case ${JSON.stringify(kind)}: { const root = materializeEmbeddedFiles("just-bash-${kind}", ${files(group.variables)}); return { path: join(root, ${JSON.stringify(group.relativePath)}), root }; }`,
+            ([kind, entry]) =>
+                `case ${JSON.stringify(kind)}: { const root = ${group(`just-bash-${kind}`, entry.variables)}; return { path: join(root, ${JSON.stringify(entry.relativePath)}), root }; }`,
         )
         .join("\n        ");
-    return `${imports}
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { materializeEmbeddedFiles } from ${JSON.stringify(join(happyAgentRoot, "scripts", "embeddedAssetRuntime.ts"))};
-
+    const body = `
 const require = createRequire(import.meta.url);
 const loaded = new Map();
-function loadNative(name, files, relativePath) {
+function loadNative(name, unpack, relativePath) {
     const cached = loaded.get(name);
     if (cached !== undefined) return cached;
-    const value = require(join(materializeEmbeddedFiles(name, files), relativePath));
+    const value = require(join(unpack(), relativePath));
     loaded.set(name, value);
     return value;
 }
 export function loadLibsqlNative() {
-    const binding = loadNative("libsql", ${files(binaryAssets.assets.filter((entry) => entry.variable === "libsqlAsset" || entry.variable.startsWith("libsqlLicense")).map((entry) => entry.variable))}, ${JSON.stringify(binaryAssets.libsqlRelativePath)});
+    const binding = loadNative("libsql", () => ${group(
+        "libsql",
+        variablesWhere(
+            (variable) => variable === "libsqlAsset" || variable.startsWith("libsqlLicense"),
+        ),
+    )}, ${JSON.stringify(binaryAssets.libsqlRelativePath)});
     if (typeof binding.statementFinalize !== "function" || typeof binding.rowsClose !== "function") {
         throw new Error("The embedded database binding is missing deterministic disposal. Rebuild Happy Agent with the patched native binding.");
     }
     return binding;
 }
 export function loadParcelWatcherNative() {
-    return loadNative("parcel-watcher", ${files(["parcelWatcherAsset", "parcelWatcherLicenseAsset"])}, ${JSON.stringify(binaryAssets.parcelWatcherRelativePath)});
+    return loadNative("parcel-watcher", () => ${group("parcel-watcher", ["parcelWatcherAsset", "parcelWatcherLicenseAsset"])}, ${JSON.stringify(binaryAssets.parcelWatcherRelativePath)});
 }
 export function loadMontyNative() {
-    return loadNative("monty-native", ${files(["montyNativeAsset"])}, ${JSON.stringify(binaryAssets.montyNativeRelativePath)});
+    return loadNative("monty-native", () => ${group("monty-native", ["montyNativeAsset"])}, ${JSON.stringify(binaryAssets.montyNativeRelativePath)});
 }
 export function getMontyBinary() {
-    return join(materializeEmbeddedFiles("monty-worker", ${files(binaryAssets.montyWorkerVariables)}), ${JSON.stringify(binaryAssets.montyWorkerRelativePath)});
+    return join(${group("monty-worker", binaryAssets.montyWorkerVariables)}, ${JSON.stringify(binaryAssets.montyWorkerRelativePath)});
 }
 export function loadFfiRsNative() {
-    return loadNative("ffi-rs", ${files(["ffiAsset"])}, ${JSON.stringify(binaryAssets.ffiRelativePath)});
+    return loadNative("ffi-rs", () => ${group("ffi-rs", ["ffiAsset"])}, ${JSON.stringify(binaryAssets.ffiRelativePath)});
 }
 export function getFffLibraryPath() {
-    return join(materializeEmbeddedFiles("fff", ${files(binaryAssets.assets.filter((entry) => entry.variable === "fffAsset" || entry.variable === "fffLicenseAsset").map((entry) => entry.variable))}), ${JSON.stringify(binaryAssets.fffRelativePath)});
+    return join(${group(
+        "fff",
+        variablesWhere((variable) => variable === "fffAsset" || variable === "fffLicenseAsset"),
+    )}, ${JSON.stringify(binaryAssets.fffRelativePath)});
 }
 export function getSupervisorBinary(key) {
     switch (key) {
@@ -972,17 +1000,14 @@ export function getSupervisorBinary(key) {
         default: throw new Error(\`Unsupported supervisor target: \${key}\`);
     }
 }
-export function getClaudeExecutable() {
-    return join(materializeEmbeddedFiles("claude", ${files(["claudeAsset"])}), ${JSON.stringify(binaryAssets.claudeRelativePath)});
-}
 export function getTailcatExecutable() {
-    return join(materializeEmbeddedFiles("tailcat", ${files(["tailcatAsset", "tailcatLicenseAsset"])}), ${JSON.stringify(binaryAssets.tailcatRelativePath)});
+    return join(${group("tailcat", ["tailcatAsset", "tailcatLicenseAsset"])}, ${JSON.stringify(binaryAssets.tailcatRelativePath)});
 }
 ${
     binaryAssets.menuBarRelativePath === undefined
         ? ""
         : `export function getMenuBarApp() {
-    return join(materializeEmbeddedFiles("menu-bar", ${files(["menuBarAsset"])}), ${JSON.stringify(binaryAssets.menuBarRelativePath)});
+    return join(${group("menu-bar", ["menuBarAsset"])}, ${JSON.stringify(binaryAssets.menuBarRelativePath)});
 }`
 }
 export function loadGhosttyWasm() {
@@ -1007,7 +1032,21 @@ export function loadJustBashSqlJs() {
     loaded.set("just-bash-sql-js", value);
     return value;
 }
+export function getClaudeExecutable() {
+    return join(${group("claude", ["claudeAsset"])}, ${JSON.stringify(binaryAssets.claudeRelativePath)});
+}
+export async function syncHappyAgentBinaries(happyHome) {
+    await syncBinaryAssets(happyHome, ${JSON.stringify(identities)});
+}
 `;
+    const runtime = (file: string) => JSON.stringify(join(happyAgentRoot, file));
+    return `${imports}
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { materializeEmbeddedFiles } from ${runtime("scripts/embeddedAssetRuntime.ts")};
+import { syncBinaryAssets } from ${runtime("scripts/syncBinaryAssets.ts")};
+${body}`;
 }
 
 function asset(
