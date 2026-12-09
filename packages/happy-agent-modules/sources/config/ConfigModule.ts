@@ -2149,6 +2149,15 @@ export class ConfigModule implements AgentModule {
         return join(this.vaultsHome, "uploads", uploadId);
     }
 
+    /**
+     * The private root of the personal browser: its Chrome profile, the files people upload into
+     * pages, and what pages download. It sits in the Happy root rather than beside the database,
+     * because a profile holds the person's signed-in sessions, not agent state.
+     */
+    get browserHome(): string {
+        return join(this.configuration.paths.happyHome, "browser");
+    }
+
     /** The private root holding the files people attach to their messages, beside the database. */
     get attachmentsHome(): string {
         return join(this.configuration.paths.agentHome, "attachments");

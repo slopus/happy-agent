@@ -620,6 +620,10 @@ export * from "./projects/index.js";
 // at that folder, each with one canonical Ghostty emulator behind it.
 export * from "./terminals/index.js";
 
+// Browser: the person's own Chrome on a profile of its own, run headless by the daemon and shown
+// live to every desktop and phone viewing it.
+export * from "./browser/index.js";
+
 // Bridges: a USB device, a Bluetooth adapter, or a local port on a person's own computer, reaching
 // the machine one of their workspaces runs on for as long as their client holds it open.
 export * from "./bridges/index.js";
