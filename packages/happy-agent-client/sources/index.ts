@@ -24,6 +24,11 @@ export {
     statusRequiresSignIn,
 } from "./requiresSignIn.js";
 export { EventStreamProtocolError, readEventStream } from "./readEventStream.js";
+export {
+    BrowserStreamProtocolError,
+    decodeBrowserFramePacket,
+    readBrowserStream,
+} from "./readBrowserStream.js";
 export { readSseFrames } from "./readSseFrames.js";
 export { HappyAgentOAuthError } from "./HappyAgentOAuthError.js";
 export {
@@ -69,6 +74,7 @@ export * from "./protocol/media.js";
 export * from "./protocol/authentication.js";
 export * from "./protocol/bootstrap.js";
 export * from "./protocol/bots.js";
+export * from "./protocol/browser.js";
 export * from "./protocol/bridges.js";
 export * from "./protocol/tasks.js";
 export * from "./protocol/surfaces.js";

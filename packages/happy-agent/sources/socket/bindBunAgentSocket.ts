@@ -3,11 +3,14 @@ import { join } from "node:path";
 import { isWindowsNamedPipe, readAgentSocketInformation } from "./agentSocketPaths.js";
 
 import {
+    BROWSER_WEBSOCKET_MAX_MESSAGE_BYTES,
     EXPORTED_BOT_MAX_FRAME_BYTES,
     socketRejectionBody,
     type BridgeWebSocketBinding,
+    type BrowserWebSocketBinding,
     type ExportedBotSocketBinding,
     type PreparedBridgeSocket,
+    type PreparedBrowserSocket,
     type PreparedExportedBotSocket,
     type PreparedHappyAgentRuntime,
     type PreparedRunnerSocket,
@@ -64,6 +67,12 @@ interface LiveWebSocketData {
     binding?: LiveControlBinding;
 }
 
+interface BrowserWebSocketData {
+    readonly kind: "browser";
+    readonly prepared: Extract<PreparedBrowserSocket, { readonly attach: unknown }>;
+    binding?: BrowserWebSocketBinding;
+}
+
 interface BridgeWebSocketData {
     readonly kind: "bridge";
     readonly prepared: Extract<PreparedBridgeSocket, { readonly attach: unknown }>;
@@ -85,6 +94,7 @@ interface TunnelWebSocketData {
 type BunWebSocketData =
     | TerminalWebSocketData
     | LiveWebSocketData
+    | BrowserWebSocketData
     | RunnerWebSocketData
     | BridgeWebSocketData
     | ExportedBotWebSocketData
@@ -269,6 +279,25 @@ export function startBunHttpServer(
                     "The bridge upgrade could not be completed.",
                 );
             }
+            const browser = await prepared.api.prepareBrowserSocket(
+                prepared.context("bun-browser-websocket-upgrade"),
+                url,
+                request.headers.get("authorization") ?? undefined,
+            );
+            if (browser.handled) {
+                if ("rejection" in browser)
+                    return Response.json(socketRejectionBody(browser.rejection), {
+                        headers: { "cache-control": "no-store" },
+                        status: browser.rejection.status,
+                    });
+                const data: BrowserWebSocketData = { kind: "browser", prepared: browser };
+                if (server.upgrade(request, { data })) return undefined;
+                return socketResponse(
+                    500,
+                    "internal",
+                    "The browser upgrade could not be completed.",
+                );
+            }
             const live = await prepared.api.prepareLiveSocket(
                 prepared.context("bun-live-websocket-upgrade"),
                 url,
@@ -376,6 +405,18 @@ export function startBunHttpServer(
                     );
                     return;
                 }
+                if (webSocket.data.kind === "browser") {
+                    webSocket.data.binding = webSocket.data.prepared.attach({
+                        send: (data) => {
+                            webSocket.send(data, false);
+                        },
+                        close: (code, reason) => webSocket.close(code, reason),
+                        get bufferedAmount() {
+                            return webSocket.getBufferedAmount();
+                        },
+                    });
+                    return;
+                }
                 if (webSocket.data.kind === "exportedBot") {
                     webSocket.data.binding = webSocket.data.prepared.attach({
                         send: (text) => {
@@ -456,6 +497,19 @@ export function startBunHttpServer(
                     );
                     return;
                 }
+                if (webSocket.data.kind === "browser") {
+                    if (
+                        typeof message === "string" &&
+                        Buffer.byteLength(message) > BROWSER_WEBSOCKET_MAX_MESSAGE_BYTES
+                    ) {
+                        webSocket.close(1009, "The message is too large.");
+                        return;
+                    }
+                    webSocket.data.binding?.message(
+                        typeof message === "string" ? message : undefined,
+                    );
+                    return;
+                }
                 if (webSocket.data.kind === "exportedBot") {
                     if (
                         (typeof message === "string"
@@ -515,6 +569,7 @@ export function startBunHttpServer(
                 open.delete(webSocket);
                 if (
                     webSocket.data.kind === "tunnel" ||
+                    webSocket.data.kind === "browser" ||
                     webSocket.data.kind === "live" ||
                     webSocket.data.kind === "bridge" ||
                     webSocket.data.kind === "exportedBot"
@@ -540,6 +595,10 @@ export function startBunHttpServer(
                 }
                 if (webSocket.data.kind === "live") {
                     webSocket.data.binding?.message("");
+                    return;
+                }
+                if (webSocket.data.kind === "browser") {
+                    webSocket.close(1011, "The browser connection failed.");
                     return;
                 }
                 webSocket.data.handlers?.error(error);

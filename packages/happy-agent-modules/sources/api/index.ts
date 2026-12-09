@@ -23,6 +23,7 @@ export {
     type ApiDrainWork,
     type ApiSocketRejection,
     type PreparedBridgeSocket,
+    type PreparedBrowserSocket,
     type PreparedTerminalSocket,
     type PreparedLiveSocket,
     type PreparedRunnerSocket,
@@ -32,6 +33,11 @@ export {
     socketRejectionBody,
 } from "./ApiModule.js";
 export { ApiArtifactData } from "./ApiArtifactData.js";
+export {
+    BROWSER_WEBSOCKET_MAX_MESSAGE_BYTES,
+    type BrowserWebSocket,
+    type BrowserWebSocketBinding,
+} from "./impl/apiBrowser.js";
 export { withMobileTransport, withPublicTransport } from "./impl/apiMobileTransport.js";
 export { messageResource, type MessageProjectionOptions } from "./ApiMessageProjection.js";
 export { type MessageResourceOptions } from "./ApiToolPresentation.js";
