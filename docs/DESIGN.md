@@ -125,71 +125,27 @@ one. In Happy Desktop, `<happy-diff>` and `<happy-code>` draw diffs and code
 with the same renderer and styling as the desktop's changed-file pane and code
 blocks, so use them rather than a hand-made `<pre>` or diff table.
 
-An artifact shown inline is part of the chat's reply. The chat draws it at its
-full height and never caps it, so it is embedded content (§2.2) that never
-scrolls as a whole: no fixed page height, no page-level scrollport, no frame,
-and no background of its own. The only scrolling region it may hold is the
-fixed-height one for a long or changing list or log (§1.6). Lay it out as that part of the reply would read:
-headings, prose, code, quotes, file trees, and clean visualizations, separated
-by spacing and hairlines. A stack of rounded cards, tinted callout boxes, and a
+The chat never draws an artifact inside a reply. It shows a card with the
+artifact's title, and the person opens the page beside the chat, on a page of
+its own, or full screen, where it scrolls like any other page. Lay it out as a
+page of the app: headings, prose, code, quotes, file trees, and clean
+visualizations, separated by spacing and hairlines, with no frame and no
+background of its own. A stack of rounded cards, tinted callout boxes, and a
 coloured stripe down a block's left edge are never acceptable (§16).
 
-The same page is also shown beside the chat and on a page of its own. There the
-body is inset by the app's content inset; inline it is not inset at all, so it
-lines up with the reply's text. Give `html` and `body` no margin or padding of
-your own and the page fits all three. To adapt a layout, use
-`--happy-page-inset` as a `padding` value; it may hold two lengths. This replaces the §2.5 gutters for an artifact page.
+Wherever it opens, the body is inset by the app's content inset. Give `html`
+and `body` no margin or padding of your own and the page fits every place it
+is shown. To adapt a layout, use `--happy-page-inset` as a `padding` value; it
+may hold two lengths. This replaces the §2.5 gutters for an artifact page.
 
-### 1.6 An inline page keeps the height of its first render
+### 1.6 Content arrives without moving the page
 
-The chat sizes an inline artifact's frame to the page's content height. When
-that height changes — a tab switches, a section expands, a filter runs, data
-arrives — the frame grows or shrinks and the whole conversation around it
-jumps. So the page's first render decides its height, and every later state
-must fit that height.
-
-Give alternate states the same footprint:
-
-- **Tabs and segmented views** are as tall as their tallest panel. Stack the
-  panels in one grid cell and hide the inactive ones with
-  `visibility: hidden`, not `display: none`, so they still take part in sizing:
-
-    ```css
-    .panels {
-        display: grid;
-    }
-    .panels > * {
-        grid-area: 1 / 1;
-    }
-    .panels > [hidden] {
-        display: block;
-        visibility: hidden;
-    }
-    ```
-
-- **Details** open in a popover or overlay (§9.8) instead of an accordion that
-  pushes the content below it down.
-- **Long or variable lists and logs** sit in one scrolling region of fixed
-  height, the one scrollport an inline page may have (§4.4). Choose that height
-  from the content the first render shows, so the region starts full.
-- **Asynchronous content** has its room reserved before it arrives: data that
-  loads in, images (`width` and `height` attributes, or `aspect-ratio`), and the
-  empty and error states (§11), which take the space the populated view will
-  use rather than a smaller block.
-
-Do not reach a constant height by padding. A large fixed `height` or
-`min-height` that leaves blank space, or anything tied to the viewport
-(`100vh`, `min-height: 100vh`), is a defect: the frame grows to fit the content,
-so the viewport is whatever the page makes it. Content pushed to the top with a
-wide blank area below reads as a broken, empty part of the chat.
-
-Sizing to the tallest state is only half the rule: check the shortest one too.
-A short tab beside a long one, such as a paragraph of overview beside a
-200 px task list, leaves the same blank area padding would. If one state
-genuinely needs much less room than another, redesign the interaction so the
-states are similar in size — show both together, or give the smaller one
-useful content. If that is impossible, let the page shrink;
-a shift is better than an unexplained empty gap.
+A page should not jump as it fills in. Reserve room for asynchronous content
+before it arrives: data that loads in, images (`width` and `height`
+attributes, or `aspect-ratio`), and the empty and error states (§11), which
+take the space the populated view will use rather than a smaller block. Do not
+reach that room with blank padding: a large fixed `height` or `min-height` that
+leaves empty space reads as a broken page.
 
 ### 1.7 The host centres the page in Happy's content column
 
@@ -198,9 +154,8 @@ the chat and on a page of its own, Happy Desktop centres every artifact page in
 a 912 px column — the 880 px content column plus a 16 px gutter on each side —
 by adding `padding-inline: max(0px, (100% - 912px) / 2) !important` to the
 page's root element. After the standard 32 px inline inset
-(`--happy-page-inset`), the text column is 848 px.
-Inline, the chat column already limits the page, so the host adds nothing. The
-page can read the value as `--happy-host-page-measure`, which is `none` inline.
+(`--happy-page-inset`), the text column is 848 px. The page can read the value
+as `--happy-host-page-measure`.
 
 - Do not centre the page yourself: no `max-width` with `margin: auto` on `body`
   or a page wrapper. The host already does it, and a second cap only narrows
@@ -240,8 +195,7 @@ What the host does:
   top corner, the bottom inset for a bottom corner.
 - It sets `data-happy-page-mode="app"` on the root element, for page CSS that
   wants to react.
-- Inline in the chat, an app-mode page is not run: it shows as a card that
-  opens it. On iOS and Android it opens full screen over everything, with the
+- In the chat, an app-mode page shows as a card, like every artifact. On iOS and Android it opens full screen over everything, with the
   system bars hidden. Happy Desktop shows it filling the artifact viewer below
   its header, and that header gains a Full screen action; Esc leaves full
   screen.
@@ -2040,8 +1994,7 @@ generating a web page tends to do by default.
 36. A card inside a card, or any box nested inside another box (§7.5).
 37. A thick, coloured, or rounded left border used as an accent on a card,
     callout, or quote (§7.5).
-38. An inline artifact page whose height changes as people use it — a tab, an
-    accordion, a filter, data arriving — or one that holds its height with a
+38. An artifact page that jumps as data arrives, or that holds room with a
     large fixed or minimum height that leaves blank space (§1.6).
 
 ---
@@ -2334,9 +2287,6 @@ in **both** light and dark, at **three** container widths: **400**, **640**, and
       it comes from §9 verbatim.)
 - [ ] No rule anywhere uses `vh` units. (An app-mode page may use `100dvh`,
       §1.8.)
-- [ ] On an inline artifact page, `document.documentElement.scrollHeight` is
-      the same after every tab, toggle, filter, and load as at first render,
-      and no state leaves a blank area where content used to be (§1.6).
 - [ ] An artifact page sets no `max-width` with `margin: auto` on `body` or a
       page wrapper, and uses `width: 100vw` only when it opts out with
       `<meta name="happy-page-width" content="full">` (§1.7).

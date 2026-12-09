@@ -17,6 +17,10 @@ Parents and children do not see it, so the module's instructions and every prese
 reply tell the model so: an agent working for another agent must hand over paths or artifact IDs.
 The parent links text files, presents media, and mentions artifacts by their Happy links.
 
+Media appear inline, but artifacts do not: Steve had every client show an artifact only as a card
+with its title that opens it beside the chat or full screen. The instructions say so, and ask for
+the main point in a sentence of the reply, since the card shows only a title.
+
 ## Text files stay live through file links
 
 Broad instructions to present files made agents publish Markdown snapshots that the desktop

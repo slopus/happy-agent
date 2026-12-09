@@ -119,7 +119,7 @@ export function createArtifactTool(
             "share report",
             "html page",
             "markdown document",
-            "inline visualization",
+            "visualization",
             "live url",
             "dev server",
             "image gallery",
@@ -144,8 +144,8 @@ export function createArtifactTool(
             GEN_UI_GUIDANCE,
             `${ARTIFACT_COVER_GUIDANCE} For example: files: [{ "fromPath": "out/cover.webp", "path": "cover.webp" }], cover: "cover.webp", summary: "Q3 revenue grew 18%, driven by enterprise seats.\\nSelf-serve was flat, and churn fell to 2.1%."`,
             "imagePath gives the artifact a picture of its own, the small image shown beside its title in lists, links, and the sidebar. It is not a cover and makes no version.",
-            "Change its title, background, display, cover, summary, or picture later with update_artifact.",
-            'For a running web page, use { type: "html", title, url, display? } without content or files. The URL is the content, never downloaded by the daemon. The client opens it through your network in a browser profile isolated to this artifact; cookies and storage are never shared with the workspace browser or other artifacts. Change the URL with update_artifact; its original network stays fixed and its fallback files cannot be edited. A live page holds no files, so it cannot have a cover; give it a summary.',
+            "Change its title, background, cover, summary, or picture later with update_artifact.",
+            'For a running web page, use { type: "html", title, url } without content or files. The URL is the content, never downloaded by the daemon. The client opens it through your network in a browser profile isolated to this artifact; cookies and storage are never shared with the workspace browser or other artifacts. Change the URL with update_artifact; its original network stays fixed and its fallback files cannot be edited. A live page holds no files, so it cannot have a cover; give it a summary.',
         ].join("\n\n"),
         parameters: createArtifactToolInputSchema,
         returnType: artifactToolResultSchema,
@@ -365,7 +365,7 @@ function localReads(input: CreateArtifactToolInput) {
 
 /** How a model writes a gen_ui artifact; USAGE.md and the component pages carry the detail. */
 const GEN_UI_GUIDANCE =
-    'A "gen_ui" artifact is a Gen UI document: native components such as stats, charts, tables, lists, steps, galleries, choices, and buttons that Happy clients draw with their own widgets. Avoid it for anything that answers the conversation: show such a view inline with the gen_ui tool instead, which is not an artifact. Make a gen_ui artifact only for a view people must find again outside the conversation, where structure helps the reader, such as numbers to compare, options to pick from, things with a status, or a chart; keep explanations in prose. Pass the document as content; it becomes "index.genui.json". Nodes nest, with each node\'s props beside its type: { "genui": 1, "fallback": "the same in one or two plain sentences", "root": { "type": "card", "title": "Q3", "children": [{ "type": "stat", "label": "Revenue", "value": "$1.24M" }], "actions": [{ "type": "button", "label": "Break down by plan", "action": { "type": "message", "text": "Break down Q3 revenue by plan" } }] } }. Only containers take children, only a card takes actions, and an optional id names a node. A document that does not validate fails the call with each reason and the node it is about, such as "root<card>.children[0]<stat>.value"; fix them and call again. Pictures it shows must be files of the artifact, added with files and referred to by relative path such as "assets/photo.jpg"; remote image URLs are refused. Read genui/USAGE.md beside the Happy Agent documentation README before writing one, and genui/components/<type>.md for each component\'s props.';
+    'A "gen_ui" artifact is a Gen UI document: native components such as stats, charts, tables, lists, steps, galleries, choices, and buttons that Happy clients draw with their own widgets. To show structure in the conversation, such as numbers to compare, options to pick from, things with a status, a table, or a chart, call the gen_ui tool instead: it draws a card right in your reply and is not an artifact. Make a gen_ui artifact only when the person explicitly asks for an artifact; keep explanations in prose. Pass the document as content; it becomes "index.genui.json". Nodes nest, with each node\'s props beside its type: { "genui": 1, "fallback": "the same in one or two plain sentences", "root": { "type": "card", "title": "Q3", "children": [{ "type": "stat", "label": "Revenue", "value": "$1.24M" }], "actions": [{ "type": "button", "label": "Break down by plan", "action": { "type": "message", "text": "Break down Q3 revenue by plan" } }] } }. Only containers take children, only a card takes actions, and an optional id names a node. A document that does not validate fails the call with each reason and the node it is about, such as "root<card>.children[0]<stat>.value"; fix them and call again. Pictures it shows must be files of the artifact, added with files and referred to by relative path such as "assets/photo.jpg"; remote image URLs are refused. Read genui/USAGE.md beside the Happy Agent documentation README before writing one, and genui/components/<type>.md for each component\'s props.';
 
 /** Only copied files read the agent's machine or need filesystem permission review. */
 function copiedFiles(files: CreateArtifactToolInput["files"]) {

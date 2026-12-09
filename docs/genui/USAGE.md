@@ -12,7 +12,8 @@ Call `gen_ui` with the root node directly, for example
 directly in your response. Do not add a `document`, `genui`, or `root` wrapper or serialize
 the arguments as a string. This creates no artifact or catalog item.
 It is visible only in the conversation that called the tool and stays with that message.
-Use `create_artifact` with `type: "gen_ui"` when you want a separate, versioned artifact.
+This is how to show structure in a conversation. Make a `gen_ui` artifact with `create_artifact`
+only when the person explicitly asks for an artifact.
 
 Direct chat views currently support no pictures: use `present_files` for those. Their actions
 are only `message`, `open`, and `copy`; links and `open` targets must be absolute HTTPS URLs

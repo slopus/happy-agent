@@ -643,7 +643,7 @@ describe("the artifact tools", () => {
         expect(text).toContain("write_artifact_file and edit_artifact_file");
         expect(text).toContain("shown inline_expanded");
         expect(text).toContain(
-            "The user now sees it in this chat — an html artifact where its display preference puts it",
+            "The user now sees it in this chat as a card with its title, which opens it beside the chat or full screen",
         );
         expect(text).toContain(
             `Mention it in chat as [Launch \\<page\\>](happy://artifacts/${artifact.id}).`,

@@ -65,7 +65,8 @@ export const artifactBackgroundSchema = Type.String({
 });
 /**
  * How a version's author wants it shown in a chat: inline collapsed to its title, inline at its
- * full height, or as a card that opens it beside the chat.
+ * full height, or as a card that opens it beside the chat. Kept for the API; clients now show every
+ * artifact as a card that opens it, whatever this says.
  */
 export const artifactDisplaySchema = Type.Union([
     Type.Literal("inline_compact"),

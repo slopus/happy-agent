@@ -52,13 +52,10 @@ that contract and is the right choice for almost every page.
    daemon's store is the source of truth.
 8. Start the page with `<link rel="stylesheet" href="/api/v1/style.css">` and leave `html` and
    `body` without a background, margin, or padding, so the page sits on the surface of whatever
-   shows it, in light and dark. An app shown inline is drawn at its full height in the reply, and the reply shifts
-   whenever that height changes, so keep the height of its first render in every state: tabs
-   sized to their tallest panel, details in a popover rather than an accordion, a long or
-   growing list or log in one scrolling region of fixed height, and room reserved for data that
-   is still loading and for empty and error states. Never hold that height with blank space or
-   size anything to the viewport; if a state needs far less room, redesign it or let the page
-   shrink. Keep the layout flat: no card inside a card, no stack of
+   shows it, in light and dark. The chat never draws an app inside a reply: it shows a card with
+   its title, and the app opens beside the chat or full screen. Reserve room for data that is
+   still loading and for empty and error states, so nothing jumps as it arrives. Keep the layout
+   flat: no card inside a card, no stack of
    rounded cards, and no coloured stripe down a card's left edge. The Happy design system in
    `../DESIGN.md` has the rest.
 9. Write the page in order: CSS, then HTML, then scripts at the end of the body, which run only on
@@ -79,21 +76,18 @@ with Happy Agent too:
   `--happy-font`, `--happy-mono`, `--happy-font-size`, and `--happy-line-height` for type; and
   `--happy-scrollbar-thumb`, `--happy-scrollbar-thumb-hover`, and `--happy-scrollbar-size` for a
   scrollbar you draw yourself.
-- The body is inset by `--happy-page-inset`: the app's content inset beside the chat or on a page
-  of its own, and nothing inline, where the page lines up with the reply. So one page fits all
-  three; give it no outer margin of its own.
+- The body is inset by `--happy-page-inset`: the app's content inset, beside the chat or on a page
+  of its own. Give it no outer margin of its own.
 - Happy Desktop centres the page in Happy's content column beside the chat and on a page of its
   own: a 912 px column, the 880 px content column plus a 16 px gutter on each side, added as
-  `padding-inline` on the root element, so the text column is 848 px after the inset. Inline, the
-  chat column already limits the page. The value is `--happy-host-page-measure`, and `none` inline.
-  So do not centre the page yourself with a `max-width` and `margin: auto` on `body`; content
+  `padding-inline` on the root element, so the text column is 848 px after the inset. The value
+  is `--happy-host-page-measure`. So do not centre the page yourself with a `max-width` and `margin: auto` on `body`; content
   narrower than the column simply sits inside it. A dashboard, wide table, canvas, or other
   full-width app opts out with `<meta name="happy-page-width" content="full">` in its `<head>`,
   and only such a page may use `width: 100vw`. `../DESIGN.md` §1.7 has the details.
 - A game, canvas, drawing pad, or other single-screen app that page scrolling would fight opts into
   app mode with `<meta name="happy-page-mode" content="app">` in its `<head>`: the host shows it
-  full screen and edge to edge, with no scrolling or zoom, opens it from a card instead of running
-  it inline, and owns the close control. The page fills the viewport, handles resize and rotation,
+  full screen and edge to edge, with no scrolling or zoom, and owns the close control. The page fills the viewport, handles resize and rotation,
   keeps its controls clear of `env(safe-area-inset-*)` and `--happy-app-inset-*`, takes touch and
   mouse and keyboard, and needs no exit of its own. The host's "×" sits top-start, and the 48 px
   it takes is in the inset on that edge; `<meta name="happy-app-close" content="top-end">` moves it

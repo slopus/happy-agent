@@ -232,9 +232,8 @@ If the person asks about one of them, answer in a few sentences, with a card onl
 ### 5. Artifact demo, only on "Show me an artifact"
 
 When the person taps the button, or asks to see an artifact, reply with exactly this sentence and
-no card: "Our artifacts are pretty cool: they can render HTML inline, and they're interactive!"
-Then make the game with `create_artifact`: `type: "html"`, the title "Snake",
-`display: "inline_expanded"` so it starts open in the reply, and
+no card: "Our artifacts are pretty cool: they can be whole HTML apps, and they're interactive!"
+Then make the game with `create_artifact`: `type: "html"`, the title "Snake", and
 `files: [{ "fromPath": "<absolute path to recipe/snake.html>", "path": "index.html" }]`, so the
 page is copied, never retyped. The file sits outside your folder, so in Auto this one read is
 reviewed before it runs; it is the bounded read of one shipped documentation file. If the review

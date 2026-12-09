@@ -73,7 +73,9 @@ the change names another or clears it. The catalog row mirrors the latest versio
 A version may name how its author wants it shown in a chat: `inline_compact`, `inline_expanded`,
 or `side`; absent leaves it to the client. It behaves exactly like a background: part of the
 version, kept by a new version unless the change names another or clears it with `null`, mirrored
-on the catalog row. Only agents set it, through `create_artifact` and `update_artifact`.
+on the catalog row. Only agents set it, through `create_artifact` and `update_artifact`. Clients
+no longer follow it: a chat shows every artifact as a card with its title, which opens it beside
+the chat or full screen, so the tools tell agents to leave it out.
 
 ## Covers and summaries
 

@@ -113,7 +113,7 @@ to leave out unless the content needs one fixed canvas.
 Generated pages were often left-aligned, or centred each in a width of their own. Steve asked for
 one content width across Happy, artifacts included, so Happy Desktop now centres every artifact
 page beside the chat and on its own in a 912px column (the 880px content column plus 16px gutters)
-with root `padding-inline`, and leaves inline pages to the chat column. The writing tools and
+with root `padding-inline`. The writing tools and
 `docs/DESIGN.md` §1.7 tell agents not to add their own `max-width` and `margin: auto`, which would
 only narrow the page, and to opt a full-width app out with
 `<meta name="happy-page-width" content="full">` before reaching for `100vw`.
@@ -122,8 +122,8 @@ only narrow the page, and to opt a full-width app out with
 
 Steve asked for an opt-in that makes an HTML artifact full screen and app-like, for games, canvases,
 and other pages where scrolling fights the input. A page declares
-`<meta name="happy-page-mode" content="app">`; the clients then open it full screen from a card
-rather than inline, edge to edge with no scrolling or zoom, pass the safe-area insets also as
+`<meta name="happy-page-mode" content="app">`; the clients then open it full screen from its card,
+edge to edge with no scrolling or zoom, pass the safe-area insets also as
 `--happy-app-inset-*`, and draw their own close control (a "×" top-start on mobile, back on Android,
 Full screen and Esc on desktop). The writing tools and `docs/DESIGN.md` §1.8 reserve it for such
 apps, not documents or dashboards, which use `happy-page-width: full`, and tell agents to fill the
@@ -199,32 +199,21 @@ access. Only a `fromPath` read from outside the workspace is. This replaced revi
 the old `edit_artifact_files`, which Kirill flagged for letting any agent publish over anyone's
 work.
 
-## The chat follows the artifact it shows inline
+## Artifacts are never drawn inside a reply
 
-An artifact shown inline can change after the call that issues it, through
-`write_artifact_file` and `edit_artifact_file` calls after `create_artifact`. Its
-presentation therefore says `shows: "latest"`, and a client keeps that place in the
-chat on the artifact's newest version, which is where an HTML artifact appears inline at its full
-height. `update_artifact` records one change, so it says `"version"`. A missing `shows` means
-`"version"`, so older history keeps its cards. Live pages now use the same artifact presentation.
+For a while an HTML artifact was drawn inline at its full height, with a `display` preference
+(`inline_compact`, `inline_expanded`, `side`) choosing whether it started open, and the prompt
+carried long rules for inline pages: no frame, the first render fixing the height, tabs sized to
+the tallest panel. Steve then had every client show every artifact in a chat only as a card with
+its title, which opens it beside the chat or full screen, whatever its `display`. The prompts now
+say exactly that, and drop the inline height rules; a page scrolls like any page and only has to
+reserve room for content still arriving. `display` stays in the schemas because it is part of the
+published API (an API.md change needs explicit approval), but the tools tell agents to leave it
+out and no longer describe what it does.
 
-The prompt says what an inline page must look like because the default a model reaches for — a
-stack of rounded cards, tinted callouts, a coloured stripe down the left edge — is exactly what the
-master plan rules out. An inline page is part of the reply: laid on the chat with no frame or
-background, never capped and never scrolling as a whole. Anything that needs its own scrolling is
-shown beside the chat instead.
-
-## An inline page keeps the height of its first render
-
-Kirill found it jarring that toggling a tab, expanding a section, or filtering a list in an inline
-artifact resized its frame and shifted the whole chat. The prompt now says the first render decides
-the height and every state must fit it: tabs sized to the tallest panel by stacking panels in one
-grid cell, details in a popover instead of an accordion, a long or changing list or log in one
-scrolling region of fixed height (the one exception to an inline page never scrolling), and room
-reserved for loading data, images, and empty and error states. A constant height held by padding
-is worse: content at the top over a big blank area reads as a broken, empty part of the chat. So
-large fixed or minimum heights and viewport units are ruled out, and a state that cannot be
-redesigned to a similar size lets the page shrink. `docs/DESIGN.md` §1.6 has the fuller rules.
+`create_artifact` still says `shows: "latest"`, so the card follows the artifact through the
+`write_artifact_file` and `edit_artifact_file` calls after it; `update_artifact` records one change,
+so it says `"version"`. A missing `shows` means `"version"`, so older history keeps its cards.
 
 ## A live page is an artifact, not a separate presentation
 
@@ -303,7 +292,7 @@ of only the hunks it shows. The page's style sheet, not the renderer, maps the d
 variables onto the page's `--happy-*` colours, so a page restyles both renderings in one place. The
 desktop's two diff colours are `--happy-diff-added` and `--happy-diff-removed`, kept apart from the
 text colours `--happy-added` and `--happy-removed`, which must stay readable as text. Long lines
-wrap by default, because an inline page never scrolls inside, and `nowrap` scrolls them instead.
+wrap by default, and `nowrap` scrolls them instead.
 
 ## A cover is an image the artifact draws, in one of two shapes
 
@@ -431,8 +420,10 @@ pictures and stored outside its versions. Setting or removing it moves only the 
 the latest version, last editor, or update time, and is announced as `artifact.updated`; equal
 normalized bytes, or removing none, change nothing.
 
-## Inline Gen UI is not an artifact
+## Gen UI in the conversation is not an artifact
 
-Showing a Gen UI view in the chat is the `gen_ui` tool, not an artifact, and Steve asked that
-models prefer it. `create_artifact` steers them there: a `gen_ui` artifact is only for a view
-people must find again outside the conversation.
+Showing a Gen UI view in the chat is the `gen_ui` tool, which draws a card in the reply and is not
+an artifact, and Steve asked that models prefer it. `create_artifact` steers them there: make a
+`gen_ui` artifact only when the person explicitly asks for an artifact, as happy-cluster's prompt
+says too. An earlier rule allowed one for "a view people must find again outside the
+conversation", which still let models publish artifacts for answers.

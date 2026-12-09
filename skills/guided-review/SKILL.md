@@ -1,9 +1,9 @@
 ---
 name: guided-review
-description: Use whenever someone asks to review, tour, walk through, or explain a change (a PR, a branch, commits, the work in this worktree), in any language and however it is phrased ("review this", "ревью", "что мы тут поменяли"), or asks to have a subsystem explained with a picture rather than prose. Builds the review as an HTML artifact shown inline in the chat, from Happy's standard diff, file-tree, chart, and diagram components.
+description: Use whenever someone asks to review, tour, walk through, or explain a change (a PR, a branch, commits, the work in this worktree), in any language and however it is phrased ("review this", "ревью", "что мы тут поменяли"), or asks to have a subsystem explained with a picture rather than prose. Builds the review as an HTML artifact the person opens from the chat, from Happy's standard diff, file-tree, chart, and diagram components.
 ---
 
-# Guided review as an inline artifact
+# Guided review as an artifact
 
 A big diff in file order makes a reader jump between files for half an hour
 to learn what the change even does. A guided review does that work for them in
@@ -13,11 +13,12 @@ chapters, most important first, each beside the code that shows it. A reader
 learns a change from its calls and its contracts, not from its list of files;
 the diff viewer already has that list.
 
-Build it as one **html artifact shown inline**: the chat draws it right in your
-reply at its full height, laid on the chat's own surface. You write its files
+Build it as one **html artifact**: the chat shows it as a card with its title,
+and the person opens it beside the chat or full screen, laid on the app's own
+surface. You write its files
 with the artifact tools, patching them with `edit_artifact_file` as you would
 any other file, and every tool call that changes it makes a new version the
-chat follows in place. Everything it quotes
+card follows. Everything it quotes
 comes from the real change, through Happy's standard components; you never
 copy code into it by hand.
 
@@ -26,7 +27,7 @@ copy code into it by hand.
 Make the artifact first, then give it two files.
 
 1. `create_artifact` with `type: "html"`, a short title ("Review: crop before
-   upload"), and `display: "inline_expanded"`. It returns the artifact's id.
+   upload"). It returns the artifact's id.
 2. **`changes.diff`** — the change itself, written by git, never by hand. Write
    it to a scratch file inside your working directory with the shell, then
    publish it with `update_artifact` and
@@ -165,15 +166,15 @@ sequenceDiagram
 </html>
 ```
 
-Copy that skeleton and keep its look: it is laid on the chat with no frame or
+Copy that skeleton and keep its look: it is laid on the app's surface with no frame or
 background, hierarchy comes from type, spacing, and hairlines. Never put a
 chapter, finding, or verdict in a card or a tinted box, never give anything a
 coloured stripe down its left edge, never round corners for decoration, and
-never set a height or `overflow` on the page or its chapters: the chat shows
-the whole page. Standard code and diff components scroll long lines horizontally.
+never set a height or `overflow` on the page or its chapters: the page scrolls
+as a whole. Standard code and diff components scroll long lines horizontally.
 
 A chapter is a `##`-level heading, one or two sentences in `.words`, and the
-**one** component that shows it in `.quote`. In a wide chat the quote sits
+**one** component that shows it in `.quote`. In a wide window the quote sits
 beside the words; in a narrow one it wraps under them. Anything after it in
 the chapter (a finding, a second quote) comes below, full width.
 
@@ -220,7 +221,7 @@ original line numbers. There is no diff, no file list, and no verdict.
 
 ## Short is the point
 
-A review is read in place, in one or two screens of a chat column.
+A review is read in one or two screens, often in the narrow pane beside the chat.
 
 - Every sentence at most twenty words; a chapter's words one or two
   sentences.
@@ -248,8 +249,8 @@ without an artifact.
   drawn half-styled.
 - **Change it by patching.** A finding fixed, a chapter reworded: edit those
   lines of `index.html` with `edit_artifact_file`, or regenerate `changes.diff`
-  with the same command after the code changed and publish it again. The chat's copy follows each new version in place.
-- **Your chat reply is one sentence at most.** The user sees the review inline;
+  with the same command after the code changed and publish it again. The chat's card follows each new version.
+- **Your chat reply is one sentence at most.** The user opens the review from its card;
   never repeat its verdict, chapters, or findings in the reply, and never
   paste its path.
 
@@ -292,7 +293,7 @@ without an artifact.
   after its chapter, on its exact lines?
 - Is every line range checked against the current file, and every statement
   visible in the diff?
-- Is the page flat on the chat: no cards, tinted boxes, left-edge stripes,
+- Is the page flat: no cards, tinted boxes, left-edge stripes,
   fixed heights, or vertical scrolling inside chapters?
 - Does every code and diff quote use the standard component with `nowrap`,
   so long lines scroll horizontally and the app supplies syntax highlighting?

@@ -101,8 +101,8 @@ readers snapshot the original image they read the same way, and show nothing whe
 Live pages belong to the Artifacts module. Use `create_artifact` with `type: "html"` and `url`.
 
 Every agent is told, through this module's instructions, that generated images, images it reads,
-artifact cards, and presented files appear inline in its own chat only, not in parent or child
-chats, and that an image it has read is already shown. The instructions also give one sentence and one tiny
+and presented files appear inline, and artifacts as cards that open them, in its own chat only,
+not in parent or child chats, and that an image it has read is already shown. The instructions also give one sentence and one tiny
 example of arranging images already shown with plain HTML in the reply; clients find those blocks
 with the client package's `splitMediaLayoutBlocks` and place each `img src` by the item's
 `source`.
