@@ -112,7 +112,7 @@ describe("Scheduling waits", () => {
                 elapsedMs: 90_000,
             });
             expect(harness.module.formatWaitForModel(result)).toBe(
-                "The wait finished after 1.5 minutes.",
+                "Wait completed after 1.5 minutes.",
             );
         } finally {
             harness.close();
@@ -185,7 +185,7 @@ describe("Scheduling waits", () => {
 
             expect(result).toMatchObject({ outcome: "interrupted", elapsedMs: 42_000 });
             expect(harness.module.formatWaitForModel(result)).toBe(
-                "The wait ended early because a new message arrived after 42 seconds.",
+                "Wait interrupted by new input after 42 seconds.",
             );
         } finally {
             harness.close();

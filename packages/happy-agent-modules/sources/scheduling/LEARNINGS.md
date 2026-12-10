@@ -39,6 +39,17 @@ have kept reporting its interval until something next used the agent. Scheduling
 every agent holding a `waiting` row through `agentsToRestoreTransact`, from the active-wait index,
 so recovery still runs at start for exactly those agents.
 
+## The wait's wording stays neutral, like Codex's `sleep`
+
+Fable 5.2 sometimes answered a person's question only in its thinking and then called `wait` again
+for 45 minutes, over and over. The description spoke of "any new message in this chat" and the
+result said "a new message arrived", which read as an invitation to keep holding the turn open for
+the chat. The description now reads "Pause for a specified duration, up to 24 hours. … The wait
+ends early when new input arrives. Returns the elapsed wall-clock time.", and the result is
+"Wait completed after {elapsed}." or "Wait interrupted by new input after {elapsed}.", matching
+the neutral wording of Codex 0.154's `sleep`. happy-cluster carries the identical texts, so change
+both together. Kirill asked for this change, overriding the core-tool lock for it alone.
+
 ## A bot's reach is checked when a message is scheduled and again when it is due
 
 A scheduled message is a promise to reach another agent later, so it is a way around a bot that

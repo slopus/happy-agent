@@ -10,8 +10,8 @@ import { humanDuration } from "./schedulingTime.js";
 export function waitText(result: SchedulingWaitResult): string {
     const elapsed = humanDuration(result.elapsedMs);
     return result.outcome === "interrupted"
-        ? `The wait ended early because a new message arrived after ${elapsed}.`
-        : `The wait finished after ${elapsed}.`;
+        ? `Wait interrupted by new input after ${elapsed}.`
+        : `Wait completed after ${elapsed}.`;
 }
 
 /** What the model is told about one scheduled message it just created. */
