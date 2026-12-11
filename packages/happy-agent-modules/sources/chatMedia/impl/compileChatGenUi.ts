@@ -34,7 +34,7 @@ export function compileChatGenUi(text: string): GenUiPresentation {
             images
                 .map(
                     ({ path }) =>
-                        `${path}: direct chat Gen UI does not support images; use present_files for pictures.`,
+                        `${path}: pictures in cards are not turned on here yet; show the picture with present_files instead.`,
                 )
                 .join("\n"),
         );

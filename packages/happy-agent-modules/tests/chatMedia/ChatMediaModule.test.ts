@@ -192,7 +192,9 @@ describe("ChatMediaModule", () => {
         expect(
             (await hooks.tools?.(ctx, {} as AgentModuleScope))?.map((tool) => tool.name),
         ).toEqual(["gen_ui"]);
-        expect(instructions).toContain("Use gen_ui");
+        expect(instructions).toContain(
+            "show it as a card with `gen_ui` instead of long prose, and read GENUI.md beside the Happy Agent documentation README before your first card.",
+        );
         const tool = await presentFilesOn(compute, module);
         expect(tool.description).toContain(
             "images you read with your file-reading tool, and artifacts are already shown",

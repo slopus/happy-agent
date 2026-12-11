@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
@@ -53,9 +53,106 @@ describe("direct chat Gen UI", () => {
         (src) => {
             expect(() =>
                 compileChatGenUi(documentOf({ type: "image", src, alt: "Photo" })),
-            ).toThrow(/root<image>\.src: direct chat Gen UI does not support images/);
+            ).toThrow(/root<image>\.src: pictures in cards are not turned on here yet/);
         },
     );
+
+    it("refuses a raw image by its path, as every other picture", () => {
+        expect(() =>
+            compileChatGenUi(
+                documentOf({
+                    type: "raw",
+                    root: { type: "image", props: { file: "a.png", alt: "A" } },
+                }),
+            ),
+        ).toThrow(/root<raw>\.root<image>\.props\.file: pictures in cards are not turned on/);
+    });
+
+    it("holds raw elements to the same actions and links as components", () => {
+        const raw = (element: unknown) =>
+            documentOf({
+                type: "card",
+                children: [{ type: "raw", root: { type: "box", children: [element] } }],
+            });
+        expect(
+            compileChatGenUi(
+                raw({
+                    type: "button",
+                    props: { label: "Go", action: { type: "message", text: "Go" } },
+                }),
+            ).type,
+        ).toBe("gen_ui");
+        expect(() =>
+            compileChatGenUi(
+                raw({
+                    type: "button",
+                    props: { label: "Go", action: { type: "tool", name: "exec_command" } },
+                }),
+            ),
+        ).toThrow(/raw\.1\.action: direct chat Gen UI supports only message, open, and copy/);
+        expect(() =>
+            compileChatGenUi(
+                raw({
+                    type: "text",
+                    props: { spans: [{ text: "x", link: "javascript:alert(1)" }] },
+                }),
+            ),
+        ).toThrow(/links must be absolute HTTPS URLs/);
+    });
+
+    it("shows a diff, a horizontal bar chart and chart options", () => {
+        for (const root of [
+            { type: "diff", file: "a.ts", before: "a\n", after: "b\n" },
+            {
+                type: "chart",
+                kind: "hbar",
+                labels: ["a", "b"],
+                series: [{ name: "s", values: [1, 2] }],
+            },
+            {
+                type: "chart",
+                kind: "line",
+                labels: Array.from({ length: 120 }, (_, index) => String(index)),
+                series: [{ name: "s", values: Array.from({ length: 120 }, (_, index) => index) }],
+                format: { style: "percent", decimals: 0 },
+                yMin: 0,
+                yMax: 200,
+                xTitle: "Minute",
+                yTitle: "Load",
+            },
+        ]) {
+            expect(compileChatGenUi(documentOf(root)).type).toBe("gen_ui");
+        }
+    });
+
+    it("shows every card of the Gen UI guide as written", () => {
+        const guide = readFileSync(new URL("../GENUI.md", fixtures), "utf8");
+        let cards = 0;
+        for (const block of guide.split("```json\n").slice(1)) {
+            const node = JSON.parse(block.slice(0, block.indexOf("```"))) as { type?: unknown };
+            if (node.type === undefined) continue;
+            expect(compileChatGenUi(documentOf(node)).type).toBe("gen_ui");
+            cards += 1;
+        }
+        expect(cards).toBeGreaterThanOrEqual(6);
+    });
+
+    it("draws the example of every component page but the ones that only show pictures", () => {
+        const components = new URL("components/", fixtures);
+        const pictured: string[] = [];
+        for (const page of readdirSync(components).sort()) {
+            const text = readFileSync(new URL(page, components), "utf8");
+            const block = text.split("## Example")[1]!.split("```json\n")[1]!;
+            const example: unknown = JSON.parse(block.slice(0, block.indexOf("```")));
+            try {
+                compileChatGenUi(documentOf(example));
+            } catch (error) {
+                expect(String(error)).toContain("pictures in cards are not turned on");
+                pictured.push(page);
+            }
+        }
+        expect(pictured).toEqual(["gallery.md", "image.md", "stack.md"]);
+    });
 
     it.each(["13-secret", "14-cluster-secret"])("refuses artifact-only %s actions", (name) => {
         const input = readFileSync(new URL(`examples/${name}.genui.json`, fixtures), "utf8");

@@ -9,17 +9,14 @@ export function genUiTool() {
     return defineAgentTool({
         name: "gen_ui",
         defer: true,
-        capabilities: ["Show generated native UI directly in a chat message."],
-        searchKeywords: [
-            "generated UI",
-            "inline chart",
-            "stats",
-            "choices",
-            "buttons",
-            "native card",
+        capabilities: [
+            "Show native Gen UI cards directly in the conversation without creating an artifact.",
         ],
+        searchKeywords: ["gen ui", "card", "chart", "stats", "table", "choices", "inline", "diff"],
+        // Short by decision: the guide, not the description, says how to write a card, and the
+        // daemon validates the card against the catalog rather than a schema the model reads.
         description:
-            'Show Gen UI directly in this chat, like a picture, without creating an artifact. Pass the root node directly as the tool arguments: {"type":"stat","label":"Revenue","value":"$1.24M"}. Do not wrap it in document, genui, or root, or serialize it as a string. Use it when structure helps: stats, charts, tables, lists, steps, choices, or buttons. Read genui/USAGE.md beside the Happy Agent documentation README and genui/components/<type>.md for component props. The internally constructed authoring document may hold at most 200 nodes, depth 6, and 256 KiB of compact UTF-8 JSON. Images are not supported here; use present_files for pictures. Actions may only be message (sends text to this conversation), open (absolute HTTPS URL without credentials), or copy. Markdown links must also be HTTPS without credentials. Secret forms, plugins, and tool execution are not supported. The result is shown only in this chat, not any parent or child chat. Do not repeat the view in prose; give its main takeaway in your final reply.',
+            'Show a native Gen UI card in this conversation, drawn in your reply exactly as you wrote it: the preferred way to show a structured result, such as numbers to compare, statuses, options to pick from, a before and after, a diff or a chart. Read GENUI.md beside the Happy Agent documentation README before your first card. Pass the root node itself as the arguments, such as {"type":"card","title":"Summary","children":[{"type":"stat","label":"Users","value":"42"}]}, not a string or a document, genui or root wrapper. The server checks the card and names each problem by its node path. It is not an artifact and nothing opens it anywhere else: make an artifact only when the person explicitly asks for one. Say the card\'s main point in your reply.',
         parameters: Type.Object(
             { type: Type.String({ minLength: 1 }) },
             { additionalProperties: true },

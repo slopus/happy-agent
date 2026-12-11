@@ -66,7 +66,7 @@ export class ChatMediaModule implements AgentModule {
 
     readonly #hooks: AgentModuleHooks = {
         instructions: () =>
-            `${CHAT_MEDIA_INSTRUCTIONS} Use gen_ui to show native stats, charts, tables, choices, or buttons directly in a message without creating an artifact. It uses the existing Gen UI document format; direct views support no images and only message, HTTPS open, and copy actions.`,
+            `${CHAT_MEDIA_INSTRUCTIONS} When a reply has structure (numbers to compare, statuses, options, before and after, a diff, a chart), show it as a card with \`gen_ui\` instead of long prose, and read GENUI.md beside the Happy Agent documentation README before your first card. It is not an artifact: never make an artifact for this, a \`gen_ui\` one included, unless the person explicitly asks for an artifact.`,
         tools: () => [genUiTool()],
     };
 

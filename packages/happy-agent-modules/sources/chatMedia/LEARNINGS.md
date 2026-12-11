@@ -125,3 +125,18 @@ root object and the existing catalog validates them; there is no special fallbac
 The initial direct presentation is self-contained: images are explicitly refused, and only
 message, HTTPS open, and copy actions are accepted. No artifact-only action route or permission
 grant is inferred from a tap. The compiled view is not repeated in the model-facing result.
+
+## The gen_ui tool points to a guide; the daemon validates
+
+Steve kept the tool's description short (2026-12-11, ported from Happy Cloud): it says a card is
+the preferred way to show a structured result and sends the model to `GENUI.md` beside the
+documentation README before its first card. Its parameters stay an open object with a `type`; no
+component, prop or render primitive is put into the tool as a schema. The daemon validates the
+card as written and names each problem by its node path. The module's instructions say the same
+in one paragraph: a reply with structure is a card, never an artifact unless the person asks for
+one. Unlike Happy Cloud's, neither mentions pictures or `tool_search`: pictures stay refused here
+(the API contract forbids images in a direct presentation, and showing them would need a new
+presentation field and a client release), and not every model has `tool_search`. The refusal
+names the picture's path and says to use `present_files`, since `view_image` is not every model's
+tool. Happy links in a card's `open` actions and links wait on an API.md change; until then they
+stay HTTPS-only.
