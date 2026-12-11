@@ -118,7 +118,7 @@ tinted placeholder while loading, and keeps the placeholder on failure.
 | Action | Host does |
 |---|---|
 | `message` | Sends `text` as the user's next message to the origin agent |
-| `open` | Opens the URL or path; non-https schemes are refused |
+| `open` | Opens the URL or path; non-https schemes are refused. In a card the `gen_ui` tool shows, it opens a credential-free HTTPS URL, navigates to a `happy://settings/...` screen, or opens what a Happy link names: `happy://artifacts/<id>[?version=N]`, `happy://agents/<id>`, `happy://surfaces/<id>`, `happy://users/<id>`, `happy://workspaces/<id>`, `happy://projects/<id>`, `happy://workspaces/<id>/services/<id>`, or a file, `happy://agents/<id>/files/<path>[#L<n>[-L<m>]]`, by the grammar of `@slopus/happy-agent-client`'s `happyLinks`. A host that cannot open one draws the element disabled |
 | `copy` | Copies `text` to the clipboard |
 | `tool` | Reserved: no host runs it yet, so it is drawn disabled |
 | `secret` | Happy Agent only. Opens the native secret form prefilled from `secret`, and saves it as described under Secret actions |

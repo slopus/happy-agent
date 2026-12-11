@@ -7,6 +7,11 @@ import {
     validateGenUiDocument,
     validateGenUiRenderDocument,
 } from "../../impl/genUi/validateGenUiDocument.js";
+import { safeChatGenUiUrl } from "./safeChatGenUiUrl.js";
+
+/** What a direct card's links and `open` actions may go to. */
+const LINKS =
+    "absolute HTTPS URLs without credentials, happy://settings/… pages, and Happy links such as happy://artifacts/<id> or happy://agents/<id>/files/<path>";
 
 const directActionSchema = Type.Union([
     Type.Object(
@@ -48,17 +53,15 @@ export function compileChatGenUi(text: string): GenUiPresentation {
                 errors.push(
                     `${key}.action: direct chat Gen UI supports only message, open, and copy actions.`,
                 );
-            } else if (action.type === "open" && !safeHttps(action.url)) {
-                errors.push(`${key}.action.url: use an absolute HTTPS URL without credentials.`);
+            } else if (action.type === "open" && !safeChatGenUiUrl(action.url)) {
+                errors.push(`${key}.action.url: open actions may only go to ${LINKS}.`);
             }
         }
         const spans = element.props.spans;
         if (Value.Check(spansSchema, spans)) {
             for (const span of spans) {
-                if (span.link !== undefined && !safeHttps(span.link)) {
-                    errors.push(
-                        `${key}.spans: links must be absolute HTTPS URLs without credentials.`,
-                    );
+                if (span.link !== undefined && !safeChatGenUiUrl(span.link)) {
+                    errors.push(`${key}.spans: links may only be ${LINKS}.`);
                 }
             }
         }
@@ -72,23 +75,4 @@ export function compileChatGenUi(text: string): GenUiPresentation {
         );
     }
     return presentation;
-}
-
-function safeHttps(value: string): boolean {
-    if (!/^https:\/\//i.test(value) || /[\s\\]/u.test(value)) return false;
-    for (const character of value) {
-        const code = character.charCodeAt(0);
-        if (code < 32 || code === 127) return false;
-    }
-    try {
-        const url = new URL(value);
-        return (
-            url.protocol === "https:" &&
-            url.hostname !== "" &&
-            url.username === "" &&
-            url.password === ""
-        );
-    } catch {
-        return false;
-    }
 }

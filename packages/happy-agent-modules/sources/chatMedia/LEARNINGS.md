@@ -138,5 +138,6 @@ one. Unlike Happy Cloud's, neither mentions pictures or `tool_search`: pictures 
 (the API contract forbids images in a direct presentation, and showing them would need a new
 presentation field and a client release), and not every model has `tool_search`. The refusal
 names the picture's path and says to use `present_files`, since `view_image` is not every model's
-tool. Happy links in a card's `open` actions and links wait on an API.md change; until then they
-stay HTTPS-only.
+tool. With Steve's approval ("allow more links", 2026-12-11) a card's `open` actions and links
+take what Happy Cloud's do: HTTPS without credentials, `happy://settings/…` pages, and Happy links
+to entities and files by the client's `parseHappyUrl`, never instance links or `happy-file://`.

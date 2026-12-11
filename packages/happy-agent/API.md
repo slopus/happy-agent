@@ -9560,8 +9560,16 @@ Only `message`, `open`, and `copy` actions are supported. Producers reject every
 type, including `secret`, `cluster_secret`, `tool`, and `plugin`; no tap grants execution authority.
 `message` submits the shown action text through the ordinary send operation to the enclosing
 conversation's agent, and is disabled if that conversation cannot accept messages. `open` only
-opens an absolute HTTPS URL without embedded credentials; `copy` uses the local clipboard.
-Inline Markdown links obey the same HTTPS rule. Clients validate action payloads before use,
+opens an absolute HTTPS URL without embedded credentials, navigates to a `happy://settings/...`
+page (path segments of letters, digits, `-`, `_` or `.`, never empty, `.` or `..`, and an optional
+nonempty query without a fragment), or opens what a Happy link names by the client's
+`parseHappyUrl` grammar: `happy://artifacts/<id>[?version=N]`, `happy://agents/<id>`,
+`happy://workspaces/<id>`, `happy://projects/<id>`, `happy://surfaces/<id>`, `happy://users/<id>`,
+`happy://workspaces/<id>/services/<id>`, or a file,
+`happy://agents|workspaces/<id>/files/<path>[#L<n>[-L<m>]]`. Instance links and `happy-file://`
+URLs are refused, and no URL may hold whitespace, a control character, or a backslash. A client
+that cannot open a link, such as a settings page it does not have, draws the element disabled.
+`copy` uses the local clipboard. Inline Markdown links obey the same rule. Clients validate action payloads before use,
 disable unsupported actions, and never redirect an action to an artifact's origin agent.
 
 Clients bound document size, element traversal, and nesting before rendering untrusted data,

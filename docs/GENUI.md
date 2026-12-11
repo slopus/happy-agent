@@ -90,9 +90,12 @@ component you use: [`badge`](genui/components/badge.md), [`button`](genui/compon
 
 - `message` posts its `text` as the person's next message to you. Use it for every answer, and
   write the text as a full sentence (`Roll 2.41 out to a 10% canary`), not just the label.
-- `open` opens a `url`: an absolute `https://` address without a username or password. Links in
-  `text` and `callout` Markdown take the same addresses. A card cannot open a settings page, an
-  artifact, a conversation or a file: link those in your reply text, by their Happy links.
+- `open` opens a `url`: a credential-free `https://` page, a `happy://settings/<page>` page, or
+  something in Happy, by the same links you write in your replies: `happy://artifacts/<id>`
+  (with `?version=N` for one version), `happy://agents/<id>`, `happy://surfaces/<id>`,
+  `happy://users/<id>`, or a file, `happy://agents/<agentId>/files/<path>`, its path
+  percent-encoded and relative to that agent's workspace, with `#L42` or `#L4-L9` for lines.
+  Links in `text` and `callout` Markdown take the same addresses. Anything else is refused.
 - `copy` copies `text`: only for a value worth copying, such as an ID, a branch or a command,
   never for an answer. Nothing reaches you.
 - `tool`, `plugin`, `secret` and `cluster_secret` are refused in a card: ask for a credential with
@@ -264,7 +267,7 @@ A decision with the facts behind it:
 }
 ```
 
-A finished change, with what changed and what comes next:
+A finished change, with what changed and where to look:
 
 ```json
 {
@@ -278,7 +281,10 @@ A finished change, with what changed and what comes next:
             "before": "export const retries = 3;\n",
             "after": "export const retries = 5;\n"
         },
-        { "type": "text", "text": "Requests now retry **5** times, up from 3." }
+        {
+            "type": "text",
+            "text": "Opened in [config.ts](happy://agents/<agentId>/files/src/config.ts#L1)."
+        }
     ],
     "actions": [
         {

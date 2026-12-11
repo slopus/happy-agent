@@ -97,7 +97,7 @@ describe("direct chat Gen UI", () => {
                     props: { spans: [{ text: "x", link: "javascript:alert(1)" }] },
                 }),
             ),
-        ).toThrow(/links must be absolute HTTPS URLs/);
+        ).toThrow(/links may only be absolute HTTPS URLs/);
     });
 
     it("shows a diff, a horizontal bar chart and chart options", () => {
@@ -129,7 +129,10 @@ describe("direct chat Gen UI", () => {
         const guide = readFileSync(new URL("../GENUI.md", fixtures), "utf8");
         let cards = 0;
         for (const block of guide.split("```json\n").slice(1)) {
-            const node = JSON.parse(block.slice(0, block.indexOf("```"))) as { type?: unknown };
+            // Placeholders such as <agentId> stand for an ID the model fills in.
+            const node = JSON.parse(
+                block.slice(0, block.indexOf("```")).replaceAll("<agentId>", "a1"),
+            ) as { type?: unknown };
             if (node.type === undefined) continue;
             expect(compileChatGenUi(documentOf(node)).type).toBe("gen_ui");
             cards += 1;
@@ -177,14 +180,66 @@ describe("direct chat Gen UI", () => {
         " https://example.com",
         "https://example.com/a b",
         "https://example.com\\other",
+        "happy://settings",
+        "happy://artifacts/",
+        "happy://artifacts/a1/extra",
+        "happy://agents/a1?version=2",
+        "happy://artifacts/a1?version=0",
+        "happy://artifacts/a1?version=01",
+        "happy://artifacts/a.b",
+        "happy://bots/b1",
+        "happy://users/u1/files/a.txt",
+        "happy://agents/a1/files/",
+        "happy://agents/a1/files/../secrets",
+        "happy://agents/a1/files/a//b",
+        "happy://agents/a1/files/%2e%2e/x",
+        "happy://agents/a1/files/a%2Fb",
+        "happy://agents/a1/files/a%5Cb",
+        "happy://agents/a1/files/a%00b",
+        "happy://agents/a1/files/a%zz",
+        "happy://agents/a1/files/a%FF",
+        "happy://agents/a1/files/a.rs#L9-L4",
+        "happy://agents/a1/files/a.rs#L0",
+        "happy://agents/a1/files/a.rs#42",
+        "happy://user:pass@agents/a1",
+        "happy://abcdefghijklmnopqrstuvwx/artifacts/a1",
+        "happy-file://agents/a1/a.txt",
+        "HAPPY://artifacts/a1",
     ])("refuses unsafe open and Markdown links: %s", (url) => {
-        expect(() => compileChatGenUi(button({ type: "open", url }))).toThrow(/HTTPS/);
+        expect(() => compileChatGenUi(button({ type: "open", url }))).toThrow(
+            /open actions may only go to absolute HTTPS URLs/,
+        );
         // The Markdown parser may preserve malformed links as text rather than a link.
         if (!url.includes(" ") && !url.includes(")") && !url.includes("\\")) {
             expect(() =>
                 compileChatGenUi(documentOf({ type: "text", text: `[Read more](${url})` })),
-            ).toThrow(/HTTPS/);
+            ).toThrow(/links may only be absolute HTTPS URLs/);
         }
+    });
+
+    it.each([
+        "https://example.com/docs",
+        "HTTPS://EXAMPLE.COM/docs?q=x#section",
+        "happy://settings/providers",
+        "happy://settings/providers/import?tab=keys",
+        "happy://artifacts/a1b2c3",
+        "happy://artifacts/a1b2c3?version=12",
+        "happy://agents/ckixigb1dj2yjctcg302kyh5",
+        "happy://surfaces/s_1-x",
+        "happy://users/u1",
+        "happy://workspaces/w1",
+        "happy://projects/p1",
+        "happy://workspaces/w1/services/api",
+        "happy://agents/a1/files/src/main.rs",
+        "happy://agents/a1/files/src/main.rs#L42",
+        "happy://agents/a1/files/src/main.rs#L4-L9",
+        "happy://agents/a1/files/My%20Notes/%C3%A9t%C3%A9.md",
+        "happy://workspaces/w1/files/a.txt#L1",
+    ])("opens and links HTTPS pages, settings pages and Happy links: %s", (url) => {
+        expect(compileChatGenUi(button({ type: "open", url })).type).toBe("gen_ui");
+        expect(
+            compileChatGenUi(documentOf({ type: "text", text: `[Read more](${url})` })).type,
+        ).toBe("gen_ui");
     });
 
     it.each([

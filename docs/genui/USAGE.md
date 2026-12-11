@@ -18,9 +18,9 @@ these cards.
 
 Direct chat views currently support no pictures, a `raw` `image` included: use `present_files`
 for those. Their actions are only `message`, `open`, and `copy`; links and `open` targets must be
-absolute HTTPS URLs without credentials, whitespace, control characters, or backslashes, so a
-view cannot open a settings page, a task, or another conversation: link those in your reply text. `message` goes to
-the current conversation. Secret forms and plugin actions belong to artifacts, not direct views.
+absolute HTTPS URLs without credentials, `happy://settings/...` pages, or Happy links such as
+`happy://artifacts/<id>` or `happy://agents/<id>/files/<path>#L4-L9`, never with whitespace,
+control characters, or backslashes. `message` goes to the current conversation. Secret forms and plugin actions belong to artifacts, not direct views.
 The tool reports invalid documents instead of creating a partial view. Keep the authoring
 document (the tool adds `{ "genui": 1, "root": ... }` internally) within 256 KiB of compact
 UTF-8 JSON, 200 nodes, and six levels; large tables can also exceed the compiled
@@ -104,7 +104,7 @@ frame is needed.
 - **Tables are for comparing.** With more than 3 columns a phone shows each row as a block, so put the name in the first column. For one item's facts use `keyvalue`.
 - **Charts need few, round series.** Up to 3 series reads well. Use `emphasis: true` on the one series that matters when the others are context. Labels are short (`Apr`, `Q3`, `api`). A line or area takes up to 120 points (a bar 36): past 24 only a few category labels are drawn. `yMin`/`yMax` set the axis and `xTitle`/`yTitle` name it.
 - **Buttons are verbs.** `Review the first one`, not `OK`. At most 3 in a card; the first is the primary. Mark a destructive one with `tone: "danger"`.
-- **Actions.** `message` posts its text as the person's next message, so use it for every answer; write it as a full instruction (`Roll 2.41 out to a 10% canary`), not just the label. `open` goes to an HTTPS page (in an artifact, also a path its host knows how to open). `copy` is only for a value worth copying, such as an ID or a command, never for an answer: nothing reaches the agent. `plugin` opens a plugin's page so the person can install it. `tool` is reserved: no host runs it yet, so do not use it.
+- **Actions.** `message` posts its text as the person's next message, so use it for every answer; write it as a full instruction (`Roll 2.41 out to a 10% canary`), not just the label. `open` goes to an HTTPS page, a `happy://settings/...` page or a Happy link (in an artifact, also a path its host knows how to open). `copy` is only for a value worth copying, such as an ID or a command, never for an answer: nothing reaches the agent. `plugin` opens a plugin's page so the person can install it. `tool` is reserved: no host runs it yet, so do not use it.
 - **Ask for a credential with `secret`.** Never ask for a key, token or password in text, and never put a value in a document. Give a `secret` button the name, description and variables you need; the person types the values, may change the rest, and you get a message when it is saved. The variables are attached to you from then on. On Happy Cloud the action is `cluster_secret`.
 - **Several options are taps, not a question to type.** When the person has several options to choose from, offer them as rows that send the answer: one `choices` node (`layout: "list"`, the default) for one answer, where the pick stays marked and the others lock; `list` rows with `message` actions when the rows are items rather than one question. A plain yes or no about something overall does not need this: `chips` or plain text are fine. Rows that only inform are not a choice and carry no action; the person asks if they want more. Use `chips` only for short labels; they show no description. Do not add a button that repeats an option.
 - **A view shown in chat never changes.** For progress or the next question, show a new one. There are no text fields or forms (a `secret` button aside): when only typed text will do, such as a folder path, ask in plain text.
