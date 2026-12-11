@@ -83,6 +83,7 @@ gh() { return 1; }
                     GITHUB_ENV: githubEnvironment,
                     GITHUB_OUTPUT: githubOutput,
                     GITHUB_REF: "refs/heads/main",
+                    GITHUB_SHA: "main-commit",
                     GITHUB_STEP_SUMMARY: join(directory, "summary"),
                     REQUESTED_VERSION: requested,
                     RELEASE_PRERELEASE: prerelease,
@@ -96,7 +97,11 @@ gh() { return 1; }
                 `${label}: ${result.stderr}`,
             );
             if (released !== undefined) {
-                assert.equal(await readFile(githubOutput, "utf8"), `version=${released}\n`, label);
+                assert.equal(
+                    await readFile(githubOutput, "utf8"),
+                    `version=${released}\nsource_sha=main-commit\n`,
+                    label,
+                );
                 assert.equal(
                     await readFile(githubEnvironment, "utf8"),
                     `RELEASE_TAG=v${released}\n`,
@@ -155,7 +160,7 @@ ${script}`,
                     env: {
                         ...process.env,
                         GH_CALLS: callsPath,
-                        GITHUB_SHA: "verified-commit",
+                        RELEASE_SOURCE_SHA: "verified-commit",
                         GITHUB_STEP_SUMMARY: join(directory, "summary"),
                         RELEASE_VERSION: preview ? "2026.11.1-preview.1" : "2026.11.1",
                         RELEASE_TAG: preview ? "v2026.11.1-preview.1" : "v2026.11.1",
