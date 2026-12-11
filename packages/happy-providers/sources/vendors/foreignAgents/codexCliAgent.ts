@@ -13,6 +13,7 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const models: readonly ForeignAgentModel[] = [
     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
+    model("gpt-6.3-astra", "Codex · GPT-6.3 Astra", "high"),
     model("gpt-6.2-astra", "Codex · GPT-6.2 Astra", "high"),
     model("gpt-6.1-sol", "Codex · GPT-6.1 Sol", "high"),
     model("gpt-6.1-terra", "Codex · GPT-6.1 Terra", "low"),

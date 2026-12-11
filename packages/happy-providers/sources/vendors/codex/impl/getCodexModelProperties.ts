@@ -26,6 +26,14 @@ const MODEL_PROPERTIES: Readonly<Record<string, CodexModelProperties>> = {
         defaultEffort: "medium",
         responsesLite: false,
     },
+    // Codex's own catalog entry, with a 272k subscription window and an opt-in 872k maximum:
+    // https://github.com/openai/codex/blob/219674a394f68f29af6b2a10225c5bd176c9b74c/codex-rs/models-manager/models.json
+    "gpt-6.3-astra": {
+        compactionHash: "3000",
+        contextWindow: 272_000,
+        defaultEffort: "low",
+        responsesLite: true,
+    },
     // OpenAI's Codex models page gives the subscription windows (Astra 272k, Sol 500k, both up to
     // 1M opt-in): https://learn.chatgpt.com/docs/models. Codex's models.json has no 6.2 entry yet,
     // so the hash, Lite shape, and low default follow the GPT-6.1 Sol and GPT-6 Astra entries.

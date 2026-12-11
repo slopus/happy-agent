@@ -139,6 +139,29 @@ describe("Codex model properties", () => {
         },
     );
 
+    it("uses Codex's own GPT-6.3 Astra contract and Bedrock's 5.5-style routes", () => {
+        expect(getCodexModelProperties("gpt-6.3-astra")).toEqual({
+            compactionHash: "3000",
+            contextWindow: 272_000,
+            defaultEffort: "low",
+            responsesLite: true,
+        });
+        expect(resolveCodexReasoningEffort("gpt-6.3-astra", undefined)).toBe("low");
+        expect(isCodexV2Model("gpt-6.3-astra")).toBe(true);
+        for (const bedrockModel of [
+            "openai.gpt-6.3-astra",
+            "global.openai.gpt-6.3-astra",
+            "us.openai.gpt-6.3-astra",
+        ]) {
+            expect(getCodexModelProperties(bedrockModel)).toEqual({
+                compactionHash: "2911",
+                contextWindow: 272_000,
+                defaultEffort: "low",
+                responsesLite: false,
+            });
+        }
+    });
+
     it("uses Codex's own GPT-6.1 Sol contract: Responses Lite, hash 3000, low by default", () => {
         expect(getCodexModelProperties("gpt-6.1-sol")).toEqual({
             compactionHash: "3000",

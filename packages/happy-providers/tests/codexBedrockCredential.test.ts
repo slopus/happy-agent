@@ -119,6 +119,7 @@ describe("CodexProvider credential behavior", () => {
         "openai/gpt-6-luna",
         "openai/gpt-6.2-astra",
         "openai/gpt-6.2-sol",
+        "openai/gpt-6.3-astra",
     ])("routes %s through regional Bedrock Runtime like Astra", async (model) => {
         const credential = await BedrockAwsCredential.tryLoad({
             credentialProvider: async () => ({

@@ -193,7 +193,7 @@ export class CodexProvider extends ResponsesProvider {
 
 /** Mantle does not serve the GPT-6 family, so those models default to the Runtime OpenAI endpoint. */
 function defaultBedrockTransport(model: string | undefined): CodexBedrockTransport {
-    return /^(?:openai\/|(?:(?:global|us)\.)?openai\.)gpt-6(?:-(?:astra|sol|luna)|\.2-(?:astra|sol))$/u.test(
+    return /^(?:openai\/|(?:(?:global|us)\.)?openai\.)gpt-6(?:-(?:astra|sol|luna)|\.2-(?:astra|sol)|\.3-astra)$/u.test(
         model ?? "",
     )
         ? "runtime"
