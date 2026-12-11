@@ -89,6 +89,19 @@ describe("SystemPromptModule", () => {
         expect(terra).not.toContain("# Plugins");
     });
 
+    it("gives GPT-6.3 Astra its own Codex instructions", () => {
+        const astra = systemPromptForModel({ model: "openai/gpt-6.3-astra" });
+        expect(astra.startsWith("{{identity}}, an agent based on GPT-6.")).toBe(true);
+        expect(astra).toContain("As {{name}}, you are a curious, thoughtful collaborator");
+        expect(astra).toContain("In prose, do not use semicolons.");
+        expect(astra).toContain('listed in the "# Skills" section.');
+        expect(astra).not.toBe(systemPromptForModel({ model: "openai/gpt-6.1-sol" }));
+        expect(astra).not.toBe(systemPromptForModel({ model: "openai/gpt-6.2-astra" }));
+        expect(astra).not.toContain("send_message_to_user_async");
+        expect(astra).not.toContain("ALL_TOOLS");
+        expect(astra).not.toContain("# Plugins");
+    });
+
     it("gives GPT-6.2 the Codex fallback until Codex publishes a 6.2 template", () => {
         for (const model of ["openai/gpt-6.2-sol", "openai/gpt-6.2-astra"]) {
             expect(systemPromptForModel({ model })).toBe(
@@ -173,6 +186,7 @@ describe("SystemPromptModule", () => {
                 "anthropic/sonnet-5-5",
                 "anthropic/sonnet-5",
                 "openai/gpt-6.2-sol",
+                "openai/gpt-6.3-astra",
                 "openai/gpt-6.2-astra",
                 "openai/gpt-6.1-sol",
                 "openai/gpt-6.1-terra",

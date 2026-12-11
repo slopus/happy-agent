@@ -36,6 +36,7 @@ describe("verificationCandidates", () => {
         const models = [
             model("bedrock", "openai/gpt-6.2-astra"),
             model("bedrock", "zai/glm-5.3"),
+            model("bedrock", "openai/gpt-6.3-astra"),
             model("bedrock", "openai/gpt-6.2-sol"),
             model("bedrock", "anthropic/opus-5"),
             model("bedrock", "moonshotai/kimi-k3"),
@@ -52,6 +53,7 @@ describe("verificationCandidates", () => {
             "openai/gpt-6.2-sol",
             "anthropic/opus-5",
             "openai/gpt-6.2-astra",
+            "openai/gpt-6.3-astra",
             "zai/glm-5.3",
             "moonshotai/kimi-k3",
         ]);

@@ -33,6 +33,7 @@ later Sol changes. Other Codex models still share the GPT-5.6 template taken the
 where Codex now ships a newer one for them. GPT-6.2 Astra and Sol use that shared template too,
 because Codex at c08843a5bd16de5524129b2f4270490447991984 had no 6.2 entry. Copying 6.1 Sol's
 template would pass a guess off as a vendor prompt. Give each its own copy once Codex publishes one.
+GPT-6.3 Astra has its own copy, taken from Codex at 219674a394f68f29af6b2a10225c5bd176c9b74c.
 
 ## Prompts mention only what Happy Agent has
 

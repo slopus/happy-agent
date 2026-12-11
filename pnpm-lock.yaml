@@ -11,7 +11,7 @@ overrides:
   '@slopus/happy-agent-supervisor-linux-arm64': npm:@slopus/happy-agent-supervisor@0.0.21-linux-arm64
   '@slopus/happy-agent-supervisor-linux-x64': npm:@slopus/happy-agent-supervisor@0.0.21-linux-x64
   '@slopus/happy-agent-supervisor-win32-x64': npm:@slopus/happy-agent-supervisor@0.0.21-win32-x64
-  '@slopus/happy-providers': 0.0.72
+  '@slopus/happy-providers': 0.0.74
   '@steve.kite/stdlib': 0.0.12
 
 packageExtensionsChecksum: sha256-+0PWOZzYyGh0J39IGr31jzXVhDJkMVXsQSzcdAJjSio=
@@ -107,8 +107,8 @@ importers:
         specifier: 0.0.21
         version: 0.0.21
       '@slopus/happy-providers':
-        specifier: 0.0.72
-        version: 0.0.72(ws@8.21.1)(zod@4.4.3)
+        specifier: 0.0.74
+        version: 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib':
         specifier: 0.0.12
         version: 0.0.12
@@ -147,8 +147,8 @@ importers:
         specifier: ^0.34.49
         version: 0.34.49
       '@slopus/happy-providers':
-        specifier: 0.0.72
-        version: 0.0.72(ws@8.21.1)(zod@4.4.3)
+        specifier: 0.0.74
+        version: 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib':
         specifier: 0.0.12
         version: 0.0.12
@@ -265,8 +265,8 @@ importers:
         specifier: workspace:*
         version: link:../happy-agent-modules
       '@slopus/happy-providers':
-        specifier: 0.0.72
-        version: 0.0.72(ws@8.21.1)(zod@4.4.3)
+        specifier: 0.0.74
+        version: 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib':
         specifier: 0.0.12
         version: 0.0.12
@@ -302,8 +302,8 @@ importers:
         specifier: workspace:*
         version: link:../happy-agent-gym
       '@slopus/happy-providers':
-        specifier: 0.0.72
-        version: 0.0.72(ws@8.21.1)(zod@4.4.3)
+        specifier: 0.0.74
+        version: 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib':
         specifier: 0.0.12
         version: 0.0.12
@@ -395,8 +395,8 @@ importers:
         specifier: npm:@slopus/happy-agent-compute@0.1.30
         version: 0.1.30
       '@slopus/happy-providers':
-        specifier: 0.0.72
-        version: 0.0.72(ws@8.21.1)(zod@4.4.3)
+        specifier: 0.0.74
+        version: 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib':
         specifier: 0.0.12
         version: 0.0.12
@@ -2028,8 +2028,8 @@ packages:
     os: [win32]
     hasBin: true
 
-  '@slopus/happy-providers@0.0.72':
-    resolution: {integrity: sha512-TQ6/XULsIyzYIg7m50q3bcKapgEQbeWbXPxybj/xhOp31LFz0Pu95rtj5/WCWDC7Ro/izuAILI8G3c/xrG3WgA==}
+  '@slopus/happy-providers@0.0.74':
+    resolution: {integrity: sha512-DNyyCQcU4Nm/iMdwOqFrGQtfutzrfwQmZZoR7KjmNWjkizTrPW7w/9a+PJDk+LlQHsgS6FOT/haQjsQd4vC33g==}
     engines: {bun: '>=1.4.0', node: '>=22.19.0'}
 
   '@smithy/abort-controller@2.2.0':
@@ -5288,7 +5288,7 @@ snapshots:
       '@libsql/client': 0.18.0(patch_hash=90434d5ce5f0f99730247b66b6916a4a40d3019cdf938903efa57e36177f75f8)
       '@paralleldrive/cuid2': 3.3.0
       '@sinclair/typebox': 0.34.49
-      '@slopus/happy-providers': 0.0.72(ws@8.21.1)(zod@4.4.3)
+      '@slopus/happy-providers': 0.0.74(ws@8.21.1)(zod@4.4.3)
       '@steve.kite/stdlib': 0.0.12
       drizzle-orm: 0.45.2(@electric-sql/pglite@0.5.5)(@libsql/client@0.18.0(patch_hash=90434d5ce5f0f99730247b66b6916a4a40d3019cdf938903efa57e36177f75f8))(@opentelemetry/api@1.9.1)(@types/pg@8.15.6)(postgres@3.4.9)(sql.js@1.14.1)
       postgres: 3.4.9
@@ -5374,7 +5374,7 @@ snapshots:
   '@slopus/happy-agent-supervisor@0.0.21-win32-x64':
     optional: true
 
-  '@slopus/happy-providers@0.0.72(ws@8.21.1)(zod@4.4.3)':
+  '@slopus/happy-providers@0.0.74(ws@8.21.1)(zod@4.4.3)':
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.4.3)
       '@anthropic-ai/bedrock-sdk': 0.32.0(zod@4.4.3)

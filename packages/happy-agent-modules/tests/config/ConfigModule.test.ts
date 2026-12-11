@@ -954,13 +954,14 @@ describe("ConfigModule", () => {
                 (model) => model.providerId === "bedrock" && model.id === "openai/gpt-6.1-sol",
             ),
         ).toBe(false);
-        // Bedrock resells exactly its explicit subset: GPT-6.2 first, then what it offered before.
+        // Bedrock resells exactly its explicit subset: GPT-6.2 and 6.3 first, then what it offered before.
         expect(
             module.catalog
                 .filter((model) => model.providerId === "bedrock")
                 .map((model) => model.id),
         ).toEqual([
             "openai/gpt-6.2-sol",
+            "openai/gpt-6.3-astra",
             "openai/gpt-6.2-astra",
             "openai/gpt-6-astra",
             "openai/gpt-6-sol",
@@ -1029,6 +1030,40 @@ describe("ConfigModule", () => {
         }
     });
 
+    it("offers GPT-6.3 Astra on Codex and Bedrock after GPT-6.2 Sol", async () => {
+        const root = await mkdtemp(join(tmpdir(), "happy-agent-gpt-6-3-catalog-"));
+        temporaryDirectories.push(root);
+        const folder = join(root, process.platform === "darwin" ? "Happy/Config" : "happy/config");
+        await mkdir(folder, { recursive: true });
+        await writeFile(
+            join(folder, "happy.toml"),
+            "[providers.codex]\nenabled = true\n[providers.bedrock]\nenabled = true\n",
+        );
+        const config = await ConfigModule.load(join(root, ".happy"));
+
+        expect(config.models[0]?.id).toBe("openai/gpt-6.2-sol");
+        expect(
+            config.catalog.find(
+                (model) => model.providerId === "codex" && model.id === "openai/gpt-6.3-astra",
+            ),
+        ).toMatchObject({
+            name: "GPT-6.3 Astra",
+            defaultEffort: "high",
+            effortLevels: ["low", "medium", "high", "xhigh", "max"],
+            serviceTiers: ["priority"],
+            hidden: false,
+        });
+        expect(config.modelContext("codex", "openai/gpt-6.3-astra")).toEqual({
+            contextWindow: 272_000,
+            autoCompactWindow: 244_800,
+        });
+        const bedrock = config.catalog.find(
+            (model) => model.providerId === "bedrock" && model.id === "openai/gpt-6.3-astra",
+        );
+        expect(bedrock).toMatchObject({ enabled: true, hidden: false });
+        expect(bedrock).not.toHaveProperty("serviceTiers");
+    });
+
     it("offers GPT-6.1 Terra and retires GPT-5.6 from the picker catalog", async () => {
         const root = await mkdtemp(join(tmpdir(), "happy-agent-terra-catalog-"));
         temporaryDirectories.push(root);
@@ -1055,6 +1090,7 @@ describe("ConfigModule", () => {
             config.catalog.filter((model) => model.providerId === "codex").map((model) => model.id),
         ).toEqual([
             "openai/gpt-6.2-sol",
+            "openai/gpt-6.3-astra",
             "openai/gpt-6.2-astra",
             "openai/gpt-6.1-sol",
             "openai/gpt-6.1-terra",

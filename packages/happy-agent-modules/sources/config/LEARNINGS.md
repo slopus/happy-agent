@@ -50,6 +50,16 @@ efforts follow the GPT-6.1 Sol and GPT-6 Astra rows until Codex publishes a 6.2 
 default stays GPT-6.1 Sol because API.md names it. An unpinned default has no provider, so with
 Bedrock and Codex both enabled it takes the first provider serving the model, which is Bedrock.
 
+## GPT-6.3 Astra joins without moving the default
+
+GPT-6.3 Astra arrived with its own Codex `models.json` entry (openai/codex@219674a394): a 272k
+subscription window with an opt-in 872k maximum, so Happy compacts at 244.8k. Codex made it its
+default, but Happy keeps starting on GPT-6.2 Sol until the user decides otherwise, and lists 6.3
+Astra right after it. GPT-6.2 Astra stays listed beside it, not opt-in, because only 6.2 Astra
+offers Ultrafast: the user ruled not to remove it, and 6.3 Astra has no Ultrafast tier. Like
+6.2 Astra it defaults to high effort and offers Fast as `priority`. Codex's `ultra` and
+`persistent` efforts are left out, as Terra leaves out `ultra`.
+
 ## Selectable catalogs follow generations
 
 Model size used to outrank generation in Claude's catalog, and GPT-5.6 remained selectable after
@@ -397,7 +407,9 @@ GPT-6.2 Astra and Sol are the deliberate exception. The user ruled that OpenAI r
 Bedrock, so both ship there at launch, before AWS documents them. Their IDs follow GPT-6's
 pattern: `openai.gpt-6.2-astra` and `openai.gpt-6.2-sol` on Mantle, and `global.` profiles on
 Runtime, which is their default route like GPT-6's. Check them against AWS's model cards once
-published.
+published. GPT-6.3 Astra follows the same ruling with the IDs Codex's own Bedrock catalog gives
+it: `openai.gpt-6.3-astra` on Mantle and `global.openai.gpt-6.3-astra` on Runtime, text and image
+input only.
 
 Sonnet 5 uses `anthropic.claude-sonnet-5` on Mantle, but AWS documents in-region
 availability only in N. Virginia, GovCloud West, Stockholm, Ireland, and Melbourne.
