@@ -39,15 +39,16 @@ Limits: 200 nodes, depth 6, 256 KiB.
 
 ## Catalog
 
-19 components. Each has a page in `components/`.
+21 components. Each has a page in `components/`.
 
 | Group | Components |
 |---|---|
 | Containers | `card`, `stack`, `row`, `section` |
-| Content | `text`, `badge`, `stat`, `keyvalue`, `callout`, `code` |
+| Content | `text`, `badge`, `stat`, `keyvalue`, `callout`, `code`, `diff` |
 | Data | `chart`, `table`, `list`, `steps`, `progress` |
 | Media | `gallery`, `image` |
 | Input | `button`, `choices` |
+| Advanced | `raw` |
 
 Shared value types, defined in `catalog.json` under `definitions`:
 
@@ -104,7 +105,8 @@ see Measuring in `RENDER.md`.
 
 **5. Text.** Strings are shown as written: no case changes, no reformatting
 of numbers, no unit conversion. `text` and `callout.text` accept inline
-Markdown (bold, italic, code, links); everything else is plain text.
+Markdown (bold, italic, code, links); everything else is plain text. A link's URL follows the
+`open` action's rules.
 
 **6. Images.** `src` is a path relative to the document, naming a file stored
 with it; remote URLs are refused in v1. The host resolves and loads it; a renderer reserves the final size first, shows a
@@ -210,7 +212,9 @@ series. Motion (the active step) respects reduced-motion settings.
 Reserved for later versions; documents must not rely on them.
 
 - Input fields and forms (text field, toggle, select, date) with a submit action. The secret
-  actions open a form the host owns; the document still has no inputs.
+  actions open a form the host owns; the document still has no inputs. The render primitives
+  have no input and no "collect answers, then submit once" behaviour (a `button` or `press` in a
+  `group` runs its action at once), so forms need a new render primitive first.
 - Patching a node already on screen by its `id`.
 - State binding and conditional visibility.
 - `presentation` other than inline (fullscreen, picture-in-picture).

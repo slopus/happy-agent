@@ -4,6 +4,8 @@ Gen UI is a small, fixed vocabulary of UI components that a model writes as
 JSON and every Happy client renders with its own native widgets. The model
 says what to show; the client decides how it looks.
 
+Models writing a card read [../GENUI.md](../GENUI.md), the guide to Gen UI cards, first.
+
 | File | For | What it is |
 |---|---|---|
 | [USAGE.md](USAGE.md) | models and people writing documents | How to write a good Gen UI document |
@@ -15,12 +17,12 @@ says what to show; the client decides how it looks.
 | [components/](components/) | both | One page per component: props and behaviour |
 | [catalog.json](catalog.json) | tools | The catalog: every component, prop, enum and limit. Source of truth |
 | [genui.schema.json](genui.schema.json) | tools | JSON Schema (2020-12) for a document, generated from the catalog |
-| [examples/](examples/) | both | Valid documents, also used as renderer fixtures |
+| [examples/](examples/) | both | Valid documents, also used as renderer fixtures; written by hand |
 | [render/compiled/](render/compiled/) | clients | Every example compiled to its render document: renderer goldens |
 | [render/conformance/](render/conformance/) | clients | Cases every renderer and host must pass, such as which actions each host enables |
 
 `catalog.json` holds everything, including each component's behaviour text
-and example. `genui.schema.json`, `components/*.md` and `examples/` are
+and example. `genui.schema.json` and `components/*.md` are
 generated from the same definition, and `render/compiled/` is the compiler's output for `examples/`. Change the definition and rebuild; do not edit
 them by hand.
 

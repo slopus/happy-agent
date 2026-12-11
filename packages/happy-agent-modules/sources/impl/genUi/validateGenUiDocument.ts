@@ -1,6 +1,7 @@
-import type { Static, TSchema } from "@sinclair/typebox";
-import { Value, ValueErrorType } from "@sinclair/typebox/value";
+import type { Static } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 
+import { describeGenUiValue as describe } from "./describeGenUiValue.js";
 import {
     GEN_UI_COMPONENTS,
     GEN_UI_LIMITS,
@@ -12,6 +13,7 @@ import {
     genUiRenderDocumentSchema,
     type GenUiComponent,
 } from "./genUiSchemas.js";
+import { genUiRuleErrors } from "./genUiRuleErrors.js";
 
 /** One node of a Gen UI document: its type, its props beside it, and nested nodes. */
 export interface GenUiNode {
@@ -37,8 +39,9 @@ const NODE_KEYS = new Set(["type", "id"]);
 
 /**
  * Check a Gen UI document against the catalog as strictly as `docs/genui/genui.schema.json` and
- * the rules of `docs/genui/SPEC.md`: every node's type and props, children only on containers,
- * slots only with the types they allow, unique ids, and the node, depth and size limits. Each
+ * the rules of `docs/genui/SPEC.md`: every node's type and props, the rules of its props the
+ * schema cannot say (`genUiRuleErrors`), children only on containers, slots only with the types
+ * they allow, unique ids, and the node, depth and size limits. Each
  * error names the node it is about by its path from the root and the types along it, such as
  * `root<card>.children[0]<stat>.value: expected string`, so the writer can find it.
  */
@@ -110,6 +113,7 @@ export function validateGenUiDocument(text: string): GenUiValidation {
             ),
         );
         errors.push(...describe(component.props, props, at));
+        errors.push(...genUiRuleErrors(type as string, props, at));
         for (const [name, rule] of lists) {
             const list = fields[name];
             if (list === undefined) continue;
@@ -281,87 +285,4 @@ function typeOf(element: unknown): string | undefined {
     if (typeof element !== "object" || element === null) return undefined;
     const type = (element as { type?: unknown }).type;
     return typeof type === "string" ? type : undefined;
-}
-
-/** What is wrong with `value` against `schema`, one line per place, under `prefix`. */
-function describe(schema: TSchema, value: unknown, prefix: string): string[] {
-    const lines: string[] = [];
-    const seen = new Set<string>();
-    for (const error of Value.Errors(schema, value)) {
-        const path = joinPath(prefix, error.path);
-        if (seen.has(path)) continue;
-        seen.add(path);
-        if (error.type === ValueErrorType.Union) {
-            const variant = matchingVariant(error.schema, error.value);
-            if (variant !== undefined) {
-                lines.push(...describe(variant, error.value, path));
-                continue;
-            }
-        }
-        lines.push(`${path || "document"}: ${reason(error.type, error.schema, error.value)}`);
-    }
-    return lines;
-}
-
-/**
- * The one variant of a union a value was evidently meant to be, so its errors can be told
- * precisely: the only object variant for an object, or the one whose `type` it names.
- */
-function matchingVariant(schema: TSchema, value: unknown): TSchema | undefined {
-    const variants = (schema.anyOf as TSchema[] | undefined) ?? [];
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-    const objects = variants.filter((variant) => variant.type === "object");
-    if (objects.length === 1) return objects[0];
-    const named = (value as { type?: unknown }).type;
-    const matches = objects.filter(
-        (variant) =>
-            (variant.properties as Record<string, TSchema> | undefined)?.type?.const === named,
-    );
-    return matches.length === 1 ? matches[0] : undefined;
-}
-
-function reason(type: ValueErrorType, schema: TSchema, value: unknown): string {
-    switch (type) {
-        case ValueErrorType.ObjectRequiredProperty:
-            return "required";
-        case ValueErrorType.ObjectAdditionalProperties:
-            return "unknown property";
-        case ValueErrorType.ObjectMaxProperties:
-            return `at most ${String(schema.maxProperties)} elements`;
-        case ValueErrorType.Object:
-            return "expected object";
-        case ValueErrorType.Array:
-            return "expected array";
-        case ValueErrorType.ArrayMinItems:
-        case ValueErrorType.ArrayMaxItems:
-            return `${String((value as unknown[]).length)} items, allowed ${String(schema.minItems ?? 0)}..${schema.maxItems === undefined ? "any" : String(schema.maxItems)}`;
-        case ValueErrorType.String:
-            return "expected string";
-        case ValueErrorType.Number:
-            return "expected number";
-        case ValueErrorType.Boolean:
-            return "expected boolean";
-        case ValueErrorType.Literal:
-            return `expected ${JSON.stringify(schema.const)}`;
-        case ValueErrorType.Union: {
-            const variants = (schema.anyOf as TSchema[] | undefined) ?? [];
-            if (variants.length > 0 && variants.every((variant) => "const" in variant)) {
-                return `${JSON.stringify(value)} is not one of ${variants.map((variant) => String(variant.const)).join(", ")}`;
-            }
-            return "matches none of the allowed shapes";
-        }
-        default:
-            return "invalid value";
-    }
-}
-
-/** `badge.tone` and `items[0].title` from a JSON pointer such as `/badge/tone`, `/items/0/title`. */
-function joinPath(prefix: string, pointer: string): string {
-    let path = prefix;
-    for (const raw of pointer.split("/").slice(1)) {
-        const segment = raw.replaceAll("~1", "/").replaceAll("~0", "~");
-        if (/^\d+$/.test(segment)) path += `[${segment}]`;
-        else path += path === "" ? segment : `.${segment}`;
-    }
-    return path;
 }

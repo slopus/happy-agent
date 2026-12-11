@@ -1,0 +1,155 @@
+{
+  "genui": 1,
+  "fallback": "The cluster's disk is 82% full; at the current rate it fills in about 9 days.",
+  "root": {
+    "type": "card",
+    "title": "Disk on core",
+    "icon": "alert",
+    "badge": {
+      "text": "Warning",
+      "tone": "warning"
+    },
+    "children": [
+      {
+        "type": "stat",
+        "label": "Free",
+        "value": "370 GB",
+        "delta": "-41 GB",
+        "deltaLabel": "this week",
+        "trend": "down",
+        "tone": "warning"
+      },
+      {
+        "type": "raw",
+        "root": {
+          "type": "box",
+          "props": {
+            "gap": "labeled"
+          },
+          "children": [
+            {
+              "type": "box",
+              "props": {
+                "direction": "row",
+                "justify": "between",
+                "gap": "inline",
+                "align": "baseline"
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "props": {
+                    "spans": [
+                      {
+                        "text": "Used"
+                      }
+                    ],
+                    "role": "label"
+                  }
+                },
+                {
+                  "type": "pill",
+                  "props": {
+                    "text": "82%",
+                    "tone": "warning"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "bar",
+              "props": {
+                "value": 0.82,
+                "tone": "warning"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "raw",
+        "id": "usage-plot",
+        "root": {
+          "type": "plot",
+          "props": {
+            "kind": "line",
+            "x": [
+              "Mon",
+              "Tue",
+              "Wed",
+              "Thu",
+              "Fri"
+            ],
+            "y": {
+              "min": 1000,
+              "max": 2000,
+              "ticks": [
+                {
+                  "value": 1000,
+                  "label": "1.0 TB"
+                },
+                {
+                  "value": 1500,
+                  "label": "1.5 TB"
+                },
+                {
+                  "value": 2000,
+                  "label": "2.0 TB"
+                }
+              ]
+            },
+            "series": [
+              {
+                "name": "Used",
+                "values": [
+                  1420,
+                  1480,
+                  1530,
+                  1590,
+                  1640
+                ],
+                "labels": [
+                  "1.42 TB",
+                  "1.48 TB",
+                  "1.53 TB",
+                  "1.59 TB",
+                  "1.64 TB"
+                ],
+                "color": 1
+              },
+              {
+                "name": "Alert at 90%",
+                "values": [
+                  1800,
+                  1800,
+                  1800,
+                  1800,
+                  1800
+                ],
+                "labels": [
+                  "1.8 TB",
+                  "1.8 TB",
+                  "1.8 TB",
+                  "1.8 TB",
+                  "1.8 TB"
+                ],
+                "color": "muted"
+              }
+            ],
+            "legend": [
+              {
+                "label": "Used",
+                "color": 1
+              },
+              {
+                "label": "Alert at 90%",
+                "color": "muted"
+              }
+            ],
+            "summary": "Disk used, Monday to Friday: 1.42, 1.48, 1.53, 1.59 and 1.64 TB, against an alert line at 1.8 TB."
+          }
+        }
+      }
+    ]
+  }
+}

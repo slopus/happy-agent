@@ -1227,9 +1227,46 @@
       },
       "doc": "components/code.md"
     },
+    "diff": {
+      "group": "content",
+      "summary": "A change to a text file: a unified diff, or the text before and after.",
+      "props": {
+        "diff": {
+          "type": "string",
+          "description": "A unified diff (`@@ -1,3 +1,4 @@` hunks, lines starting with ` `, `-` or `+`), shown as written. Give either this or `before` and `after`."
+        },
+        "before": {
+          "type": "string",
+          "description": "The text before the change. With `after`, the diff is computed for you."
+        },
+        "after": {
+          "type": "string",
+          "description": "The text after the change."
+        },
+        "file": {
+          "type": "string",
+          "description": "File name or path, shown in the header (`src/app.ts`)."
+        },
+        "context": {
+          "type": "number",
+          "description": "With `before` and `after`: unchanged lines kept around each change, 0–20.",
+          "default": 3
+        }
+      },
+      "children": null,
+      "slots": {},
+      "behavior": "- Drawn as a code block in the `diff` language: removed lines in the danger colour, added lines in the success colour, with a copy control that copies the diff text.\n- With `before` and `after`, the diff is computed line by line and only the changed lines and `context` lines around them are shown, in `@@` hunks. Identical texts show a muted \"No changes\".\n- `before` and `after` take at most 2,000 lines each; give a larger change as `diff`.\n- Give either `diff` or both `before` and `after`, never both kinds.",
+      "example": {
+        "type": "diff",
+        "file": "src/config.ts",
+        "before": "export const retries = 3;\nexport const timeout = 30;\n",
+        "after": "export const retries = 5;\nexport const timeout = 30;\n"
+      },
+      "doc": "components/diff.md"
+    },
     "chart": {
       "group": "data",
-      "summary": "A line, area, bar or donut chart.",
+      "summary": "A line, area, bar, horizontal bar or donut chart.",
       "props": {
         "kind": {
           "type": {
@@ -1237,19 +1274,20 @@
               "line",
               "area",
               "bar",
+              "hbar",
               "donut"
             ]
           },
-          "description": "Chart type.",
+          "description": "Chart type. `hbar` is a bar chart with horizontal bars, one row per label.",
           "required": true
         },
         "labels": {
           "type": {
             "array": "string",
             "min": 1,
-            "max": 24
+            "max": 120
           },
-          "description": "X categories in order, or slice names for a donut.",
+          "description": "X categories in order, or slice or row names for a donut or `hbar`. Line and area take up to 120, bar 36, `hbar` and donut 24.",
           "required": true
         },
         "series": {
@@ -1265,14 +1303,14 @@
                   "type": {
                     "array": "number",
                     "min": 1,
-                    "max": 24
+                    "max": 120
                   },
                   "description": "One value per label.",
                   "required": true
                 },
                 "color": {
                   "type": "color",
-                  "description": "Colour of this series, for telling series apart. Without it the series takes the shared chart palette in order. A donut ignores it."
+                  "description": "Colour of this series, for telling series apart. Without it the series takes the shared chart palette in order. A donut ignores it; an `hbar` draws its bars in it, or in the accent colour without it."
                 },
                 "emphasis": {
                   "type": "boolean",
@@ -1283,7 +1321,7 @@
             "min": 1,
             "max": 6
           },
-          "description": "One or more series. A donut uses only the first.",
+          "description": "One or more series. A donut and an `hbar` use only the first.",
           "required": true
         },
         "format": {
@@ -1296,6 +1334,39 @@
               "suffix": {
                 "type": "string",
                 "description": "Put after every number, including any space (` ms`, `%`)."
+              },
+              "style": {
+                "type": {
+                  "enum": [
+                    "compact",
+                    "full",
+                    "percent"
+                  ]
+                },
+                "description": "`compact` abbreviates with k, M and B (`1.2M`); `full` writes every digit with thousands separators (`1,240,000`); `percent` takes values as fractions and writes them as percentages (0.253 is `25.3%`).",
+                "default": "compact"
+              },
+              "decimals": {
+                "type": "number",
+                "description": "The most digits after the decimal point, 0–4. Trailing zeros are dropped. Default 1 for `compact` and `percent`, 0 for `full`."
+              },
+              "currency": {
+                "type": {
+                  "enum": [
+                    "USD",
+                    "EUR",
+                    "GBP",
+                    "JPY",
+                    "CNY",
+                    "INR",
+                    "KRW",
+                    "BRL",
+                    "CAD",
+                    "AUD",
+                    "CHF"
+                  ]
+                },
+                "description": "Writes the currency's symbol before every number, after any `prefix` (`$`, `€`, `£`, `¥`, `₹`, `₩`, `R$`, `CA$`, `A$`, `CHF `)."
               }
             }
           },
@@ -1305,6 +1376,22 @@
           "type": "boolean",
           "description": "Stack series (bar and area only).",
           "default": false
+        },
+        "yMin": {
+          "type": "number",
+          "description": "Bottom of the value axis. Values below it still widen the axis, so nothing is cut off. Line, area and bar."
+        },
+        "yMax": {
+          "type": "number",
+          "description": "Top of the value axis, or for an `hbar` the value of a full-width bar. Values above it still widen the axis. Line, area, bar and `hbar`."
+        },
+        "xTitle": {
+          "type": "string",
+          "description": "Title of the category axis, under the chart (`Week`). Line, area and bar."
+        },
+        "yTitle": {
+          "type": "string",
+          "description": "Title of the value axis, above the chart (`Requests per second`). Line, area and bar."
         },
         "totalLabel": {
           "type": "string",
@@ -1318,7 +1405,7 @@
       },
       "children": null,
       "slots": {},
-      "behavior": "- **Size.** Line, area and bar: 2:1 where the chart is 560pt or wider, 16:10 below that. Donut: the ring is at most 220pt; its legend sits beside it on wide layouts and under it on phones.\n- **Y axis.** About four ticks at round values, light horizontal gridlines, no vertical ones. Bar and area always start at zero. A line chart starts at zero unless its smallest value is more than half of its largest; then the axis starts at a round value below the smallest.\n- **Numbers.** Abbreviated with `k`, `M`, `B` and at most one decimal, then wrapped in `format.prefix` and `format.suffix` as written, with a minus sign before the prefix (`-$1.2k`). Units are never converted.\n- **Colours.** Series take the shared chart palette in order (chart-1, chart-2, ...), unless a series names its `color`. If any series has `emphasis`, the others are drawn in the muted neutral, named colour or not. Donut slices always take the palette in order.\n- **Legend.** Shown above the plot when there are two or more series; always shown for a donut, where each row is name, value and percentage.\n- **Donut.** Slices follow `labels` order, clockwise from 12 o'clock; the centre shows the sum and `totalLabel`. Zero and negative values are skipped.\n- **Area.** Unstacked areas fade to transparent toward the baseline so overlaps stay readable; stacked areas fill only their own band.\n- **Bad data.** A series shorter than `labels` leaves gaps; extra values are ignored; a chart with no drawable value shows an empty plot with its axes.",
+      "behavior": "- **Size.** Line, area and bar: 2:1 where the chart is 560pt or wider, 16:10 below that. Donut: the ring is at most 220pt; its legend sits beside it on wide layouts and under it on phones.\n- **Y axis.** About four ticks at round values, light horizontal gridlines, no vertical ones. Bar and area always start at zero. A line chart starts at zero unless its smallest value is more than half of its largest; then the axis starts at a round value below the smallest. `yMin` and `yMax` replace the bottom and top, rounded out to a tick, but never cut off a value. `yTitle` sits above the chart and `xTitle` under it, both muted.\n- **Numbers.** By `format.style`: `compact` abbreviates with `k`, `M`, `B` and at most one decimal (`format.decimals` changes it), `full` writes every digit with thousands separators, and `percent` multiplies by 100 and adds `%`. Then the currency symbol, `format.prefix` and `format.suffix` wrap it as written, with a minus sign before the prefix (`-$1.2k`). Units are never converted.\n- **Colours.** Series take the shared chart palette in order (chart-1, chart-2, ...), unless a series names its `color`. If any series has `emphasis`, the others are drawn in the muted neutral, named colour or not. Donut slices always take the palette in order.\n- **Legend.** Shown above the plot when there are two or more series; always shown for a donut, where each row is name, value and percentage.\n- **Donut.** Slices follow `labels` order, clockwise from 12 o'clock; the centre shows the sum and `totalLabel`. Zero and negative values are skipped.\n- **Area.** Unstacked areas fade to transparent toward the baseline so overlaps stay readable; stacked areas fill only their own band.\n- **Bad data.** A series shorter than `labels` leaves gaps; extra values are ignored; a chart with no drawable value shows an empty plot with its axes.\n- **Many points.** Line and area take up to 120 labels, bar 36. Past 24, only about 8 evenly spaced category labels are drawn under the axis; every point keeps its value label, and the text summary names them all.\n- **Horizontal bars.** `hbar` draws one row per label: the label and its formatted value on a line, and under it a bar whose length is the value's share of the largest value, or of `yMax`. It draws the first series only, takes no negative values, and has no legend or axis.",
       "example": {
         "type": "chart",
         "kind": "line",
@@ -1421,7 +1508,7 @@
               }
             },
             "min": 0,
-            "max": 30
+            "max": 100
           },
           "description": "One object per row, keyed by column `key`. A cell is a string, or `{ text, tone }` for a badge or a tinted value.",
           "required": true
@@ -1433,7 +1520,7 @@
       },
       "children": null,
       "slots": {},
-      "behavior": "- Wide layouts: a plain grid with a muted header row and hairlines between rows, no vertical rules and no zebra striping. `number` cells use tabular figures.\n- Phones, more than 3 columns: each row becomes a block. The first column is the block title, a `badge` column sits at the trailing edge of the title line, and the remaining columns form a small label/value grid under it.\n- Phones, 3 columns or fewer: a normal grid.\n- A missing cell is empty. Keys not named in `columns` are ignored. An empty `rows` shows the header and a muted \"No rows\".",
+      "behavior": "- Wide layouts: a plain grid with a muted header row and hairlines between rows, no vertical rules and no zebra striping. `number` cells use tabular figures.\n- Phones, more than 3 columns: each row becomes a block. The first column is the block title, a `badge` column sits at the trailing edge of the title line, and the remaining columns form a small label/value grid under it.\n- Phones, 3 columns or fewer: a normal grid.\n- A missing cell is empty. Keys not named in `columns` are ignored. An empty `rows` shows the header and a muted \"No rows\".\n- Up to 100 rows. A long table makes a long card: show about 8 rows and summarise the rest in text unless the person asked for the whole list.",
       "example": {
         "type": "table",
         "columns": [
@@ -1896,6 +1983,67 @@
         ]
       },
       "doc": "components/choices.md"
+    },
+    "raw": {
+      "group": "advanced",
+      "summary": "Render primitives written directly, for what no other component can show.",
+      "props": {
+        "root": {
+          "type": "any",
+          "description": "One render element, nested: `{ \"type\": <primitive>, \"props\": { … }, \"children\": [ … ], \"slots\": { \"compact\": [ … ], \"regular\": [ … ] } }`. Its primitives, props and values are those of the render catalog (`render/catalog.json`, `RENDER.md`).",
+          "required": true
+        }
+      },
+      "children": null,
+      "slots": {},
+      "behavior": "- Use it only when no component fits: a custom layout, a chart option `chart` does not have (your own ticks or tick labels, a constant reference series), or an arrangement of pills, bars and text. Everything else reads better, and stays correct on every client, as a component.\n- `root` is one render element, written as a tree: `children` and each slot hold element objects nested inline, not keys. The compiler checks every element against the render catalog (types, props, values, which take children and slots), keys it below the node (`raw`, `raw.1`, …) and passes it through unchanged.\n- The 15 primitives are `box`, `grid`, `scroll`, `switch`, `text`, `icon`, `image`, `pill`, `button`, `press`, `bar`, `marker`, `spark`, `plot` and `code`. Text takes `spans`, never Markdown. A `plot` takes its scale, ticks, tick labels and colours computed: nothing is worked out for you.\n- An `image` names its picture in `file` as an `image` component's `src` does, with `alt`; the server fills in its size and placeholder, so do not write `width`, `height` or `thumbhash`. `viewer` is not available here.\n- Actions and links follow the same rules as everywhere else in the document.\n- At most 400 elements, nested at most 16 deep.",
+      "example": {
+        "type": "raw",
+        "root": {
+          "type": "box",
+          "props": {
+            "gap": "items"
+          },
+          "children": [
+            {
+              "type": "box",
+              "props": {
+                "direction": "row",
+                "justify": "between",
+                "gap": "inline"
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "props": {
+                    "spans": [
+                      {
+                        "text": "Storage"
+                      }
+                    ],
+                    "role": "label"
+                  }
+                },
+                {
+                  "type": "pill",
+                  "props": {
+                    "text": "82% used",
+                    "tone": "warning"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "bar",
+              "props": {
+                "value": 0.82,
+                "tone": "warning"
+              }
+            }
+          ]
+        }
+      },
+      "doc": "components/raw.md"
     }
   }
 }

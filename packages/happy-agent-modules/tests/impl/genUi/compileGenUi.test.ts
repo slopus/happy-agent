@@ -302,6 +302,93 @@ describe("the Gen UI compiler", () => {
     });
 });
 
+describe("diff and raw", () => {
+    it("draws a diff as a diff code block, and identical texts as a muted note", () => {
+        const diff = (props: Record<string, unknown>) =>
+            compile(documentOf({ genui: 1, root: { type: "diff", ...props } })).elements.diff;
+        expect(diff({ file: "a.ts", before: "a\nb\n", after: "a\nc\n" })).toEqual({
+            type: "code",
+            props: { text: "@@ -1,2 +1,2 @@\n a\n-b\n+c", language: "diff", title: "a.ts" },
+        });
+        expect(diff({ diff: "@@ -1 +1 @@\n-x\n+y" })?.props.text).toBe("@@ -1 +1 @@\n-x\n+y");
+        expect(diff({ file: "a.ts", before: "same", after: "same" })).toEqual({
+            type: "text",
+            props: { spans: [{ text: "No changes to a.ts." }], role: "note", tone: "muted" },
+        });
+    });
+
+    it("passes a raw tree through, keyed below its node in document order", () => {
+        const render = compile(
+            documentOf({
+                genui: 1,
+                root: {
+                    type: "stack",
+                    children: [
+                        {
+                            type: "raw",
+                            root: {
+                                type: "switch",
+                                props: {},
+                                slots: {
+                                    compact: [{ type: "bar", props: { value: 0.5 } }],
+                                    regular: [
+                                        {
+                                            type: "box",
+                                            props: { gap: "items" },
+                                            children: [
+                                                {
+                                                    type: "image",
+                                                    props: {
+                                                        file: "a.png",
+                                                        alt: "A",
+                                                        role: "figure",
+                                                    },
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    ],
+                },
+            }),
+        );
+        expect(Object.keys(render.elements)).toEqual(["stack", "raw", "raw.1", "raw.2", "raw.3"]);
+        expect(render.elements.raw).toEqual({
+            type: "switch",
+            props: {},
+            slots: { compact: ["raw.1"], regular: ["raw.2"] },
+        });
+        expect(render.elements["raw.3"]?.props).toEqual({
+            file: "a.png",
+            width: 1600,
+            height: 1067,
+            thumbhash: "AAAA",
+            alt: "A",
+            role: "figure",
+        });
+        expect(validateGenUiRenderDocument(render)).toEqual([]);
+    });
+
+    it("names a raw image among the document's pictures by its prop path", () => {
+        expect(
+            genUiImageSources(
+                documentOf({
+                    genui: 1,
+                    root: {
+                        type: "raw",
+                        root: {
+                            type: "box",
+                            children: [{ type: "image", props: { file: "a.png", alt: "A" } }],
+                        },
+                    },
+                }),
+            ),
+        ).toEqual([{ path: "root<raw>.root<box>.children[0]<image>.props.file", src: "a.png" }]);
+    });
+});
+
 describe("inline Markdown", () => {
     it("parses strong, emphasis, code, and links into spans", () => {
         expect(
@@ -389,6 +476,79 @@ describe("charts", () => {
                 ],
             }).legend?.map((row) => row.color),
         ).toEqual(["brown", 2]);
+    });
+
+    it("writes numbers by style, decimals and currency", () => {
+        expect(formatChartNumber(1_240_000, { style: "full" })).toBe("1,240,000");
+        expect(formatChartNumber(1234.567, { style: "full", decimals: 2 })).toBe("1,234.57");
+        expect(formatChartNumber(0.253, { style: "percent" })).toBe("25.3%");
+        expect(formatChartNumber(0.07, { style: "percent", decimals: 0 })).toBe("7%");
+        expect(formatChartNumber(1_234_567, { decimals: 2 })).toBe("1.23M");
+        expect(formatChartNumber(-1200, { currency: "EUR" })).toBe("-€1.2k");
+        expect(formatChartNumber(5, { prefix: "~", currency: "CHF", suffix: "/h" })).toBe(
+            "~CHF 5/h",
+        );
+    });
+
+    it("widens the axis to yMin and yMax but never cuts a value off", () => {
+        const chart = (yMin: number, yMax: number) =>
+            compileGenUiChart({
+                kind: "line",
+                labels: ["a", "b"],
+                series: [{ name: "s", values: [40, 60] }],
+                yMin,
+                yMax,
+            }).y;
+        expect(chart(0, 100)).toMatchObject({ min: 0, max: 100 });
+        expect(chart(50, 55)).toMatchObject({ min: 40, max: 60 });
+    });
+
+    it("draws about eight category labels past 24, keeping every value", () => {
+        const labels = Array.from({ length: 120 }, (_, index) => `m${String(index)}`);
+        const chart = compileGenUiChart({
+            kind: "area",
+            labels,
+            series: [{ name: "s", values: labels.map((_, index) => index) }],
+        });
+        expect(chart.x.filter((label) => label !== "")).toEqual(
+            labels.filter((_, index) => index % 15 === 0),
+        );
+        expect(chart.series[0]?.values).toHaveLength(120);
+        expect(chart.summary).toContain("m119 119");
+    });
+
+    it("draws an hbar as rows of label, value and a bar of its share", () => {
+        const render = compile(
+            documentOf({
+                genui: 1,
+                root: {
+                    type: "chart",
+                    kind: "hbar",
+                    labels: ["worker", "api", "idle"],
+                    series: [{ name: "p95", values: [400, 100], color: "teal" }],
+                    format: { suffix: " ms" },
+                    yMax: 800,
+                },
+            }),
+        );
+        expect(render.elements.chart).toEqual({
+            type: "box",
+            props: { gap: "items" },
+            children: ["chart.0", "chart.1", "chart.2"],
+        });
+        expect(render.elements["chart.0.value"]?.props).toEqual({
+            spans: [{ text: "400 ms" }],
+            role: "detail",
+            align: "end",
+        });
+        expect(
+            ["chart.0.bar", "chart.1.bar", "chart.2.bar"].map((key) => render.elements[key]?.props),
+        ).toEqual([
+            { value: 0.5, tone: "teal" },
+            { value: 0.125, tone: "teal" },
+            { value: 0, tone: "teal" },
+        ]);
+        expect(render.elements["chart.2.value"]?.props.spans).toEqual([{ text: "no value" }]);
     });
 
     it("draws a donut's positive slices with its total and summary", () => {

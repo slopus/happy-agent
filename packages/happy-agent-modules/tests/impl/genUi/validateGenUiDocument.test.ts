@@ -250,4 +250,93 @@ describe("the Gen UI validator", () => {
         expect(errorsOf("{")[0]).toMatch(/^document: not JSON/);
         expect(errorsOf([])).toEqual(["document: expected object"]);
     });
+
+    it("holds each kind of chart to its labels, format, bounds and values", () => {
+        const chart = (props: Record<string, unknown>) => ({
+            genui: 1,
+            root: {
+                type: "chart",
+                kind: "line",
+                labels: ["a", "b"],
+                series: [{ name: "s", values: [1, 2] }],
+                ...props,
+            },
+        });
+        const labels = (count: number) => Array.from({ length: count }, (_, i) => String(i));
+        expect(validateGenUiDocument(JSON.stringify(chart({ labels: labels(120) }))).ok).toBe(true);
+        expect(errorsOf(chart({ labels: labels(121) }))).toContain(
+            "root<chart>.labels: 121 items, allowed 1..120",
+        );
+        expect(errorsOf(chart({ kind: "bar", labels: labels(37) }))).toEqual([
+            "root<chart>.labels: a bar chart takes at most 36 labels",
+        ]);
+        expect(errorsOf(chart({ kind: "donut", labels: labels(25) }))).toEqual([
+            "root<chart>.labels: a donut chart takes at most 24 labels",
+        ]);
+        expect(errorsOf(chart({ format: { decimals: 1.5 } }))).toEqual([
+            "root<chart>.format.decimals: must be a whole number from 0 to 4",
+        ]);
+        expect(errorsOf(chart({ yMin: 5, yMax: 5 }))).toEqual([
+            "root<chart>.yMin: must be below yMax",
+        ]);
+        expect(
+            errorsOf(chart({ kind: "hbar", series: [{ name: "s", values: [1, -2] }], yMax: 0 })),
+        ).toEqual([
+            "root<chart>.series[0].values[1]: an hbar chart takes no negative values",
+            "root<chart>.yMax: must be above 0 for an hbar chart",
+        ]);
+    });
+
+    it("takes a diff as a unified diff or as before and after, within its limits", () => {
+        const diff = (props: Record<string, unknown>) => ({
+            genui: 1,
+            root: { type: "diff", ...props },
+        });
+        expect(validateGenUiDocument(JSON.stringify(diff({ diff: "@@ -1 +1 @@" }))).ok).toBe(true);
+        expect(errorsOf(diff({ diff: "x", before: "a", after: "b" }))).toEqual([
+            "root<diff>: give either diff, or before and after, not both",
+        ]);
+        expect(errorsOf(diff({ before: "a" }))).toEqual([
+            "root<diff>: needs diff, or both before and after",
+        ]);
+        expect(errorsOf(diff({ before: "a\n".repeat(2001), after: "", context: 21 }))).toEqual([
+            "root<diff>.before: more than 2000 lines; give the change as diff",
+            "root<diff>.context: must be a whole number from 0 to 20",
+        ]);
+    });
+
+    it("checks a raw tree against the render catalog, element by element", () => {
+        const raw = (root: unknown) => ({ genui: 1, root: { type: "raw", root } });
+        expect(errorsOf(raw({ type: "box", children: [{ type: "panel" }] }))).toEqual([
+            'root<raw>.root<box>.children[0]: unknown render primitive "panel"',
+        ]);
+        expect(
+            errorsOf(raw({ type: "text", props: { spans: [] }, children: [], extra: 1 })),
+        ).toEqual(
+            expect.arrayContaining([
+                "root<raw>.root<text>.extra: unknown property",
+                "root<raw>.root<text>.props.spans: 0 items, allowed 1..any",
+                "root<raw>.root<text>: text takes no children",
+            ]),
+        );
+        expect(
+            errorsOf(
+                raw({ type: "image", props: { file: "a.png", alt: "A", width: 10, viewer: {} } }),
+            ),
+        ).toEqual([
+            "root<raw>.root<image>.props.width: filled in by the server from the picture; leave it out",
+            "root<raw>.root<image>.props.viewer: not available in raw",
+        ]);
+        expect(errorsOf(raw({ type: "switch", props: {}, slots: { wide: [] } }))).toEqual([
+            "root<raw>.root<switch>.slots.wide: switch has no such slot",
+        ]);
+        let deep: unknown = { type: "bar", props: { value: 1 } };
+        for (let depth = 0; depth < 16; depth += 1)
+            deep = { type: "box", props: {}, children: [deep] };
+        expect(errorsOf(raw(deep)).at(-1)).toMatch(/: nested deeper than 16$/);
+        const many = Array.from({ length: 400 }, () => ({ type: "bar", props: { value: 1 } }));
+        expect(errorsOf(raw({ type: "box", props: {}, children: many }))).toEqual([
+            "root<raw>.root: more than 400 elements",
+        ]);
+    });
 });

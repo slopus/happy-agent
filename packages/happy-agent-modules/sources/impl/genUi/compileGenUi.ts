@@ -1,9 +1,12 @@
 import {
     compileGenUiChart,
+    formatChartNumber,
     type GenUiChartProps,
     type GenUiColorName,
 } from "./compileGenUiChart.js";
+import { genUiRawImages, type RawElement } from "./genUiRaw.js";
 import { parseInlineMarkdown, type GenUiSpan } from "./parseInlineMarkdown.js";
+import { unifiedDiff } from "./unifiedDiff.js";
 import type { GenUiDocument, GenUiNode } from "./validateGenUiDocument.js";
 
 /**
@@ -91,6 +94,7 @@ export function genUiImageSources(
     const sources = [];
     for (const { node, path } of walkGenUi(document)) {
         if (node.type === "image") sources.push({ path: `${path}.src`, src: node.src as string });
+        if (node.type === "raw") sources.push(...genUiRawImages(node.root, path));
         if (node.type === "gallery" || node.type === "list") {
             const items = node.items as readonly { image?: Image }[];
             items.forEach((item, index) => {
@@ -505,14 +509,48 @@ export function compileGenUi(
             }
             case "chart": {
                 const { caption, ...chart } = props as GenUiChartProps & { caption?: string };
-                if (caption === undefined) {
-                    return add(key, "plot", { ...compileGenUiChart(chart) });
+                const draw = (at: string) =>
+                    chart.kind === "hbar"
+                        ? lowerHbar(at, chart)
+                        : add(at, "plot", { ...compileGenUiChart({ ...chart, kind: chart.kind }) });
+                // Axis titles belong to a plot; an hbar has none.
+                const yTitle = chart.kind === "hbar" ? undefined : chart.yTitle;
+                const xTitle = chart.kind === "hbar" ? undefined : chart.xTitle;
+                if (caption === undefined && yTitle === undefined && xTitle === undefined) {
+                    return draw(key);
                 }
                 return box(key, { gap: "labeled" }, [
-                    add(`${key}.plot`, "plot", { ...compileGenUiChart(chart) }),
-                    text(`${key}.caption`, caption, "note"),
+                    ...(yTitle === undefined ? [] : [text(`${key}.yTitle`, yTitle, "note")]),
+                    draw(`${key}.plot`),
+                    ...(xTitle === undefined
+                        ? []
+                        : [text(`${key}.xTitle`, xTitle, "note", { align: "end" })]),
+                    ...(caption === undefined ? [] : [text(`${key}.caption`, caption, "note")]),
                 ]);
             }
+            case "diff": {
+                const diff = props as {
+                    diff?: string;
+                    before?: string;
+                    after?: string;
+                    file?: string;
+                    context?: number;
+                };
+                const shown =
+                    diff.diff ??
+                    unifiedDiff(diff.before ?? "", diff.after ?? "", diff.context ?? 3);
+                if (shown === undefined) {
+                    return text(
+                        key,
+                        diff.file === undefined ? "No changes." : `No changes to ${diff.file}.`,
+                        "note",
+                        { tone: "muted" },
+                    );
+                }
+                return add(key, "code", { text: shown, language: "diff", title: diff.file });
+            }
+            case "raw":
+                return lowerRaw(key, node.root as RawElement);
             case "table":
                 return lowerTable(key, props as TableProps);
             case "list":
@@ -696,6 +734,83 @@ export function compileGenUi(
             default:
                 throw new Error(`Gen UI has no lowering for ${node.type}.`);
         }
+    };
+
+    /**
+     * A horizontal bar chart: per label, its name and formatted value on a line and a bar of the
+     * value's share of the largest, or of `yMax`, in the series' colour or the accent.
+     */
+    const lowerHbar = (key: string, chart: GenUiChartProps): string => {
+        const series = chart.series[0];
+        const values = chart.labels.map((_, index) => series?.values[index]);
+        const largest = Math.max(
+            values.reduce<number>((most, value) => Math.max(most, value ?? 0), 0),
+            chart.yMax ?? 0,
+        );
+        const tone = series?.color ?? "accent";
+        return box(
+            key,
+            { gap: "items" },
+            chart.labels.map((label, index) => {
+                const at = `${key}.${String(index)}`;
+                const value = values[index];
+                const shown =
+                    value === undefined ? "no value" : formatChartNumber(value, chart.format);
+                const share =
+                    value !== undefined && largest > 0
+                        ? Math.min(1e4, Math.max(0, Math.round((value / largest) * 1e4))) / 1e4
+                        : 0;
+                return box(at, { gap: "labeled" }, [
+                    box(
+                        `${at}.line`,
+                        { direction: "row", gap: "inline", align: "baseline", justify: "between" },
+                        [
+                            text(`${at}.label`, label, "label"),
+                            text(`${at}.value`, shown, "detail", { align: "end" }),
+                        ],
+                    ),
+                    add(`${at}.bar`, "bar", { value: share, tone }),
+                ]);
+            }),
+        );
+    };
+
+    /**
+     * A `raw` tree, element by element: its root keyed `key` and every element below it
+     * `key.N`, numbered in document order, each passed through as written but for an `image`,
+     * whose `file` becomes the stored picture it names, measured.
+     */
+    const lowerRaw = (key: string, root: RawElement): string => {
+        let next = 0;
+        const childKey = () => {
+            next += 1;
+            return `${key}.${String(next)}`;
+        };
+        const lowerElement = (at: string, element: RawElement): string => {
+            let props: Readonly<Record<string, unknown>> = element.props ?? {};
+            if (element.type === "image") {
+                const { file, ...rest } = props;
+                const stored = images.get(file as string);
+                if (stored === undefined)
+                    throw new Error(`The image ${String(file)} was not resolved.`);
+                props = {
+                    file: stored.file,
+                    width: stored.width,
+                    height: stored.height,
+                    thumbhash: stored.thumbhash,
+                    ...rest,
+                };
+            }
+            const children = element.children?.map((child) => lowerElement(childKey(), child));
+            const slots = Object.entries(element.slots ?? {}).map(
+                ([slot, elements]) =>
+                    [slot, elements.map((child) => lowerElement(childKey(), child))] as const,
+            );
+            add(at, element.type, props, children);
+            if (slots.length > 0) out[at] = { ...out[at]!, slots: Object.fromEntries(slots) };
+            return at;
+        };
+        return lowerElement(key, root);
     };
 
     const lowerSwitch = (key: string, compact: string, regular: string): string => {

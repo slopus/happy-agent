@@ -1,0 +1,197 @@
+{
+  "genui": 1,
+  "fallback": "Latency by service: worker is slowest at 410 ms p95. Uptime over 60 days stayed between 85% and 98%.",
+  "root": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "chart",
+        "kind": "hbar",
+        "labels": [
+          "worker",
+          "api",
+          "web"
+        ],
+        "series": [
+          {
+            "name": "p95 latency",
+            "values": [
+              410,
+              182,
+              96
+            ]
+          }
+        ],
+        "format": {
+          "suffix": " ms",
+          "style": "full"
+        },
+        "caption": "Last 24 hours."
+      },
+      {
+        "type": "chart",
+        "kind": "line",
+        "labels": [
+          "Nov 1",
+          "Nov 2",
+          "Nov 3",
+          "Nov 4",
+          "Nov 5",
+          "Nov 6",
+          "Nov 7",
+          "Nov 8",
+          "Nov 9",
+          "Nov 10",
+          "Nov 11",
+          "Nov 12",
+          "Nov 13",
+          "Nov 14",
+          "Nov 15",
+          "Nov 16",
+          "Nov 17",
+          "Nov 18",
+          "Nov 19",
+          "Nov 20",
+          "Nov 21",
+          "Nov 22",
+          "Nov 23",
+          "Nov 24",
+          "Nov 25",
+          "Nov 26",
+          "Nov 27",
+          "Nov 28",
+          "Nov 29",
+          "Nov 30",
+          "Dec 1",
+          "Dec 2",
+          "Dec 3",
+          "Dec 4",
+          "Dec 5",
+          "Dec 6",
+          "Dec 7",
+          "Dec 8",
+          "Dec 9",
+          "Dec 10",
+          "Dec 11",
+          "Dec 12",
+          "Dec 13",
+          "Dec 14",
+          "Dec 15",
+          "Dec 16",
+          "Dec 17",
+          "Dec 18",
+          "Dec 19",
+          "Dec 20",
+          "Dec 21",
+          "Dec 22",
+          "Dec 23",
+          "Dec 24",
+          "Dec 25",
+          "Dec 26",
+          "Dec 27",
+          "Dec 28",
+          "Dec 29",
+          "Dec 30"
+        ],
+        "series": [
+          {
+            "name": "Uptime",
+            "values": [
+              0.9,
+              0.9111,
+              0.9219,
+              0.9318,
+              0.9407,
+              0.9481,
+              0.9538,
+              0.9577,
+              0.9596,
+              0.9595,
+              0.9575,
+              0.9536,
+              0.9482,
+              0.9414,
+              0.9335,
+              0.9251,
+              0.9163,
+              0.9076,
+              0.8995,
+              0.8922,
+              0.8862,
+              0.8816,
+              0.8788,
+              0.8779,
+              0.879,
+              0.8821,
+              0.887,
+              0.8938,
+              0.902,
+              0.9116,
+              0.922,
+              0.933,
+              0.9442,
+              0.9552,
+              0.9655,
+              0.9748,
+              0.9829,
+              0.9893,
+              0.994,
+              0.9967,
+              0.9975,
+              0.9962,
+              0.9931,
+              0.9883,
+              0.982,
+              0.9746,
+              0.9663,
+              0.9576,
+              0.9489,
+              0.9405,
+              0.9328,
+              0.9262,
+              0.921,
+              0.9175,
+              0.9158,
+              0.916,
+              0.9182,
+              0.9224,
+              0.9285,
+              0.9361
+            ]
+          }
+        ],
+        "format": {
+          "style": "percent",
+          "decimals": 0
+        },
+        "yMin": 0.8,
+        "yMax": 1,
+        "yTitle": "Uptime",
+        "xTitle": "Day"
+      },
+      {
+        "type": "chart",
+        "kind": "bar",
+        "labels": [
+          "Q1",
+          "Q2",
+          "Q3"
+        ],
+        "series": [
+          {
+            "name": "Revenue",
+            "values": [
+              1240000,
+              1385000,
+              1512500
+            ]
+          }
+        ],
+        "format": {
+          "style": "full",
+          "currency": "EUR"
+        }
+      }
+    ]
+  }
+}

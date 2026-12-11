@@ -1119,8 +1119,45 @@
         },
         {
           "type": "object",
+          "title": "diff",
+          "description": "A change to a text file: a unified diff, or the text before and after.",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "diff"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "diff": {
+              "type": "string",
+              "description": "A unified diff (`@@ -1,3 +1,4 @@` hunks, lines starting with ` `, `-` or `+`), shown as written. Give either this or `before` and `after`."
+            },
+            "before": {
+              "type": "string",
+              "description": "The text before the change. With `after`, the diff is computed for you."
+            },
+            "after": {
+              "type": "string",
+              "description": "The text after the change."
+            },
+            "file": {
+              "type": "string",
+              "description": "File name or path, shown in the header (`src/app.ts`)."
+            },
+            "context": {
+              "type": "number",
+              "description": "With `before` and `after`: unchanged lines kept around each change, 0–20."
+            }
+          }
+        },
+        {
+          "type": "object",
           "title": "chart",
-          "description": "A line, area, bar or donut chart.",
+          "description": "A line, area, bar, horizontal bar or donut chart.",
           "additionalProperties": false,
           "required": [
             "type",
@@ -1140,9 +1177,10 @@
                 "line",
                 "area",
                 "bar",
+                "hbar",
                 "donut"
               ],
-              "description": "Chart type."
+              "description": "Chart type. `hbar` is a bar chart with horizontal bars, one row per label."
             },
             "labels": {
               "type": "array",
@@ -1150,8 +1188,8 @@
                 "type": "string"
               },
               "minItems": 1,
-              "maxItems": 24,
-              "description": "X categories in order, or slice names for a donut."
+              "maxItems": 120,
+              "description": "X categories in order, or slice or row names for a donut or `hbar`. Line and area take up to 120, bar 36, `hbar` and donut 24."
             },
             "series": {
               "type": "array",
@@ -1168,12 +1206,12 @@
                       "type": "number"
                     },
                     "minItems": 1,
-                    "maxItems": 24,
+                    "maxItems": 120,
                     "description": "One value per label."
                   },
                   "color": {
                     "$ref": "#/$defs/color",
-                    "description": "Colour of this series, for telling series apart. Without it the series takes the shared chart palette in order. A donut ignores it."
+                    "description": "Colour of this series, for telling series apart. Without it the series takes the shared chart palette in order. A donut ignores it; an `hbar` draws its bars in it, or in the accent colour without it."
                   },
                   "emphasis": {
                     "type": "boolean",
@@ -1188,7 +1226,7 @@
               },
               "minItems": 1,
               "maxItems": 6,
-              "description": "One or more series. A donut uses only the first."
+              "description": "One or more series. A donut and an `hbar` use only the first."
             },
             "format": {
               "type": "object",
@@ -1200,6 +1238,34 @@
                 "suffix": {
                   "type": "string",
                   "description": "Put after every number, including any space (` ms`, `%`)."
+                },
+                "style": {
+                  "enum": [
+                    "compact",
+                    "full",
+                    "percent"
+                  ],
+                  "description": "`compact` abbreviates with k, M and B (`1.2M`); `full` writes every digit with thousands separators (`1,240,000`); `percent` takes values as fractions and writes them as percentages (0.253 is `25.3%`)."
+                },
+                "decimals": {
+                  "type": "number",
+                  "description": "The most digits after the decimal point, 0–4. Trailing zeros are dropped. Default 1 for `compact` and `percent`, 0 for `full`."
+                },
+                "currency": {
+                  "enum": [
+                    "USD",
+                    "EUR",
+                    "GBP",
+                    "JPY",
+                    "CNY",
+                    "INR",
+                    "KRW",
+                    "BRL",
+                    "CAD",
+                    "AUD",
+                    "CHF"
+                  ],
+                  "description": "Writes the currency's symbol before every number, after any `prefix` (`$`, `€`, `£`, `¥`, `₹`, `₩`, `R$`, `CA$`, `A$`, `CHF `)."
                 }
               },
               "additionalProperties": false,
@@ -1208,6 +1274,22 @@
             "stacked": {
               "type": "boolean",
               "description": "Stack series (bar and area only)."
+            },
+            "yMin": {
+              "type": "number",
+              "description": "Bottom of the value axis. Values below it still widen the axis, so nothing is cut off. Line, area and bar."
+            },
+            "yMax": {
+              "type": "number",
+              "description": "Top of the value axis, or for an `hbar` the value of a full-width bar. Values above it still widen the axis. Line, area, bar and `hbar`."
+            },
+            "xTitle": {
+              "type": "string",
+              "description": "Title of the category axis, under the chart (`Week`). Line, area and bar."
+            },
+            "yTitle": {
+              "type": "string",
+              "description": "Title of the value axis, above the chart (`Requests per second`). Line, area and bar."
             },
             "totalLabel": {
               "type": "string",
@@ -1304,7 +1386,7 @@
                 }
               },
               "minItems": 0,
-              "maxItems": 30,
+              "maxItems": 100,
               "description": "One object per row, keyed by column `key`. A cell is a string, or `{ text, tone }` for a badge or a tinted value."
             },
             "caption": {
@@ -1671,6 +1753,27 @@
                 "chips"
               ],
               "description": "`list`: full-width rows with descriptions. `chips`: compact buttons that wrap."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "title": "raw",
+          "description": "Render primitives written directly, for what no other component can show.",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "root"
+          ],
+          "properties": {
+            "type": {
+              "const": "raw"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "root": {
+              "description": "One render element, nested: `{ \"type\": <primitive>, \"props\": { … }, \"children\": [ … ], \"slots\": { \"compact\": [ … ], \"regular\": [ … ] } }`. Its primitives, props and values are those of the render catalog (`render/catalog.json`, `RENDER.md`)."
             }
           }
         }

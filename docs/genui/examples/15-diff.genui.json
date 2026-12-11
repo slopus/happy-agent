@@ -1,0 +1,33 @@
+{
+  "genui": 1,
+  "fallback": "Two changes to the retry settings: retries go from 3 to 5 in src/config.ts, and the README says so.",
+  "root": {
+    "type": "card",
+    "title": "Retry settings",
+    "subtitle": "2 files changed",
+    "icon": "code",
+    "children": [
+      {
+        "type": "diff",
+        "file": "src/config.ts",
+        "before": "export const retries = 3;\nexport const timeout = 30;\nexport const backoff = \"linear\";\n",
+        "after": "export const retries = 5;\nexport const timeout = 30;\nexport const backoff = \"exponential\";\n"
+      },
+      {
+        "type": "diff",
+        "file": "README.md",
+        "diff": "@@ -12,3 +12,3 @@\n ## Retries\n-Requests are retried 3 times.\n+Requests are retried 5 times, backing off exponentially.\n"
+      }
+    ],
+    "actions": [
+      {
+        "type": "button",
+        "label": "Open the pull request",
+        "action": {
+          "type": "open",
+          "url": "happy://artifacts/a1b2c3d4e5f6?version=2"
+        }
+      }
+    ]
+  }
+}
