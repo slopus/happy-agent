@@ -632,6 +632,7 @@ export class McpModule implements AgentModule {
                 path,
                 name,
                 server,
+                this.#runners.paths(runnerId),
                 await this.#workspaceMachine(runnerId),
             );
             return await this.#reconcileWorkspace(ctx, workspace, { recheck: true });
@@ -652,7 +653,7 @@ export class McpModule implements AgentModule {
         const workspace = this.#agentWorkspaces.get(agentId);
         if (workspace === undefined) return undefined;
         const { path, runnerId } = parseWorkspaceKey(workspace);
-        const file = this.#config.workspaceMcpConfigPath(path);
+        const file = this.#config.workspaceMcpConfigPath(path, this.#runners.paths(runnerId));
         return runnerId === undefined
             ? file
             : `${file} on the runner ${this.#runners.displayName(runnerId)}`;
@@ -2264,6 +2265,7 @@ export class McpModule implements AgentModule {
         const { path, runnerId } = parseWorkspaceKey(workspace);
         return await this.#config.readWorkspaceMcpServers(
             path,
+            this.#runners.paths(runnerId),
             await this.#workspaceMachine(runnerId),
         );
     }

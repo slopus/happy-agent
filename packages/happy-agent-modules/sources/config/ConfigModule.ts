@@ -20,7 +20,16 @@ import {
     writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+    delimiter,
+    dirname,
+    isAbsolute,
+    join,
+    relative,
+    resolve,
+    sep,
+    type PlatformPath,
+} from "node:path";
 
 import type {
     AgentModel,
@@ -4565,9 +4574,10 @@ export class ConfigModule implements AgentModule {
      */
     async readWorkspaceMcpServers(
         workspacePath: string,
+        paths: PlatformPath,
         machine?: Compute,
     ): Promise<HappyAgentConfigValues["mcpServers"]> {
-        const path = this.workspaceMcpConfigPath(workspacePath);
+        const path = this.workspaceMcpConfigPath(workspacePath, paths);
         if (machine === undefined) return await readMcpConfigurationFile(path);
         let text: string;
         try {
@@ -4586,11 +4596,11 @@ export class ConfigModule implements AgentModule {
     }
 
     /** The MCP catalog of a workspace or of a bot's or task's folder: `mcp.toml` at its root. */
-    workspaceMcpConfigPath(workspacePath: string): string {
+    workspaceMcpConfigPath(workspacePath: string, paths: PlatformPath): string {
         if (workspacePath.length === 0 || workspacePath.length > MAX_PATH_LENGTH) {
             throw new Error("Workspace path is invalid.");
         }
-        return join(resolve(workspacePath), "mcp.toml");
+        return paths.join(paths.resolve(workspacePath), "mcp.toml");
     }
 
     /**
@@ -4603,13 +4613,14 @@ export class ConfigModule implements AgentModule {
         workspacePath: string,
         name: string,
         server: HappyAgentConfigValues["mcpServers"][string] | undefined,
+        paths: PlatformPath,
         machine?: Compute,
     ): Promise<HappyAgentConfigValues["mcpServers"]> {
         if (name.length === 0 || name.length > 128) throw new Error("MCP server name is invalid.");
-        const path = this.workspaceMcpConfigPath(workspacePath);
+        const path = this.workspaceMcpConfigPath(workspacePath, paths);
         return await this.#mcpLock.runInLock(ctx, async () => {
             const current = structuredClone(
-                await this.readWorkspaceMcpServers(workspacePath, machine),
+                await this.readWorkspaceMcpServers(workspacePath, paths, machine),
             ) as Record<string, unknown>;
             if (server === undefined) delete current[name];
             else current[name] = structuredClone(server);
