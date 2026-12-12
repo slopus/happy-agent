@@ -59,6 +59,25 @@ cannot tell what it is, simplify it.
 
 The grid is for checking only. Never upload a picture with the grid on it.
 
+### The grid in pixels
+
+Enough to draw it again exactly, at 1024 × 1024. Coordinates are in pixels from the top-left
+corner, x to the right and y down; the centre is (512, 512). Every guide is the one pink,
+`#FF1F8E` (255, 31, 142); everywhere else the image is fully transparent (alpha 0).
+
+| # | Guide | Geometry | Opacity |
+| --- | --- | --- | --- |
+| 1 | Edge | A band 12 px wide inside each side: x < 12, x ≥ 1012, y < 12 or y ≥ 1012. | 100% |
+| 2 | Circle | Centre (512, 512), a ring from radius 502 to 512, 10 px wide, touching the edges. | 100% |
+| 3 | Rounded square | The canvas outline, 1024 px square with corners of radius 256, drawn as a ring 8 px wide on its inside. | 100% |
+| 4 | Safe zone | Centre (512, 512), a ring from radius 406 to 414 (820 px across, 80% of the side). Dashed: 16 px on, 10 px off, measured along radius 410, starting at 3 o'clock and running clockwise. | 100% |
+| 5 | Online dot | Centre (912, 912), a ring from radius 109 to 115 (224 px across, touching the right and bottom edges). Dashed: 16 px on, 11 px off, measured along radius 112, from 3 o'clock clockwise. | 100% |
+| 6 | Centre lines | x from 510 to 514 and y from 510 to 514, each 4 px wide, edge to edge. | 60% (alpha 153) |
+| 7 | Thirds | x = 341.3 and x = 682.7, y = 341.3 and y = 682.7, each 3 px wide, edge to edge. Dashed: 14 px on, 10 px off, from the top or left edge. | 45% (alpha 115) |
+
+Where guides overlap, the first in the table wins. The edges are smoothed by sampling each
+pixel 4 × 4 times and averaging the opacity of the samples.
+
 ## Generating one
 
 When you generate the picture, ask for what the rules say: a square image, the background
