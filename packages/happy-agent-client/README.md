@@ -717,6 +717,11 @@ unchanged. Metadata-only updates preserve `live`, while file mutations on live a
 Use `create_artifact` with `type: "html"` and `url` for live pages. Keep reading legacy `page`
 presentations in history.
 
+Message images arrive as inline base64 `data` or, on a cluster, a `blob` digest. When an image
+with a digest comes into view, call `getMessageImage(agentId, messageId, block.blob)` for its PNG
+bytes. Pass `{ ifNoneMatch: etag }` to reuse a cached copy when the result is `null`. Reading
+history never fetches these images automatically. `sendMessage()` always takes inline image data.
+
 `MessageMode.account` is optional server-resolved provenance only in configuration/error execution
 snapshots, not an account selector. It is absent from user-message/composer modes and drafts.
 `null` means unestablished; a known account has an opaque local ID and optional human-readable label.

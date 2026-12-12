@@ -17,7 +17,7 @@ import type {
     AttachmentResponse,
 } from "./protocol/attachments.js";
 import type { MediaChunkResponse, MediaReadQuery, MediaResponse } from "./protocol/media.js";
-import type { Media } from "./protocol/media.js";
+import { mediaIdSchema, type Media } from "./protocol/media.js";
 import { fileUpload } from "./fileUpload.js";
 import type {
     ArtifactFileContent,
@@ -4575,6 +4575,24 @@ export class HappyAgentClient {
                 limit: query.limit,
                 omitToolData: query.omitToolData,
             },
+            signal: options.signal,
+        });
+    }
+
+    /** A cluster message's PNG bytes, or `null` when `ifNoneMatch` still matches. */
+    async getMessageImage(
+        agentId: Cuid2,
+        messageId: Cuid2,
+        blob: string,
+        options: ConditionalRequestOptions = {},
+    ): Promise<BinaryContent | null> {
+        if (!Value.Check(mediaIdSchema, blob)) {
+            throw new Error("The message image digest is invalid.");
+        }
+        return await this.#binary({
+            method: "GET",
+            path: `v0/agents/${encodeURIComponent(agentId)}/messages/${encodeURIComponent(messageId)}/images/${blob}`,
+            ifNoneMatch: options.ifNoneMatch,
             signal: options.signal,
         });
     }

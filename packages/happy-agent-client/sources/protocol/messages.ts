@@ -878,13 +878,26 @@ export interface TextBlock {
     text: string;
 }
 
-/** An image travelling inline with the message. */
-export interface ImageBlock {
-    type: "image";
-    mimeType: string;
-    /** Base64 image bytes, travelling inline. */
-    data: string;
-}
+/** Base64 bytes on uploads and in responses from daemons and older clusters. */
+export const inlineImageBlockSchema = Type.Object({
+    type: Type.Literal("image"),
+    mimeType: Type.String(),
+    data: Type.String(),
+    blob: Type.Optional(Type.Never()),
+});
+export type InlineImageBlock = Static<typeof inlineImageBlockSchema>;
+
+/** A cluster can supply a digest for getMessageImage instead of inline bytes. */
+export const imageBlockSchema = Type.Union([
+    inlineImageBlockSchema,
+    Type.Object({
+        type: Type.Literal("image"),
+        mimeType: Type.Literal("image/png"),
+        blob: mediaIdSchema,
+        data: Type.Optional(Type.Never()),
+    }),
+]);
+export type ImageBlock = Static<typeof imageBlockSchema>;
 
 /** The model's thinking summary, when the provider surfaces one. */
 export interface ReasoningBlock {
@@ -1129,7 +1142,7 @@ export interface SendMessageRequest {
      * Optional rich blocks accompanying the text. Image bytes travel inline; a `file` block names
      * an attachment uploaded beforehand, to a daemon reporting `capabilities.attachments`.
      */
-    content?: MessageBlock[];
+    content?: (Exclude<MessageBlock, ImageBlock> | InlineImageBlock)[];
     /** Retired compatibility field, accepted and ignored by current daemons. */
     quickReply?: unknown;
     /** Defaults to `"queue"`. On an idle agent the two are identical. */

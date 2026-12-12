@@ -9037,7 +9037,11 @@ absent, archived, cannot authenticate, or cannot perform the repair.
 
 - `text` — `{ "type": "text", "text": "..." }`
 - `configuration` — the before/after execution snapshot described above, only in a service message.
-- `image` — `{ "type": "image", "mimeType": "...", "data": "<base64>" }`
+- `image` — `{ "type": "image", "mimeType": "...", "data": "<base64>" }` for uploads, daemon
+  responses and older cluster responses. A cluster may instead return
+  `{ "type": "image", "mimeType": "image/png", "blob": "<sha256>" }` in history, pending messages,
+  send responses and live events. `blob` is the SHA-256 of the PNG bytes as 64 lowercase hexadecimal
+  characters. Fetch those bytes only when needed using the message image route below.
 - `file` — a file a person attached to their message, only in a user message, as described under
   Attachments. It names the attachment and describes it; its bytes are never in the block.
 - `tool_call_request` — an explicit request in a user message for Agent Base to execute one
@@ -10416,8 +10420,8 @@ Request:
 - `content` — optional rich blocks accompanying the text: text, `file` blocks, inline images, and
   at most one `tool_call_request`. A file is uploaded as media first and then named by a `file`
   block, as described under "Sending attachments", so its bytes never travel in the message. An
-  `image` block still carries its bytes **inline**, base64 in the block, exactly as they later
-  appear in history. A tool-call request is retained on the pending and accepted user message,
+  `image` block always carries its bytes **inline** as base64 in the request, even when a cluster
+  returns a `blob` reference. A tool-call request is retained on the pending and accepted user message,
   but Base executes it only after acceptance at the same safe boundary where that message would
   otherwise reach inference.
 - `delivery` — optional, default `"queue"`. `"queue"` waits behind the current run; `"steer"`
@@ -10570,6 +10574,16 @@ Pending queue and steering messages are deliberately absent here: they are curre
 not pageable accepted history. The agent bootstrap endpoint returns their complete oldest-first
 snapshot. When one is accepted it appears in its run, announced atomically by `run.started` or
 `run.boundary` with its assigned `runId`.
+
+### `GET /v0/agents/:agentId/messages/:messageId/images/:blob`
+
+Only a cluster serves this route. Authenticate with the same bearer token used to read the
+conversation. The caller must have access to the agent and `blob` must match a top-level `image`
+block on that agent's message. A missing message or image, or a digest that does not match that
+message, returns `404`. Tool call images continue to use their media or artifact routes.
+
+A successful download returns `200` with the PNG bytes, `Content-Type: image/png`, private cache
+control and the quoted digest as `ETag`. A matching `If-None-Match` returns `304` without a body.
 
 ### `GET /v0/agents/:agentId/tool-calls/:toolCallId/media/:index`
 
