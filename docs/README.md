@@ -100,6 +100,7 @@ Read these in whatever order your task demands; each page stands alone.
 | [happy.md](happy.md)                                       | The Happy family: encrypted remote access to agents with Happy, the collaborative desktop workspace of Happy 2, how each connects to Happy Agent, and what an agent should know when driven through them.                                                        |
 | [GENUI.md](GENUI.md)                                       | Gen UI cards: the native cards, stats, charts, tables, diffs and choices `gen_ui` shows in your reply. Which component fits, actions and links, chart options, `raw` render primitives, the names it knows, limits and examples. Read it before your first card. |
 | [genui/](genui/README.md)                                  | Gen UI: native components a model writes as JSON in a `gen_ui` artifact or a `.genui.json` vault file, drawn by Happy clients. Read [USAGE.md](genui/USAGE.md) before writing one.                                                                               |
+| [avatars.md](avatars.md)                                   | How to make an avatar for a bot, a node, a Surface or a plugin icon: a 1024-pixel square filled edge to edge, shown small and big, cut to a circle or a rounded square, and a pink grid to lay over it and check.                                                |
 
 Installed releases also include `API.md` beside these pages. It is the authoritative Happy Agent
 HTTP, event-stream, WebSocket, and tunnel contract; in this source checkout it lives at
