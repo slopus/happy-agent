@@ -802,7 +802,15 @@ interface SessionRunRequest {
     structuredOutput?: SessionStructuredOutput;
 }
 
-type SessionReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+type SessionReasoningEffort =
+    | "off"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "persistent";
 
 type SessionServiceTier = string;
 
@@ -816,6 +824,10 @@ Providers map `effort` onto whatever their protocol supports. A service tier is 
 provider-owned identifier at the shared session boundary: the selected provider validates it
 against its own typed schema and maps it onto its own wire contract. Omitting `serviceTier` selects
 ordinary provider behavior.
+
+On native Codex GPT-6.3 Astra, `"persistent"` selects `reasoning.effort = "disabled"` on the
+wire. The caller supplies the persistent-mode instructions and time reminders. Bedrock does
+not support this mode. A Codex CLI harness instead receives `"persistent"` directly.
 
 Codex accepts `"priority"` (Fast) and `"ultrafast"` (Ultrafast); omit the tier for Regular.
 Ultrafast requires a supported model such as GPT-6 Astra and an eligible account and region.

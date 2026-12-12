@@ -24,7 +24,9 @@ export function createOpenAIResponseRequest(options: {
     const effort =
         options.effort === undefined || !capabilities.reasoning
             ? undefined
-            : toOpenAIReasoningEffort(options.effort);
+            : options.effort === "persistent"
+              ? persistentEffort(options.model)
+              : toOpenAIReasoningEffort(options.effort);
     return {
         model: options.model,
         input: toOpenAIResponseInput(options.context),
@@ -67,4 +69,13 @@ export function createOpenAIResponseRequest(options: {
                       : { include: ["reasoning.encrypted_content" as const] }),
               }),
     } as ResponseCreateParamsStreaming;
+}
+
+// Codex maps this harness mode to a wire value the generated OpenAI SDK does not list.
+// Bedrock has a distinct qualified wire model ID even when it resells the same model.
+function persistentEffort(model: string): "disabled" {
+    if (model !== "gpt-6.3-astra") {
+        throw new Error("Persistent mode requires native Codex GPT-6.3 Astra.");
+    }
+    return "disabled";
 }

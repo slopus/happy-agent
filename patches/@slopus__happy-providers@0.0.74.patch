@@ -1,0 +1,113 @@
+diff --git a/dist/core/SessionRunRequest.d.ts b/dist/core/SessionRunRequest.d.ts
+index 4a29ec4b25698b8bcfdeda2dc950af5fdb893a65..9da0d325bf4564e1dca353eaf3f0ac64d7d2d3be 100644
+--- a/dist/core/SessionRunRequest.d.ts
++++ b/dist/core/SessionRunRequest.d.ts
+@@ -1,6 +1,6 @@
+ import type { SessionContext } from "../core/SessionContext.js";
+ import type { TSchema } from "@sinclair/typebox";
+-export type SessionReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
++export type SessionReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "persistent";
+ /**
+  * Opaque provider-owned service-tier identifier.
+  *
+diff --git a/dist/protocol/anthropic/createAnthropicRequest.js b/dist/protocol/anthropic/createAnthropicRequest.js
+index e3ca6bdf6f71cc5ee0f205d462fdc958bf8b002d..b5e19080f488bc62a4fac5fa1a2b9c822c219050 100644
+--- a/dist/protocol/anthropic/createAnthropicRequest.js
++++ b/dist/protocol/anthropic/createAnthropicRequest.js
+@@ -84,6 +84,8 @@ export function createAnthropicRequest(options) {
+     };
+ }
+ function resolveEffort(effort) {
++    if (effort === "persistent")
++        throw new Error("Anthropic does not support persistent mode.");
+     if (effort === undefined)
+         return "high";
+     if (effort === "off" || effort === "minimal")
+diff --git a/dist/protocol/responses/createOpenAIResponseRequest.js b/dist/protocol/responses/createOpenAIResponseRequest.js
+index acaf9437d8c598988fff3c7cc97ccbe71830abed..549569a9f91b08981a2556fd486f46b9b009303d 100644
+--- a/dist/protocol/responses/createOpenAIResponseRequest.js
++++ b/dist/protocol/responses/createOpenAIResponseRequest.js
+@@ -6,7 +6,9 @@ export function createOpenAIResponseRequest(options) {
+     const capabilities = options.capabilities ?? OPENAI_RESPONSES_CAPABILITIES;
+     const effort = options.effort === undefined || !capabilities.reasoning
+         ? undefined
+-        : toOpenAIReasoningEffort(options.effort);
++        : options.effort === "persistent"
++            ? persistentEffort(options.model)
++            : toOpenAIReasoningEffort(options.effort);
+     return {
+         model: options.model,
+         input: toOpenAIResponseInput(options.context),
+@@ -50,4 +52,12 @@ export function createOpenAIResponseRequest(options) {
+             }),
+     };
+ }
++// Codex maps this harness mode to a wire value the generated OpenAI SDK does not list.
++// Bedrock has a distinct qualified wire model ID even when it resells the same model.
++function persistentEffort(model) {
++    if (model !== "gpt-6.3-astra") {
++        throw new Error("Persistent mode requires native Codex GPT-6.3 Astra.");
++    }
++    return "disabled";
++}
+ //# sourceMappingURL=createOpenAIResponseRequest.js.map
+\ No newline at end of file
+diff --git a/dist/vendors/claude/impl/toClaudeSdkOptions.js b/dist/vendors/claude/impl/toClaudeSdkOptions.js
+index b5fd9df81f6964c86a9062b234244c6d4a503b15..e3dec093a6a47d07cbc38ba604ac13b1b8cc0874 100644
+--- a/dist/vendors/claude/impl/toClaudeSdkOptions.js
++++ b/dist/vendors/claude/impl/toClaudeSdkOptions.js
+@@ -231,6 +231,8 @@ function thinkingOptions(effort) {
+     // no thinking configuration of its own when the caller states no preference.
+     if (effort === undefined)
+         return {};
++    if (effort === "persistent")
++        throw new Error("Claude does not support persistent mode.");
+     if (effort === "off")
+         return { thinking: { type: "disabled" } };
+     const sdkEffort = effort === "minimal"
+diff --git a/dist/vendors/foreignAgents/ForeignAgent.js b/dist/vendors/foreignAgents/ForeignAgent.js
+index 716eac2ff1668f08eb497e90b2d9d26389197a59..a1ed955758ddc2fd23ffae9fbeaafddfbd4884dd 100644
+--- a/dist/vendors/foreignAgents/ForeignAgent.js
++++ b/dist/vendors/foreignAgents/ForeignAgent.js
+@@ -32,6 +32,9 @@ export function foreignModelsWithEfforts(prefix, values, shape) {
+     return values.map(({ value, name, meta }) => {
+         const offered = Array.isArray(meta?.["efforts"]) ? meta["efforts"] : [];
+         const efforts = HAPPY_EFFORTS.filter((effort) => offered.includes(effort));
++        if (prefix === "codex-cli" && value === "gpt-6.3-astra" && offered.includes("persistent")) {
++            efforts.push("persistent");
++        }
+         const effortLevels = efforts.length === 0 ? ["medium"] : efforts;
+         const preferred = meta?.["defaultEffort"];
+         const defaultEffort = effortLevels.find((effort) => effort === preferred) ??
+diff --git a/dist/vendors/foreignAgents/codexCliAgent.js b/dist/vendors/foreignAgents/codexCliAgent.js
+index b94af27488cb70df31feae7eed3c370f9183b439..f2ae156e2f2c876626e074b0e6771df1a8977c6a 100644
+--- a/dist/vendors/foreignAgents/codexCliAgent.js
++++ b/dist/vendors/foreignAgents/codexCliAgent.js
+@@ -3,6 +3,9 @@ import { codexAppServerConnect } from "../../vendors/codexAppServer/codexAppServ
+ import { codexAppServerLaunch } from "../../vendors/codexAppServer/resolveCodexExecutable.js";
+ import { getCodexModelProperties } from "../../vendors/codex/impl/getCodexModelProperties.js";
+ const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
++function efforts(name) {
++    return name === "gpt-6.3-astra" ? [...EFFORTS, "persistent"] : EFFORTS;
++}
+ const models = [
+     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
+     model("gpt-6.3-astra", "Codex · GPT-6.3 Astra", "high"),
+@@ -38,7 +41,7 @@ export const codexCliAgent = {
+                 return [];
+             return [
+                 { configId: "model", value: name },
+-                ...(effort === undefined || !EFFORTS.includes(effort)
++                ...(effort === undefined || !efforts(name).some((level) => level === effort)
+                     ? []
+                     : [{ configId: "reasoning_effort", value: effort }]),
+             ];
+@@ -67,7 +70,7 @@ function model(name, label, defaultEffort) {
+     return {
+         id: `codex-cli/${name}`,
+         name: label,
+-        effortLevels: EFFORTS,
++        effortLevels: efforts(name),
+         defaultEffort,
+         contextWindow: getCodexModelProperties(name)?.contextWindow ?? 272_000,
+     };

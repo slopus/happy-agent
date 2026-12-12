@@ -18,6 +18,7 @@ import type { AgentsMdSnapshot } from "./AgentsMd.js";
 import { AgentsMdInstructions } from "./impl/agentsMdInstructions.js";
 import { assembleEnvironmentPrompt } from "./impl/assembleEnvironmentPrompt.js";
 import { systemPromptForModel } from "./impl/systemPromptForModel.js";
+import { persistentModeNotifications } from "./impl/persistentMode.js";
 import {
     DEFAULT_SYSTEM_PROMPT_IDENTITY,
     systemPromptIdentitySchema,
@@ -204,6 +205,8 @@ export class SystemPromptModule implements AgentModule {
     }
 
     readonly #hooks: AgentModuleHooks = {
+        systemNotificationsTransact: persistentModeNotifications,
+
         instructions: (ctx: Context, scope: AgentModuleScope): Promise<string> =>
             this.#instructions(ctx, scope),
 

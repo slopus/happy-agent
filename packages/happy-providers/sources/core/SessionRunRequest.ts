@@ -8,7 +8,8 @@ export type SessionReasoningEffort =
     | "medium"
     | "high"
     | "xhigh"
-    | "max";
+    | "max"
+    | "persistent";
 
 /**
  * Opaque provider-owned service-tier identifier.

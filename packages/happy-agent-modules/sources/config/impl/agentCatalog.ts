@@ -237,8 +237,15 @@ const CATALOG: readonly CuratedAgentModel[] = [
     // both 6.2 models, so neither predecessor becomes opt-in.
     model("codex", "openai/gpt-6.2-sol", "GPT-6.2 Sol", ALL_BUT_OFF, "high", ["priority"]),
     // Codex lists GPT-6.3 Astra first. GPT-6.2 Astra stays listed because only it offers
-    // Ultrafast. Like Terra, omit upstream's "ultra" and "persistent" from Happy's effort surface.
-    model("codex", "openai/gpt-6.3-astra", "GPT-6.3 Astra", ALL_BUT_OFF, "high", ["priority"]),
+    // Ultrafast. Persistent is available on native Codex only.
+    model(
+        "codex",
+        "openai/gpt-6.3-astra",
+        "GPT-6.3 Astra",
+        [...ALL_BUT_OFF, "persistent"],
+        "high",
+        ["priority"],
+    ),
     model("codex", "openai/gpt-6.2-astra", "GPT-6.2 Astra", ALL_BUT_OFF, "high", ["priority"]),
     model("codex", "openai/gpt-6.1-sol", "GPT-6.1 Sol", ALL_BUT_OFF, "high", ["priority"]),
     // Same source as MODEL_CONTEXTS: low by default, Fast=priority (1.5x speed).
@@ -297,7 +304,11 @@ const BEDROCK_CATALOG: readonly CuratedAgentModel[] = [
     ...CATALOG.filter((candidate) => BEDROCK_RESOLD_MODEL_IDS.has(candidate.id)).map(
         (candidate) => {
             const { serviceTiers: _unsupported, optIn: _nativeOnly, ...rest } = candidate;
-            return { ...rest, providerId: "bedrock" };
+            return {
+                ...rest,
+                providerId: "bedrock",
+                effortLevels: rest.effortLevels.filter((effort) => effort !== "persistent"),
+            };
         },
     ),
     model("bedrock", "openai/gpt-5.4", "GPT-5.4", ["off", "low", "medium", "high", "xhigh"]),

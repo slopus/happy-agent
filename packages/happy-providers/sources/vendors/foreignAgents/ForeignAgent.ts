@@ -119,6 +119,9 @@ export function foreignModelsWithEfforts(
     return values.map(({ value, name, meta }) => {
         const offered = Array.isArray(meta?.["efforts"]) ? (meta["efforts"] as unknown[]) : [];
         const efforts = HAPPY_EFFORTS.filter((effort) => offered.includes(effort));
+        if (prefix === "codex-cli" && value === "gpt-6.3-astra" && offered.includes("persistent")) {
+            efforts.push("persistent");
+        }
         const effortLevels = efforts.length === 0 ? (["medium"] as const) : efforts;
         const preferred = meta?.["defaultEffort"];
         const defaultEffort =

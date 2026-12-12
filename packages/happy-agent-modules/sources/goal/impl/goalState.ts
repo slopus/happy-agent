@@ -14,10 +14,7 @@ import { assertSessionGoalSemantics } from "./goalValidation.js";
 
 export const GOAL_KEY = "goal";
 export const GOAL_FAILURE_COUNT_KEY = "failureCount";
-export const GOAL_LAST_INFERENCE_KEY = "lastInference";
-export const GOAL_CONTINUATION_ID_KEY = "continuationId";
 export const GOAL_LIFECYCLE_KEY = "lifecycle";
-export const GOAL_OBSERVED_LIFECYCLE_ID_KEY = "observedLifecycleId";
 
 export const goalLifecycleStateSchema = Type.Object(
     {

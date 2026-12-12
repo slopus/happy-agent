@@ -3,7 +3,6 @@ import { agentDatabaseRows } from "@slopus/happy-agent-base";
 import { describe, expect, it } from "vitest";
 
 import { GoalModule } from "../../sources/goal/GoalModule.js";
-import { GOAL_LAST_INFERENCE_KEY } from "../../sources/goal/impl/goalState.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
 import { resolveModuleHooks } from "../support/moduleHooks.js";
 import { recordingAgents } from "./recordingAgents.js";
@@ -60,7 +59,7 @@ describe("GoalModule", () => {
         }
     });
 
-    it("uses call.id for lifecycle identity and leaves durable completion to transactional tools", async () => {
+    it("preserves caller-supplied lifecycle identity without exposing tools or continuing work", async () => {
         const test = goalTestModule("goal-transactional-tool-test");
         await test.database.ready;
         const agents = recordingAgents();
@@ -84,23 +83,13 @@ describe("GoalModule", () => {
             expect(JSON.parse(rows[0]?.value_json ?? "null")).toMatchObject({
                 id: "call-cuid2",
             });
-
-            const tools = await hooks.tools!(test.database.context, {
-                agent: { id: "agent-tool" },
-            } as never);
-            expect(
-                tools.map((tool) => [
-                    tool.name,
-                    tool.durable,
-                    tool.reloadable ?? false,
-                    tool.transactional,
-                ]),
-            ).toEqual([
-                ["create_goal", true, false, true],
-                ["get_goal", true, true, true],
-                ["update_goal", true, false, true],
-                ["clear_goal", true, false, true],
-            ]);
+            expect(hooks.tools).toBeUndefined();
+            expect(hooks.afterAgentLoop).toBeUndefined();
+            await test.module.changeGoalStatus(test.database.context, "agent-tool", "paused");
+            await test.module.changeGoalStatus(test.database.context, "agent-tool", "active");
+            await test.module.clearGoal(test.database.context, "agent-tool");
+            expect(agents.wakes).toEqual([]);
+            expect(agents.aborts).toEqual([]);
         } finally {
             test.database.close();
         }
@@ -151,58 +140,6 @@ describe("GoalModule", () => {
             ).resolves.toMatchObject({ objective: "second" });
         } finally {
             test.database.close();
-        }
-    });
-
-    it("pauses an active goal after a failed turn and after archival", async () => {
-        const module = new GoalModule();
-        const database = moduleDatabase(module.migrations, "goal-auto-pause-test");
-        await database.ready;
-        const agents = recordingAgents();
-        const hooks = await resolveModuleHooks(database.context, module, agents.ref);
-        const runValues = new Map<string, unknown>();
-        const runKV = {
-            read: async (_ctx: unknown, key: string) => runValues.get(key),
-            write: async (_ctx: unknown, key: string, value: unknown) => {
-                runValues.set(key, value);
-            },
-            delete: async (_ctx: unknown, key: string) => {
-                runValues.delete(key);
-            },
-        };
-        try {
-            await module.setGoal(database.context, "agent-failed", "ship it");
-            runValues.set(GOAL_LAST_INFERENCE_KEY, { state: "error" });
-            await hooks.afterTurnTransact!(
-                database.context,
-                {
-                    agent: { id: "agent-failed" },
-                    runKV,
-                } as never,
-                {
-                    loopId: "loop",
-                    turnId: "turn",
-                    contextTokens: undefined,
-                    aborted: false,
-                },
-            );
-            await expect(module.goal(database.context, "agent-failed")).resolves.toMatchObject({
-                status: "paused",
-            });
-            // The turn already ended, so there is nothing left to abort.
-            expect(agents.aborts).toEqual([]);
-
-            await module.setGoal(database.context, "agent-archived", "archive me");
-            await hooks.agentArchivedTransact!(database.context, { sharedKV: {} } as never, {
-                id: "agent-archived",
-                metadata: undefined,
-            });
-            await expect(module.goal(database.context, "agent-archived")).resolves.toMatchObject({
-                status: "paused",
-            });
-            expect(agents.aborts).toEqual([]);
-        } finally {
-            database.close();
         }
     });
 });

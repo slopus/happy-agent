@@ -266,6 +266,7 @@ const effortSchema = Type.Union([
     Type.Literal("high"),
     Type.Literal("xhigh"),
     Type.Literal("max"),
+    Type.Literal("persistent"),
     Type.Literal("ultra"),
     configStringSchema,
 ]);

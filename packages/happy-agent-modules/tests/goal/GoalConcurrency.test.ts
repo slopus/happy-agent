@@ -55,14 +55,12 @@ describe("Goal concurrent public mutations", () => {
         const agents = recordingAgents();
         module.beforeStart(database.context, agents.ref);
         try {
-            // Activated from outside the agent, so each new lifecycle is visible as a wake.
             const results = await Promise.allSettled([
                 module.setGoal(database.context, "agent-a", "same"),
                 module.setGoal(database.context, "agent-a", "same"),
             ]);
             expect(results.every((result) => result.status === "fulfilled")).toBe(true);
-            // One lifecycle, so one wake: the retry observed the first caller's committed goal.
-            expect(agents.wakes).toHaveLength(1);
+            expect(agents.wakes).toEqual([]);
             await expect(module.goal(database.context, "agent-a")).resolves.toMatchObject({
                 objective: "same",
                 status: "active",

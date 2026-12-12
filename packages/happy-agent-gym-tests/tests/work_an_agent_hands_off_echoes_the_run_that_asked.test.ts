@@ -30,12 +30,8 @@ const agentOf = (event: GymAgentEvent): unknown =>
 
 /**
  * A gym whose default agent makes the hand-off's one tool call when it invokes the review skill.
- * `later` scripts every other turn; by default each simply answers.
  */
-async function handingOff(
-    handOff: HandOff,
-    later?: (request: GymInferenceRequest) => GymTurn | undefined,
-): Promise<AgentGym> {
+async function handingOff(handOff: HandOff): Promise<AgentGym> {
     const gym: AgentGym = await createAgentGym({
         files: { ".agents/skills/review/SKILL.md": SKILL },
         inference: (request: GymInferenceRequest): GymTurn => {
@@ -59,7 +55,7 @@ async function handingOff(
                     ],
                 };
             }
-            return later?.(request) ?? { content: [{ text: "done", type: "text" }] };
+            return { content: [{ text: "done", type: "text" }] };
         },
     });
     running.add(gym);
@@ -138,36 +134,6 @@ describe("work one agent hands to another", () => {
         await reviewTagged(gym);
 
         expect(await strayEchoes(gym, await finishedRun(gym, task.agent.id))).toEqual([]);
-        expect(gym.errors).toEqual([]);
-    }, 60_000);
-
-    it("echoes, in a goal's continuation, the run that set the goal", async () => {
-        const gym = await handingOff(
-            { name: "create_goal", arguments: { objective: "Finish the review." } },
-            (request) =>
-                JSON.stringify(request.messages).includes("goalcomplete")
-                    ? undefined
-                    : request.sessionId === gym.defaultSessionId &&
-                        JSON.stringify(request.messages).includes(
-                            "Continue working toward the active goal.",
-                        )
-                      ? {
-                            content: [
-                                {
-                                    arguments: { status: "complete" },
-                                    callId: "goalcomplete",
-                                    name: "update_goal",
-                                    type: "tool_call",
-                                },
-                            ],
-                        }
-                      : undefined,
-        );
-        const reviewRunId = await reviewTagged(gym);
-
-        const continuationRunId = await finishedRun(gym, gym.defaultSessionId, reviewRunId);
-        expect(continuationRunId).not.toBe(reviewRunId);
-        expect(await strayEchoes(gym, continuationRunId)).toEqual([]);
         expect(gym.errors).toEqual([]);
     }, 60_000);
 

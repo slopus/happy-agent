@@ -137,7 +137,6 @@ A command that outlives its timeout is not killed. It keeps running and comes ba
 Tool capabilities:
 - Read the agent's durable conversation and tool history.
 - Read and update the user's presence and availability.
-- Create, inspect, update, and clear persistent long-running goals.
 - Inspect agent token and timing usage.
 - Read the local profile for remote deployment.
 - Read live host CPU, GPU, memory, disk, and process usage.

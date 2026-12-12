@@ -4,17 +4,13 @@
     "auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -146,17 +142,13 @@
     "auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -295,17 +287,13 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -759,9 +747,9 @@
         "get_mcp_prompt"
       ],
       "changed": [
-        "create_task.6778bf8de36b",
-        "create_agent.1dbb017ddd9a",
-        "create_subtask.e577aa19ac80"
+        "create_task.5b0e3a8b0aac",
+        "create_agent.bd083ca7cd30",
+        "create_subtask.bfce489b337a"
       ],
       "removed": []
     },
@@ -784,9 +772,9 @@
         "view_image"
       ],
       "changed": [
-        "create_task.6778bf8de36b",
-        "create_agent.1dbb017ddd9a",
-        "create_subtask.e577aa19ac80",
+        "create_task.5b0e3a8b0aac",
+        "create_agent.bd083ca7cd30",
+        "create_subtask.bfce489b337a",
         "claude_web_search.830360a9e2af",
         "codex_web_search.530404edeba4"
       ],
@@ -812,10 +800,6 @@
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -999,17 +983,13 @@
     "team.auto_review": {
       "added": [],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1145,17 +1125,13 @@
     "team.auto_review.ask_parent": {
       "added": [],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1302,17 +1278,13 @@
         "ask_parent"
       ],
       "changed": [
-        "read_agent_history.d804ec882ab1"
+        "read_agent_history.fe891ac95d8e"
       ],
       "removed": [
         "ToolSearch",
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",
@@ -1620,10 +1592,6 @@
         "get_presence",
         "list_presences",
         "set_presence",
-        "create_goal",
-        "get_goal",
-        "update_goal",
-        "clear_goal",
         "get_usage",
         "get_agent_tree_usage",
         "read_system_monitor",

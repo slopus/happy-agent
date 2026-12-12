@@ -120,6 +120,7 @@ export function createAnthropicRequest(options: {
 function resolveEffort(
     effort: SessionReasoningEffort | undefined,
 ): "low" | "medium" | "high" | "xhigh" | "max" {
+    if (effort === "persistent") throw new Error("Anthropic does not support persistent mode.");
     if (effort === undefined) return "high";
     if (effort === "off" || effort === "minimal") return "low";
     return effort;

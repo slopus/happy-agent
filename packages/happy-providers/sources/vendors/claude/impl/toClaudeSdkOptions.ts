@@ -298,6 +298,7 @@ function thinkingOptions(
     // Left to the SDK, which already thinks adaptively; the capture shows the native client sends
     // no thinking configuration of its own when the caller states no preference.
     if (effort === undefined) return {};
+    if (effort === "persistent") throw new Error("Claude does not support persistent mode.");
     if (effort === "off") return { thinking: { type: "disabled" } };
     const sdkEffort =
         effort === "minimal"

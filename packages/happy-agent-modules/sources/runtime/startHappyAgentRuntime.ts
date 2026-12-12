@@ -727,7 +727,7 @@ export async function startHappyAgentRuntime(
             surfaces,
             runners,
         );
-        const goal = new GoalModule(history);
+        const goal = new GoalModule();
         const exportedBots = new ExportedBotsModule(
             config,
             bots,

@@ -140,12 +140,8 @@ export {
 } from "./events/index.js";
 export { createUuidV7Factory } from "./events/index.js";
 
-// Goal: long-running work the agent keeps pursuing until it is complete or blocked.
-export {
-    GoalModule,
-    FAILED_TURNS_BEFORE_BLOCKED,
-    GOAL_OUTPUT_CHARACTERS,
-} from "./goal/GoalModule.js";
+// Goal: durable records and events for module callers.
+export { GoalModule, FAILED_TURNS_BEFORE_BLOCKED } from "./goal/GoalModule.js";
 export {
     goalEventSchema,
     goalContextSchema,
@@ -154,10 +150,6 @@ export {
     type GoalEventListener,
     type GoalUnsubscribe,
 } from "./goal/GoalEvent.js";
-export { createGoalTool } from "./goal/tools/create_goal.js";
-export { clearGoalTool } from "./goal/tools/clear_goal.js";
-export { getGoalTool } from "./goal/tools/get_goal.js";
-export { updateGoalTool } from "./goal/tools/update_goal.js";
 export {
     goalAgentIdSchema,
     goalObjectiveSchema,
@@ -174,12 +166,6 @@ export {
     type GoalStatus,
     type SessionGoal,
 } from "./goal/SessionGoal.js";
-export {
-    createGoalContinuationPrompt,
-    goalContinuationPromptSchema,
-    MAX_GOAL_CONTINUATION_PROMPT_CHARS,
-    type GoalContinuationPrompt,
-} from "./goal/impl/createGoalContinuationPrompt.js";
 export { formatGoalForModel } from "./goal/impl/formatGoalForModel.js";
 
 // System prompt: the instructions each model is written for, chosen by the model in force.

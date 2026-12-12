@@ -55,3 +55,11 @@ Discovery used to validate the agent's machine against the host compute's exact 
 agent on a runner or in a container failed every turn with "The compute module returned an
 invalid compute." It now checks only what it calls — a working directory and the filesystem
 reads — because the instructions live wherever the agent's folder actually is.
+
+## Persistent instructions follow the selected effort
+
+Persistent guidance used to be omitted entirely. Putting it into Astra's base template would
+apply it to other efforts and leave it in the cached prompt on a switch. Native GPT-6.3 Astra now
+gets guidance through a developer notice on mode entry and after compaction. The working clock
+survives compaction, renews after twelve hours, and expires with the run. Leaving the mode
+supersedes its guidance. Codex CLI owns its own prompt and clock.

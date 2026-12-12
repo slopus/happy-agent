@@ -44,6 +44,7 @@ const EFFORTS: readonly SessionReasoningEffort[] = [
     "high",
     "xhigh",
     "max",
+    "persistent",
 ];
 
 /** Builds the scripted inference factory when the process runs inside a gym, else nothing. */

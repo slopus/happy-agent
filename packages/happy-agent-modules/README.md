@@ -156,7 +156,7 @@ its public methods, and its storage and event contracts.
 
 | Module                                            | What it adds                                                                                                     |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [Goal](sources/goal/README.md)                    | One durable long-running objective per agent, kept moving until complete, blocked, paused, or cleared.           |
+| [Goal](sources/goal/README.md)                    | Stored objectives and events for module callers. No tools or automatic continuations.                            |
 | [Tasks](sources/tasks/README.md)                  | Persistent owned conversations with dedicated folders, created by bots and rooting their own subtasks.           |
 | [Artifacts](sources/artifacts/README.md)          | A global, versioned catalog of published Markdown and HTML bundles, images, image series, videos, and documents. |
 | [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and messages it asks to be delivered to itself later.                           |

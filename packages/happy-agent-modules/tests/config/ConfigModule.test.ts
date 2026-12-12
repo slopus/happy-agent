@@ -1049,7 +1049,7 @@ describe("ConfigModule", () => {
         ).toMatchObject({
             name: "GPT-6.3 Astra",
             defaultEffort: "high",
-            effortLevels: ["low", "medium", "high", "xhigh", "max"],
+            effortLevels: ["low", "medium", "high", "xhigh", "max", "persistent"],
             serviceTiers: ["priority"],
             hidden: false,
         });
@@ -1061,6 +1061,12 @@ describe("ConfigModule", () => {
             (model) => model.providerId === "bedrock" && model.id === "openai/gpt-6.3-astra",
         );
         expect(bedrock).toMatchObject({ enabled: true, hidden: false });
+        expect(bedrock?.effortLevels).not.toContain("persistent");
+        expect(
+            config.catalog
+                .filter((route) => route.effortLevels.includes("persistent"))
+                .map((route) => route.id),
+        ).toEqual(["openai/gpt-6.3-astra"]);
         expect(bedrock).not.toHaveProperty("serviceTiers");
     });
 

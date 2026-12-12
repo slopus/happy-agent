@@ -11,6 +11,10 @@ import { getCodexModelProperties } from "@/vendors/codex/impl/getCodexModelPrope
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+function efforts(name: string) {
+    return name === "gpt-6.3-astra" ? ([...EFFORTS, "persistent"] as const) : EFFORTS;
+}
+
 const models: readonly ForeignAgentModel[] = [
     model("gpt-6.2-sol", "Codex · GPT-6.2 Sol", "high"),
     model("gpt-6.3-astra", "Codex · GPT-6.3 Astra", "high"),
@@ -51,7 +55,7 @@ export const codexCliAgent: ForeignAgent = {
             if (name === undefined) return [];
             return [
                 { configId: "model", value: name },
-                ...(effort === undefined || !(EFFORTS as readonly string[]).includes(effort)
+                ...(effort === undefined || !efforts(name).some((level) => level === effort)
                     ? []
                     : [{ configId: "reasoning_effort", value: effort }]),
             ];
@@ -86,7 +90,7 @@ function model(
     return {
         id: `codex-cli/${name}`,
         name: label,
-        effortLevels: EFFORTS,
+        effortLevels: efforts(name),
         defaultEffort,
         contextWindow: getCodexModelProperties(name)?.contextWindow ?? 272_000,
     };

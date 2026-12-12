@@ -57,8 +57,9 @@ subscription window with an opt-in 872k maximum, so Happy compacts at 244.8k. Co
 default, but Happy keeps starting on GPT-6.2 Sol until the user decides otherwise, and lists 6.3
 Astra right after it. GPT-6.2 Astra stays listed beside it, not opt-in, because only 6.2 Astra
 offers Ultrafast: the user ruled not to remove it, and 6.3 Astra has no Ultrafast tier. Like
-6.2 Astra it defaults to high effort and offers Fast as `priority`. Codex's `ultra` and
-`persistent` efforts are left out, as Terra leaves out `ultra`.
+6.2 Astra it defaults to high effort and offers Fast as `priority`. Persistent is an explicit
+choice on native Codex and the Codex CLI, excluded from Bedrock even though it resells the same
+model ID. The separate `ultra` effort stays out, as on Terra.
 
 ## Selectable catalogs follow generations
 

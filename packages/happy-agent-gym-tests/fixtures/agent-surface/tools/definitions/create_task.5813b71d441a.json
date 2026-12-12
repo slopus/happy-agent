@@ -38,6 +38,10 @@
           {
             "const": "max",
             "type": "string"
+          },
+          {
+            "const": "persistent",
+            "type": "string"
           }
         ]
       },
