@@ -242,6 +242,11 @@ export const healthResponseSchema = Type.Object({
              */
             viewersPresence: Type.Optional(Type.Boolean()),
             /**
+             * True when the daemon serves the personal browser under `/v0/browser`, under Browser;
+             * offer the browser only then.
+             */
+            browser: Type.Optional(Type.Boolean()),
+            /**
              * True when the daemon serves `POST /v0/artifacts/:artifactId/versions/:number/actions`
              * for `secret` actions and offers `request_secret`; enable `secret` actions only then.
              */

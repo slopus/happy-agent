@@ -412,6 +412,16 @@ import type {
 import { endpointUrl } from "./endpointUrl.js";
 import { readApiError } from "./HappyAgentApiError.js";
 import { EventStreamProtocolError, readEventStream } from "./readEventStream.js";
+import { readBrowserStream } from "./readBrowserStream.js";
+import type {
+    BrowserNewTabRequest,
+    BrowserNewTabResponse,
+    BrowserPromptAnswer,
+    BrowserResponse,
+    BrowserStreamItem,
+    BrowserUpload,
+    BrowserViewerMessage,
+} from "./protocol/browser.js";
 import { watchStreamIdle } from "./watchStreamIdle.js";
 import {
     reconnectingUpdates,
@@ -4028,6 +4038,180 @@ export class HappyAgentClient {
             this.#endpoint,
             `v0/workspaces/${encodeURIComponent(workspaceId)}/terminals/${encodeURIComponent(terminalId)}/attach`,
         );
+    }
+
+    // Browser
+
+    /** `GET /v0/browser` — the personal browser's current state. */
+    async getBrowser(options: RequestOptions = {}): Promise<BrowserResponse> {
+        return await this.#json({ method: "GET", path: "v0/browser", signal: options.signal });
+    }
+
+    /** `POST /v0/browser/start` — starts it headless; a running browser is left as it is. */
+    async startBrowser(options: RequestOptions = {}): Promise<BrowserResponse> {
+        return await this.#browserAction("v0/browser/start", options);
+    }
+
+    /** `POST /v0/browser/stop` — stops it, closing a window open on the computer too. */
+    async stopBrowser(options: RequestOptions = {}): Promise<BrowserResponse> {
+        return await this.#browserAction("v0/browser/stop", options);
+    }
+
+    /** `POST /v0/browser/window` — reopens the same profile as an ordinary window on the computer. */
+    async openBrowserWindow(options: RequestOptions = {}): Promise<BrowserResponse> {
+        return await this.#browserAction("v0/browser/window", options);
+    }
+
+    /** `POST /v0/browser/tabs` */
+    async openBrowserTab(
+        request: BrowserNewTabRequest = {},
+        options: RequestOptions = {},
+    ): Promise<BrowserNewTabResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/browser/tabs",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `DELETE /v0/browser/tabs/:tabId` */
+    async closeBrowserTab(tabId: string, options: RequestOptions = {}): Promise<BrowserResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/browser/tabs/${encodeURIComponent(tabId)}`,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/browser/tabs/:tabId/navigate` — a web address, a host, or search text. */
+    async navigateBrowserTab(
+        tabId: string,
+        url: string,
+        options: RequestOptions = {},
+    ): Promise<BrowserResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/browser/tabs/${encodeURIComponent(tabId)}/navigate`,
+            json: { url },
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/browser/tabs/:tabId/{activate,back,forward,reload,stop}` */
+    async browserTabAction(
+        tabId: string,
+        action: "activate" | "back" | "forward" | "reload" | "stop",
+        options: RequestOptions = {},
+    ): Promise<BrowserResponse> {
+        return await this.#browserAction(
+            `v0/browser/tabs/${encodeURIComponent(tabId)}/${action}`,
+            options,
+        );
+    }
+
+    /** `POST /v0/browser/prompts/:promptId` — the answer must fit the prompt's type. */
+    async answerBrowserPrompt(
+        promptId: string,
+        answer: BrowserPromptAnswer,
+        options: RequestOptions = {},
+    ): Promise<BrowserResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/browser/prompts/${encodeURIComponent(promptId)}`,
+            json: answer,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/browser/uploads` — a file for a page's file chooser, up to 100 MB. */
+    async uploadBrowserFile(
+        file: { name: string; data: BinaryData | Blob; contentType?: string },
+        options: RequestOptions = {},
+    ): Promise<{ upload: BrowserUpload }> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/browser/uploads",
+            query: { name: file.name },
+            binary: {
+                contentType: file.contentType ?? "application/octet-stream",
+                data: file.data,
+            },
+            signal: options.signal,
+        });
+    }
+
+    /** `GET /v0/browser/downloads/:downloadId` — a finished download's bytes. */
+    async downloadBrowserFile(
+        downloadId: string,
+        options: RequestOptions = {},
+    ): Promise<{ fileName: string | null; data: ArrayBuffer }> {
+        const response = await this.#send({
+            method: "GET",
+            path: `v0/browser/downloads/${encodeURIComponent(downloadId)}`,
+            accept: "*/*",
+            signal: options.signal,
+        });
+        const disposition = response.headers.get("content-disposition") ?? "";
+        const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+        return {
+            fileName: encoded === undefined ? null : decodeURIComponent(encoded),
+            data: await response.arrayBuffer(),
+        };
+    }
+
+    /**
+     * `GET /v0/browser/stream` — one viewer, for as long as the iteration runs.
+     *
+     * The first message is `hello`, carrying the `viewerId` that
+     * `sendBrowserMessages` needs. Frames follow as the page paints; acknowledge
+     * each one after drawing it, or the daemon stops sending. Ending the
+     * iteration, or aborting its signal, removes the viewer.
+     */
+    async *streamBrowser(
+        options: RequestOptions & { name?: string } = {},
+    ): AsyncGenerator<BrowserStreamItem> {
+        const response = await this.#send({
+            method: "GET",
+            path: "v0/browser/stream",
+            query: { name: options.name },
+            accept: "application/vnd.happy.browser-stream",
+            signal: options.signal,
+        });
+        if (response.body === null) throw new Error("The browser stream carried no body.");
+        yield* readBrowserStream(response.body);
+    }
+
+    /** `POST /v0/browser/viewers/:viewerId/messages` — up to 64 messages, applied in order. */
+    async sendBrowserMessages(
+        viewerId: string,
+        messages: BrowserViewerMessage[],
+        options: RequestOptions = {},
+    ): Promise<void> {
+        await this.#send({
+            method: "POST",
+            path: `v0/browser/viewers/${encodeURIComponent(viewerId)}/messages`,
+            json: { messages },
+            signal: options.signal,
+        });
+    }
+
+    /**
+     * The URL of `GET /v0/browser/attach`, the WebSocket twin of the browser
+     * stream for clients that hold a WebSocket of their own, such as phones.
+     * Text messages are JSON in both directions; binary messages are frame
+     * packets for `decodeBrowserFramePacket`.
+     */
+    browserAttachUrl(name?: string): string {
+        return endpointUrl(
+            this.#endpoint,
+            "v0/browser/attach",
+            name === undefined ? undefined : { name },
+        );
+    }
+
+    async #browserAction(path: string, options: RequestOptions): Promise<BrowserResponse> {
+        return await this.#json({ method: "POST", path, json: {}, signal: options.signal });
     }
 
     /**

@@ -592,6 +592,10 @@ creation with `400`, and answer vault and vault-upload routes with `404`; client
 vault creation. A vault Surface listed by a daemon a client does not support is left unavailable
 like any unknown type. The `vault.*` events are absent on older compatible daemons.
 
+The personal browser is additive and does not increment the protocol version. Supporting daemons
+report `capabilities.browser: true` from health. Older daemons omit it and answer every
+`/v0/browser` route with `404`; clients then offer no browser.
+
 Search is additive and does not increment the protocol version. Supporting daemons report
 `capabilities.search: true` from health. Older daemons omit it and answer `POST /v0/search` with
 `404`; clients then show local search results only.
@@ -1729,6 +1733,7 @@ Fields:
   described under WebSocket tunnels, and the WebSocket keepalive pings described under Keepalive.
   `artifactCovers: true` advertises artifact `cover` and `summary`, described under Artifacts.
   `search: true` advertises `POST /v0/search`, described under Search.
+  `browser: true` advertises the routes under `/v0/browser`, described under Browser.
   `media: true` advertises the routes under `/v0/media` and `id` on `media` items, described
   under Media.
   `feedSubjectFilter: true` advertises `subjects` on `GET /v0/feed` and
@@ -16263,6 +16268,276 @@ nothing.
 Like `document.presence`, the frame has no SSE `id:` line and no cursor, never enters the event
 journal, and is never replayed. Clients apply frames in arrival order on top of the last `PUT`
 response; the next heartbeat's response repairs any race within 15 seconds.
+
+## Browser
+
+The personal browser is the owner's own Chrome, which the daemon runs on a profile of its own. The
+owner signs in to their accounts in it once and then sees the same live session from every desktop
+and phone. There is one browser per daemon. The daemon owns it, so it keeps running when every
+client window is closed.
+
+**Access.** Every route takes the daemon's bearer token or a paired phone's device token, exactly
+as the other routes do. In team mode only the team owner and the owner's phones may use it; anyone
+else gets `403 forbidden`. Removing a phone closes its viewer streams.
+
+**Which browser.** On macOS the daemon runs the installed Google Chrome. Without Chrome it uses
+Microsoft Edge, Brave, or Chromium. It never downloads a browser. With none of them installed, and
+on Linux and Windows for now, `status` is `"unavailable"` and `message` says what to do. The
+profile lives in `browser/profiles/default` under the Happy home (`HAPPY_HOME_DIR` or `~/.happy`)
+with mode `0700`. Chrome's own password manager and address autofill are turned off in it.
+
+**Lifetime.** The browser runs headless and is drawn by its viewers. Opening a viewer stream starts
+it. Fifteen minutes after the last viewer leaves, it stops. The profile keeps the owner signed in,
+and the open tabs come back on the next start. While any viewer is attached, the daemon keeps a
+Mac from idle sleep; the display may still sleep. When Chrome exits unexpectedly while viewers are
+attached, it is started again, at most five times in a row.
+
+**Window.** Some things cannot be done headless: Google sign-in may refuse it, extensions are
+installed from the Chrome Web Store, and passkeys use Touch ID. `POST /v0/browser/window` stops the
+headless browser and opens the same profile as an ordinary Chrome window on the computer, with no
+automation attached. `status` is then `"window"`. Nothing is streamed, and tab and input operations
+return `409 browser_in_window`. When the person closes that window, the browser goes back to
+headless if a viewer is attached, and to `"stopped"` otherwise. A Chrome window the person already
+has open on this profile is reported the same way.
+
+### The browser object
+
+`GET /v0/browser` and every other browser route answer `{ "browser": Browser }`:
+
+```json
+{
+    "status": "running",
+    "application": { "name": "Google Chrome", "version": "158.0.8127.108" },
+    "revision": 42,
+    "activeTabId": "8C1F2A9E0B7D4C3A9E1F2B3C4D5E6F70",
+    "tabs": [
+        {
+            "id": "8C1F2A9E0B7D4C3A9E1F2B3C4D5E6F70",
+            "url": "https://mail.google.com/mail/u/0/",
+            "title": "Inbox",
+            "loading": false,
+            "faviconUrl": "https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico",
+            "canGoBack": true,
+            "canGoForward": false,
+            "openerId": null
+        }
+    ],
+    "viewers": [
+        { "id": "v1a2b3c4d5e6f7g8h9i0j1k2", "name": "MacBook", "controlling": true },
+        { "id": "v9z8y7x6w5v4u3t2s1r0q9p8", "name": "iPhone", "controlling": false }
+    ],
+    "controllerId": "v1a2b3c4d5e6f7g8h9i0j1k2",
+    "prompts": [],
+    "downloads": [],
+    "crash": null
+}
+```
+
+- `status` — `"stopped"`, `"starting"`, `"running"`, `"window"`, `"stopping"`, or
+  `"unavailable"`, as described above.
+- `application` — the browser in use, or `null` while none has been found.
+- `message` — optional; human-readable status, such as why no browser is available.
+- `revision` — increases with every change. A client drops a snapshot whose revision is older than
+  the one it shows.
+- `activeTabId` — the tab viewers see and input goes to; `null` when the browser is not running.
+- `tabs` — the open tabs in order; empty when the browser is not running. Tab IDs last as long as
+  the Chrome process. `faviconUrl` is the page's declared icon, or `null`. `openerId` names the
+  tab whose page opened this one. Pages opened by `window.open`, such as a "Sign in with Google"
+  popup, become ordinary tabs and are made active at once.
+- `viewers` and `controllerId` — every attached viewer, and the one in control (`null` when none
+  is). The viewer that last sent input or `control` is in control. The page is sized to the
+  controller's viewport, and the browser always presents itself as desktop Chrome, whatever the
+  controller is.
+- `prompts` — native browser UI a viewer cannot see in the picture; see Prompts.
+- `downloads` — the 20 most recent downloads; see Downloads.
+- `crash` — `null`, or `{ "message": "...", "at": 1755400000000, "restarting": true }` after
+  Chrome exited unexpectedly. `restarting` is true while it is being started again, during which
+  `status` is `"starting"`. A successful start or `POST /v0/browser/stop` clears it.
+
+### Lifecycle routes
+
+| Method | Path                  | Body | Answer                                                       |
+| ------ | --------------------- | ---- | ------------------------------------------------------------ |
+| `GET`  | `/v0/browser`         | —    | The current state.                                           |
+| `POST` | `/v0/browser/start`   | `{}` | Starts it headless; a running or windowed browser stays.     |
+| `POST` | `/v0/browser/stop`    | `{}` | Stops it, closing the window on the computer in `"window"`.  |
+| `POST` | `/v0/browser/window`  | `{}` | Reopens the profile as an ordinary window on the computer.   |
+
+The action bodies may be empty or `{}`; any field returns `400 invalid_request`. When no browser is
+installed, or Chrome cannot be started, they return `503 browser_unavailable`.
+
+### Tabs
+
+| Method   | Path                                  | Body                                    |
+| -------- | ------------------------------------- | --------------------------------------- |
+| `POST`   | `/v0/browser/tabs`                    | `{ "url": "...", "activate": true }`    |
+| `DELETE` | `/v0/browser/tabs/:tabId`             | —                                       |
+| `POST`   | `/v0/browser/tabs/:tabId/activate`    | `{}`                                    |
+| `POST`   | `/v0/browser/tabs/:tabId/navigate`    | `{ "url": "..." }`                      |
+| `POST`   | `/v0/browser/tabs/:tabId/back`        | `{}`                                    |
+| `POST`   | `/v0/browser/tabs/:tabId/forward`     | `{}`                                    |
+| `POST`   | `/v0/browser/tabs/:tabId/reload`      | `{}`                                    |
+| `POST`   | `/v0/browser/tabs/:tabId/stop`        | `{}`                                    |
+
+`POST /v0/browser/tabs` answers `{ "tab": Tab, "browser": Browser }`; both of its fields are
+optional, with a blank page and `activate: true` by default. The others answer
+`{ "browser": Browser }`. A tab route starts a stopped browser first. `stop` stops loading.
+
+A `url` is what a person types into an address bar, up to 8,192 characters. An `http:` or `https:`
+URL and `about:blank` open as given. Text that names a host, such as `news.ycombinator.com` or
+`localhost:3000`, opens over HTTPS, or over HTTP for `localhost` and `127.0.0.1`. Anything else
+opens as a Google search. Every other scheme, such as `file:`, `chrome:`, `devtools:`,
+`javascript:`, `data:`, or `view-source:`, returns `400 invalid_request`. An unknown tab returns
+`404 not_found`.
+
+### Prompts
+
+A prompt is native browser UI that viewers cannot see, offered to them instead. Each has an `id`, the
+`tabId` it belongs to, and a `type`:
+
+- `dialog` — a JavaScript `alert`, `confirm`, `prompt`, or `beforeunload`, with `dialog`,
+  `message`, `defaultPrompt` (or `null`), and the page `url`. The page waits for the answer.
+- `select` — a `<select>` was clicked. The browser does not open its popup; the viewer shows the
+  `options` (`index`, `label`, `value`, `disabled`, and optgroup `group` or `null`) and
+  `selectedIndex` (`-1` for none).
+- `file` — a page opened a file chooser. `multiple` says whether it takes several files, and
+  `accept` is the input's `accept` attribute or `null`.
+
+`POST /v0/browser/prompts/:promptId` answers a prompt and removes it:
+
+- dialog: `{ "accept": true, "promptText": "..." }`; `promptText` only for `prompt` dialogs;
+- select: `{ "index": 2 }`, or `{ "index": null }` to leave the choice as it was;
+- file: `{ "uploadIds": ["..."] }` with IDs from `POST /v0/browser/uploads`, or `[]` to choose
+  nothing. A single-file chooser takes the first.
+
+An answer that does not fit the prompt's type, or an option index out of range, returns
+`400 invalid_request`. A prompt that is no longer open, or an unknown upload, returns
+`404 not_found`. Requests to grant a permission, such as location, notifications, camera, or
+microphone, are denied without a prompt.
+
+### Uploads and downloads
+
+`POST /v0/browser/uploads?name=report.pdf` takes the file's bytes as the raw request body, up to
+100 MB, and answers `{ "upload": { "id": "...", "name": "report.pdf", "size": 12345 } }`. The name
+keeps only its last path segment. A larger body returns `413 too_large`, and a missing `name`
+returns `400 invalid_request`. An upload stays available for an hour.
+
+Pages save their downloads into `browser/downloads` under the Happy home. Each download appears in
+`downloads` as `{ "id", "tabId", "fileName", "url", "state", "receivedBytes", "totalBytes" }`,
+where `state` is `"inProgress"`, `"completed"`, or `"canceled"`, and `totalBytes` is `null` while
+unknown. The state is broadcast when a download starts and when it ends, not on every progress
+step. `GET /v0/browser/downloads/:downloadId` answers a completed download's bytes with
+`Content-Disposition: attachment` naming `fileName`; any other download returns `404 not_found`.
+Downloads are kept for a day.
+
+### Viewer streams
+
+A viewer is one desktop panel or phone screen showing the browser. It sees the active tab as a
+stream of JPEG frames sized for its own display, and it drives the browser by sending messages.
+There are two transports, and both carry the same messages with the same flow control. A viewer
+exists exactly as long as its transport stays open. Opening one starts a stopped browser, and
+closing the last one starts the idle countdown.
+
+**Streaming HTTP**, for clients that reach the daemon through an ordinary request proxy such as
+Happy Desktop's:
+
+- `GET /v0/browser/stream?name=MacBook` answers `200` with content type
+  `application/vnd.happy.browser-stream` and does not end on its own. Its body is a sequence of
+  records, `[u8 kind][u32 big-endian length][payload]`. Kind `1` is one daemon message as UTF-8
+  JSON, and kind `2` is one frame packet. Clients skip records of other kinds. Closing the
+  response removes the viewer.
+- `POST /v0/browser/viewers/:viewerId/messages` with `{ "messages": [ ... ] }` delivers up to 64
+  viewer messages, in order, and answers `204`. `viewerId` comes from the stream's `hello`. An
+  unknown or closed viewer returns `404 not_found`, and the body may be up to 2 MiB.
+
+**WebSocket**, for clients that hold one, such as phones: `GET /v0/browser/attach?name=iPhone`
+upgrades to a WebSocket. Each text message is one JSON message, in either direction, and each
+binary message from the daemon is one frame packet. A viewer that sends a binary message is
+closed with `1003`. Text messages may be up to 1 MiB. The socket is pinged like every other daemon
+WebSocket.
+
+The optional `name` labels the viewer for the others, up to 128 characters.
+
+**Frame packets** are `[u32 big-endian header length][header JSON][JPEG]`. The header is:
+
+```json
+{
+    "frameId": 17,
+    "tabId": "8C1F2A9E0B7D4C3A9E1F2B3C4D5E6F70",
+    "width": 2400,
+    "height": 1600,
+    "viewportWidth": 1200,
+    "viewportHeight": 800,
+    "timestamp": 1755400000123
+}
+```
+
+`width` and `height` are the JPEG's pixels. `viewportWidth` and `viewportHeight` are the CSS
+pixels of the page area it shows. `frameId` increases per viewer.
+
+**Flow control.** A viewer acknowledges each frame once it has drawn it. At most two frames are in
+flight to one viewer at a time. Frames painted meanwhile are not queued: only the newest waits, and
+it is sent when an acknowledgement makes room. While every viewer is busy, Chrome itself is asked
+for no new frames. A page that does not change paints nothing and sends nothing; a viewer that
+arrives later gets the last frame as soon as it sends its viewport. A frame not acknowledged within 10 seconds stops counting.
+A transport that falls more than 16 MiB behind is closed.
+
+**Daemon messages:**
+
+- `{ "type": "hello", "protocol": 1, "viewerId": "...", "browser": Browser }` — always first.
+- `{ "type": "browser", "browser": Browser }` — after changes, coalesced over about 30 ms.
+- `{ "type": "focus", "tabId", "editable", "inputType", "inputMode", "autocomplete", "origin" }`
+  — focus moved. `editable` is true when typing now goes into a field, so a phone raises its
+  keyboard. `inputType` is the input's type, such as `"password"`, `"email"`, `"text"`, or
+  `"search"`, or `"textarea"` or `"contenteditable"`, and `null` when nothing editable is focused.
+  `inputMode` and `autocomplete` are the field's attributes or `null`. `origin` is the origin of
+  the frame that holds the field: an iframe's own origin, not the top page's.
+- `{ "type": "clipboard", "requestId": "...", "text": "..." }` — the answer to `copy` or `cut`.
+  It is empty when nothing is selected or the selection is in a password field.
+- `{ "type": "error", "code": "...", "message": "..." }` — a viewer message was refused:
+  `invalid_request` for a malformed message, `browser_in_window` or `browser_unavailable` for input
+  the browser cannot take now, and `input_failed` when Chrome refused it.
+- `{ "type": "ping" }` — every 15 seconds, so proxies keep the stream open.
+
+**Viewer messages:**
+
+- `{ "type": "viewport", "width": 1200, "height": 800, "deviceScaleFactor": 2 }` — the viewer's
+  display area in CSS pixels (100–7680 by 100–4320) and its scale (0.5–4). Send it on open and
+  whenever it changes. Frames are sized for it, and the controller's viewport sizes the page.
+- `{ "type": "ack", "frameId": 17 }` — a frame was drawn.
+- `{ "type": "control" }` — take control without sending input.
+- `{ "type": "mouse", "action": "down", "x": 0.42, "y": 0.18, "button": "left", "clickCount": 1,
+  "modifiers": 0 }` — `action` is `down`, `up`, or `move`. `x` and `y` run from 0 to 1 across the
+  last frame image and map onto the page. `button` is `left` (default for `down` and `up`),
+  `middle`, `right`, or `none`; a long press is a `right` click. A drag is `down`, `move`s, and
+  `up`. `clickCount` defaults to 1.
+- `{ "type": "wheel", "x": 0.5, "y": 0.5, "deltaX": 0, "deltaY": 120, "modifiers": 0 }` — scroll
+  by CSS pixels.
+- `{ "type": "key", "action": "down", "key": "a", "code": "KeyA", "keyCode": 65, "text": "a",
+  "modifiers": 4, "commands": ["selectAll"] }` — one key. `key` and `code` are DOM
+  `KeyboardEvent` values, and `keyCode` the Windows virtual key code. `text` is what the key
+  types; `Enter` types `"\r"` when it is omitted, and keys held with Control or Meta type nothing.
+  On macOS the daemon derives the editing commands, such as `selectAll`, `undo`, `redo`, or
+  `deleteWordBackward`, from `code` and `modifiers` when `commands` is omitted. Copy, cut, and
+  paste shortcuts are not derived: use their messages.
+- `{ "type": "text", "text": "Привет 👋" }` — committed text, inserted as typed. Use it for IME
+  composition results, other alphabets, emoji, dictation, and autocorrect. Up to 256 KiB.
+- `{ "type": "copy", "requestId": "c1" }` and `{ "type": "cut", "requestId": "c2" }` — read the
+  selection, which is removed from an editable field on `cut`; the daemon answers with
+  `clipboard`.
+- `{ "type": "paste", "text": "..." }` — insert the viewer's clipboard text. Up to 256 KiB.
+
+`modifiers` is a bit mask: Alt `1`, Control `2`, Meta (⌘) `4`, Shift `8`. Input always goes to the
+active tab. Any message other than `viewport` and `ack` makes its viewer the controller.
+
+### What the page sees
+
+The headless browser presents itself as the windowed Chrome it is. The User-Agent and its Client
+Hints name Chrome, not HeadlessChrome. `screen` reports the computer's main display, its available
+area, device pixel ratio, and color depth. The window's outer and inner sizes match a real window.
+`navigator.webdriver` is false. Each page gets these before its first script runs, and so do its
+workers. The daemon talks to Chrome only through a private pipe, never a debugging port, and never
+enables the page's script debugger.
 
 ## Live voice sessions
 
