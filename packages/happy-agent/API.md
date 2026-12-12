@@ -9037,10 +9037,13 @@ absent, archived, cannot authenticate, or cannot perform the repair.
 
 - `text` — `{ "type": "text", "text": "..." }`
 - `configuration` — the before/after execution snapshot described above, only in a service message.
-- `image` — `{ "type": "image", "mimeType": "...", "data": "<base64>" }` for uploads, daemon
-  responses and older cluster responses. A cluster may instead return
-  `{ "type": "image", "mimeType": "image/png", "blob": "<sha256>" }` in history, pending messages,
-  send responses and live events. `blob` is the SHA-256 of the PNG bytes as 64 lowercase hexadecimal
+- `image` — `{ "type": "image", "mimeType": "...", "data": "<base64>" }` for uploads and by
+  default in responses. Send `X-Happy-Image-Refs: 1` on history, bootstrap, send, event page and
+  event stream requests (including each SSE reconnect) to let a cluster return
+  `{ "type": "image", "mimeType": "...", "blob": "<sha256>" }` in messages, including pending
+  messages. Without the header the cluster returns inline data. Older servers ignore the header,
+  so clients must accept both forms. The reference carries `image/png`, `image/jpeg`, `image/webp`
+  or `image/gif`. `blob` is the SHA-256 of the image bytes as 64 lowercase hexadecimal
   characters. Fetch those bytes only when needed using the message image route below.
 - `file` — a file a person attached to their message, only in a user message, as described under
   Attachments. It names the attachment and describes it; its bytes are never in the block.
@@ -10582,8 +10585,9 @@ conversation. The caller must have access to the agent and `blob` must match a t
 block on that agent's message. A missing message or image, or a digest that does not match that
 message, returns `404`. Tool call images continue to use their media or artifact routes.
 
-A successful download returns `200` with the PNG bytes, `Content-Type: image/png`, private cache
-control and the quoted digest as `ETag`. A matching `If-None-Match` returns `304` without a body.
+A successful download returns `200` with the image bytes, the block's `mimeType` as `Content-Type`,
+private cache control and the quoted digest as `ETag`. A matching `If-None-Match` returns `304`
+without a body.
 
 ### `GET /v0/agents/:agentId/tool-calls/:toolCallId/media/:index`
 

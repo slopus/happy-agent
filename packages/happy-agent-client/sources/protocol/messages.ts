@@ -892,7 +892,12 @@ export const imageBlockSchema = Type.Union([
     inlineImageBlockSchema,
     Type.Object({
         type: Type.Literal("image"),
-        mimeType: Type.Literal("image/png"),
+        mimeType: Type.Union([
+            Type.Literal("image/png"),
+            Type.Literal("image/jpeg"),
+            Type.Literal("image/webp"),
+            Type.Literal("image/gif"),
+        ]),
         blob: mediaIdSchema,
         data: Type.Optional(Type.Never()),
     }),

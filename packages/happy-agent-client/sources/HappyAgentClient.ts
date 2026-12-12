@@ -481,6 +481,7 @@ interface HttpRequest {
     ifNoneMatch?: string | undefined;
     ifRange?: string | undefined;
     lastEventId?: string | undefined;
+    imageRefs?: boolean;
     signal?: AbortSignal | undefined;
     /** `304` is an answer rather than a failure on the conditional picture routes. */
     allowNotModified?: boolean;
@@ -4530,6 +4531,7 @@ export class HappyAgentClient {
         return await this.#json({
             method: "GET",
             path: `v0/agents/${encodeURIComponent(agentId)}/bootstrap`,
+            imageRefs: true,
             signal: options.signal,
         });
     }
@@ -4550,6 +4552,7 @@ export class HappyAgentClient {
         return await this.#json({
             method: "POST",
             path: `v0/agents/${encodeURIComponent(agentId)}/send`,
+            imageRefs: true,
             json: { ...request, mode: requestedMode(request.mode) },
             signal: options.signal,
         });
@@ -4569,6 +4572,7 @@ export class HappyAgentClient {
         return await this.#json({
             method: "GET",
             path: `v0/agents/${encodeURIComponent(agentId)}/messages`,
+            imageRefs: true,
             query: {
                 before: query.before,
                 after: query.after,
@@ -4579,7 +4583,7 @@ export class HappyAgentClient {
         });
     }
 
-    /** A cluster message's PNG bytes, or `null` when `ifNoneMatch` still matches. */
+    /** A cluster message's image bytes, or `null` when `ifNoneMatch` still matches. */
     async getMessageImage(
         agentId: Cuid2,
         messageId: Cuid2,
@@ -5073,6 +5077,7 @@ export class HappyAgentClient {
         return await this.#json({
             method: "GET",
             path: "v0/events",
+            imageRefs: true,
             query: { after: query.after, until: query.until, limit: query.limit },
             signal: options.signal,
         });
@@ -5092,6 +5097,7 @@ export class HappyAgentClient {
         const response = await this.#send({
             method: "GET",
             path: "v0/events/stream",
+            imageRefs: true,
             query: { after: options.after },
             accept: "text/event-stream",
             lastEventId: options.lastEventId,
@@ -5134,6 +5140,7 @@ export class HappyAgentClient {
         return await this.#json({
             method: "GET",
             path: "v0/bootstrap/desktop",
+            imageRefs: true,
             signal: options.signal,
         });
     }
@@ -5246,6 +5253,7 @@ export class HappyAgentClient {
         if (request.ifNoneMatch !== undefined) headers["if-none-match"] = request.ifNoneMatch;
         if (request.ifRange !== undefined) headers["if-range"] = request.ifRange;
         if (request.lastEventId !== undefined) headers["last-event-id"] = request.lastEventId;
+        if (request.imageRefs) headers["x-happy-image-refs"] = "1";
         if (request.range !== undefined) headers.range = request.range;
         if (request.contentRange !== undefined) headers["content-range"] = request.contentRange;
 

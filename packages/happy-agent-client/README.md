@@ -717,9 +717,11 @@ unchanged. Metadata-only updates preserve `live`, while file mutations on live a
 Use `create_artifact` with `type: "html"` and `url` for live pages. Keep reading legacy `page`
 presentations in history.
 
-Message images arrive as inline base64 `data` or, on a cluster, a `blob` digest. When an image
-with a digest comes into view, call `getMessageImage(agentId, messageId, block.blob)` for its PNG
-bytes. Pass `{ ifNoneMatch: etag }` to reuse a cached copy when the result is `null`. Reading
+The client sends `X-Happy-Image-Refs: 1` on history, bootstrap, send and event requests, including
+live streams. Clusters can return a `blob` digest for PNG, JPEG, WebP and GIF images. Older servers
+ignore the header and return inline base64 `data`, which is also the default for older clients.
+When an image with a digest comes into view, call `getMessageImage(agentId, messageId, block.blob)`
+for its bytes. Pass `{ ifNoneMatch: etag }` to reuse a cached copy when the result is `null`. Reading
 history never fetches these images automatically. `sendMessage()` always takes inline image data.
 
 `MessageMode.account` is optional server-resolved provenance only in configuration/error execution
