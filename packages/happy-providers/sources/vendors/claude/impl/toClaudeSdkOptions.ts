@@ -14,6 +14,10 @@ import type { SessionTool } from "@/core/SessionTool.js";
 import { toLlmParametersSchema } from "@/tools/sanitizeSchema.js";
 import { DEFAULT_INFERENCE_MAX_RETRIES } from "@/core/inferenceRetrySettings.js";
 import type { ClaudeCredential } from "@/vendors/VendorCredential.js";
+import {
+    CLAUDE_CODE_CLIENT_ENTRYPOINT,
+    resolveClaudeSdkClientApp,
+} from "@/vendors/claude/claudeSdkClientIdentity.js";
 import { CLAUDE_SDK_PRIVACY_ENVIRONMENT } from "@/vendors/claude/claudeSdkPrivacyEnvironment.js";
 import { spawnClaudeCodeChild } from "@/vendors/claude/impl/spawnClaudeCodeChild.js";
 
@@ -64,11 +68,13 @@ export function toClaudeSdkOptions(options: {
             ...credentialEnvironment(options.credential),
             ...CLAUDE_SDK_PRIVACY_ENVIRONMENT,
             ...customHeaders(options.env, options.userAgent),
+            CLAUDE_AGENT_SDK_CLIENT_APP: resolveClaudeSdkClientApp(options.env),
             CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: "1",
             CLAUDE_AGENT_SDK_MCP_NO_PREFIX: "1",
             CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
             CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
             CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+            CLAUDE_CODE_ENTRYPOINT: CLAUDE_CODE_CLIENT_ENTRYPOINT,
             CLAUDE_CODE_MAX_RETRIES: String(options.maxRetries ?? DEFAULT_INFERENCE_MAX_RETRIES),
             CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(claudeMcpDescriptionLimit(clientTools)),
             // Match Claude Code's normal one-hour prompt-cache lifetime deterministically.
