@@ -95,22 +95,25 @@ interface BunSubprocess {
     readonly exited: Promise<number>;
     readonly pid: number;
     readonly signalCode: string | null;
+    readonly terminal: BunTerminal;
     kill(signal?: number | string): void;
 }
 
+interface BunTerminalOptions {
+    cols: number;
+    data: (terminal: BunTerminal, data: Uint8Array) => void;
+    name: string;
+    rows: number;
+}
+
 interface BunRuntime {
-    Terminal: new (options: {
-        cols: number;
-        data: (terminal: BunTerminal, data: Uint8Array) => void;
-        name: string;
-        rows: number;
-    }) => BunTerminal;
+    Terminal: new (options: BunTerminalOptions) => BunTerminal;
     spawn(
         command: string[],
         options: {
             cwd: string;
             env: Readonly<Record<string, string | undefined>>;
-            terminal: BunTerminal;
+            terminal: BunTerminal | BunTerminalOptions;
         },
     ): BunSubprocess;
 }
@@ -127,7 +130,7 @@ function startBunTerminal(
         });
     }
     const listeners: Array<(chunk: Uint8Array) => void> = [];
-    const pty = new bun.Terminal({
+    const terminalOptions: BunTerminalOptions = {
         cols: terminal.cols,
         data(_terminal, data) {
             const chunk = Buffer.from(data);
@@ -135,21 +138,27 @@ function startBunTerminal(
         },
         name: terminal.name,
         rows: terminal.rows,
-    });
+    };
+    // On macOS and Linux, Bun makes the terminal the program's controlling terminal only when it
+    // opens it for the spawn, not for one made beforehand (oven-sh/bun#33237). Without one, Ctrl+C
+    // reaches nothing, shells have no job control, and fish does not start at all. Windows has no
+    // controlling terminal and keeps its terminal as it was.
+    const shared = process.platform === "win32" ? new bun.Terminal(terminalOptions) : undefined;
     let subprocess: BunSubprocess;
     try {
         subprocess = spawnAcceptingCtrlC(() =>
             bun.spawn([options.command, ...options.args], {
                 cwd: options.cwd,
                 env: options.env,
-                terminal: pty,
+                terminal: shared ?? terminalOptions,
             }),
         );
-        pty.ref();
     } catch (error) {
-        pty.close();
+        shared?.close();
         throw error;
     }
+    const pty = shared ?? subprocess.terminal;
+    pty.ref();
     let ended = false;
     let paused = false;
     const exited = subprocess.exited.then((exitCode) => {
