@@ -595,3 +595,7 @@ and a text prefix cannot prove that no delta was lost. Every delta therefore car
 counted per streaming message from 1 and restarted with each `message.created`, and every partial
 and streamed `message.updated` carries the `seq` of the last delta it holds. Clients accept by
 number and use `offset` only to apply.
+
+## A foreign harness's background tasks count as running processes
+
+A Claude Code conversation looked finished while a background command or subagent it had started was still running: those run inside Claude Code's own process, so the agent was idle with no processes. Keeping the turn open until they end was rejected, because a drain and an agent swap wait for open turns and a dev server never ends. The API now adds the count Config reports through `onForeignAgentBackgroundWork` to the agent's `processes.running`, in snapshots and in `agent.updated`. The tasks have no process objects, so neither the `process.*` events nor the activity endpoint list them, and a process `DELETE` cannot stop them. Aborting a run in progress ends them with the harness; aborting or archiving an idle agent does not reach them. The count is kept only in memory, because the tasks end with the daemon. Each agent has at most one announcement pending, which reads the latest count when it runs, so a burst of changes costs a few updates. A failed announcement is tried again up to eight times, and one for an agent deleted meanwhile is dropped.
