@@ -7,6 +7,7 @@ import type {
     Effort,
     EventCursor,
     MessageMode,
+    Orchestration,
     PermissionMode,
     ServiceTier,
     Timestamp,
@@ -102,6 +103,8 @@ export interface AgentDraft {
     effort: Effort;
     serviceTier: ServiceTier | null;
     permissionMode: PermissionMode;
+    /** Same as a send's `mode.orchestration`; omitted means `null`. */
+    orchestration?: Orchestration | null;
 }
 
 /** The longest status line an agent may set. */
