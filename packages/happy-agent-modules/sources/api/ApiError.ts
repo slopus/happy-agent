@@ -50,6 +50,8 @@ export const apiErrorCodeSchema = Type.Union([
     Type.Literal("not_installed"),
     Type.Literal("not_supported"),
     Type.Literal("rate_limited"),
+    Type.Literal("browser_unavailable"),
+    Type.Literal("browser_in_window"),
 ]);
 
 export type ApiErrorCode = Static<typeof apiErrorCodeSchema>;

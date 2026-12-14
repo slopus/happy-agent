@@ -6,6 +6,8 @@ import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createReadStream } from "node:fs";
 import {
     BridgeError,
     BridgesModule,
@@ -48,6 +50,25 @@ import {
 } from "../providerRoutes/index.js";
 import { FeedError, FeedModule } from "../feed/index.js";
 import { ViewersModule } from "../viewers/index.js";
+import {
+    BROWSER_MAX_UPLOAD_BYTES,
+    BrowserModule,
+    browserPromptAnswerSchema,
+} from "../browser/index.js";
+import {
+    BROWSER_MESSAGES_MAX_BYTES,
+    BROWSER_WEBSOCKET_MAX_MESSAGE_BYTES,
+    browserApiError,
+    browserEmptyBodySchema,
+    browserHttpStreamSink,
+    browserNavigateBodySchema,
+    browserNewTabBodySchema,
+    browserViewerMessagesBodySchema,
+    browserViewerName,
+    browserWebSocketSink,
+    type BrowserWebSocket,
+    type BrowserWebSocketBinding,
+} from "./impl/apiBrowser.js";
 import { NodeSearchModule } from "../nodeSearch/index.js";
 import {
     closeWorkspaceBridgeRequestSchema,
@@ -599,6 +620,15 @@ export type PreparedTerminalSocket =
           readonly handled: true;
       };
 
+/** A phone's browser viewer: one WebSocket carrying the same messages as the HTTP stream. */
+export type PreparedBrowserSocket =
+    | { readonly handled: false }
+    | { readonly handled: true; readonly rejection: ApiSocketRejection }
+    | {
+          readonly handled: true;
+          readonly attach: (socket: BrowserWebSocket) => BrowserWebSocketBinding;
+      };
+
 export type PreparedLiveSocket =
     | { readonly handled: false }
     | { readonly handled: true; readonly rejection: ApiSocketRejection }
@@ -736,6 +766,7 @@ export class ApiModule implements AgentModule {
     readonly #feed: FeedModule | undefined;
     readonly #nodeSearch: NodeSearchModule | undefined;
     readonly #viewers: ViewersModule | undefined;
+    readonly #browser: BrowserModule | undefined;
     readonly #teammates: TeammatesModule | undefined;
     /** The revocation signals each mobile connection already closes on. */
     readonly #mobileConnections = new WeakMap<MobileConnection, Set<AbortSignal>>();
@@ -782,6 +813,11 @@ export class ApiModule implements AgentModule {
     /** A runner frame may carry a whole file, so runner messages get the protocol's own bound. */
     readonly #runnerWebSockets = new WebSocketServer({
         maxPayload: MAX_RUNNER_FRAME_BYTES,
+        noServer: true,
+        perMessageDeflate: false,
+    });
+    readonly #browserWebSockets = new WebSocketServer({
+        maxPayload: BROWSER_WEBSOCKET_MAX_MESSAGE_BYTES,
         noServer: true,
         perMessageDeflate: false,
     });
@@ -914,8 +950,10 @@ export class ApiModule implements AgentModule {
         secretRequests?: SecretRequestsModule,
         attachments?: AttachmentsModule,
         viewers?: ViewersModule,
+        browser?: BrowserModule,
     ) {
         this.#viewers = viewers;
+        this.#browser = browser;
         this.#secretRequests = secretRequests;
         this.#teammates = teammates;
         this.#userEnvironment = userEnvironment;
@@ -1146,6 +1184,8 @@ export class ApiModule implements AgentModule {
         this.#backgroundScope.emitDestroy();
         for (const client of this.#webSockets.clients) client.terminate();
         this.#webSockets.close();
+        for (const client of this.#browserWebSockets.clients) client.terminate();
+        this.#browserWebSockets.close();
         for (const client of this.#liveWebSockets.clients) client.terminate();
         this.#liveWebSockets.close();
         for (const client of this.#bridgeWebSockets.clients) client.terminate();
@@ -1264,6 +1304,10 @@ export class ApiModule implements AgentModule {
                     );
                 }
                 finishMutation = this.#admitMutation(request, url);
+            }
+            if (url.pathname === "/v0/browser" || url.pathname.startsWith("/v0/browser/")) {
+                await this.#handleBrowserRoute(ctx, request, response, url);
+                return;
             }
             if (
                 url.pathname === "/v0/live/sessions" ||
@@ -2331,6 +2375,41 @@ export class ApiModule implements AgentModule {
         }
         if (await this.#handleExportedBotUpgrade(ctx, request, socket, head)) return true;
         if (await this.handleRemoteAttachment(ctx, request, socket, head)) return true;
+        const browser = await this.prepareBrowserSocket(
+            ctx,
+            requestUrl(request),
+            request.headers.authorization,
+        );
+        if (browser.handled) {
+            if ("rejection" in browser) {
+                writeSocketError(socket, browser.rejection);
+                return true;
+            }
+            this.#browserWebSockets.handleUpgrade(request, socket, head, (webSocket) => {
+                const binding = browser.attach({
+                    send: (data) => {
+                        if (webSocket.readyState === webSocket.OPEN)
+                            webSocket.send(data, {
+                                binary: typeof data !== "string",
+                                compress: false,
+                            });
+                    },
+                    close: (code, reason) => {
+                        if (webSocket.readyState === webSocket.OPEN) webSocket.close(code, reason);
+                        else if (webSocket.readyState !== webSocket.CLOSED) webSocket.terminate();
+                    },
+                    get bufferedAmount() {
+                        return webSocket.bufferedAmount;
+                    },
+                });
+                webSocket.on("message", (data, binary) =>
+                    binding.message(binary ? undefined : data.toString()),
+                );
+                webSocket.on("close", () => binding.closed());
+                webSocket.on("error", () => webSocket.terminate());
+            });
+            return true;
+        }
         const live = await this.prepareLiveSocket(
             ctx,
             requestUrl(request),
@@ -2578,6 +2657,213 @@ export class ApiModule implements AgentModule {
         }
         this.#workspaceProxy.accept(socket, head, prepared.route);
         return true;
+    }
+
+    /**
+     * `GET /v0/browser/attach`: a phone\x27s browser viewer over a WebSocket. Text messages are the
+     * stream\x27s JSON messages in both directions; binary messages are frame packets, daemon to
+     * phone only. The viewer lasts as long as the socket.
+     */
+    async prepareBrowserSocket(
+        ctx: Context,
+        url: URL,
+        authorization: string | string[] | undefined,
+    ): Promise<PreparedBrowserSocket> {
+        if (url.pathname !== "/v0/browser/attach") return { handled: false };
+        try {
+            ctx = await this.#authenticate(ctx, authorization);
+            this.#assertTeamUser(ctx);
+            const browser = this.#browserFor(ctx);
+            if (!this.#ready)
+                throw new ApiError(503, "not_initialized", "Happy Agent is still starting.");
+            if (this.#draining) throw new ApiError(503, "draining", "Happy Agent is draining.");
+            const name = browserViewerName(url);
+            const attachedCtx = ctx;
+            return {
+                handled: true,
+                attach: (socket) => {
+                    const viewer = browser.openViewer(
+                        attachedCtx,
+                        name,
+                        browserWebSocketSink(socket),
+                    );
+                    const stop = this.#onMobileRevoke(attachedCtx, () =>
+                        socket.close(MOBILE_REVOKED_CLOSE, "This phone was removed."),
+                    );
+                    return {
+                        message: (text) => {
+                            if (text === undefined) {
+                                socket.close(1003, "Viewers send text messages only.");
+                                return;
+                            }
+                            let message: unknown;
+                            try {
+                                message = JSON.parse(text);
+                            } catch {
+                                message = undefined;
+                            }
+                            viewer.message(message);
+                        },
+                        closed: () => {
+                            stop();
+                            viewer.close();
+                        },
+                    };
+                },
+            };
+        } catch (error: unknown) {
+            return {
+                handled: true,
+                rejection: this.#socketRejection(ctx, error, "Not found."),
+            };
+        }
+    }
+
+    /** The browser, for the owner only: it holds the owner\x27s signed-in accounts. */
+    #browserFor(ctx: Context): BrowserModule {
+        if (this.#browser === undefined) throw unsupported("The browser is unavailable.");
+        if (this.#team.enabled && teamUser(ctx)?.isOwner !== true)
+            throw new ApiError(403, "forbidden", "Only the owner can use the browser.");
+        return this.#browser;
+    }
+
+    async #handleBrowserRoute(
+        ctx: Context,
+        request: IncomingMessage,
+        response: ServerResponse,
+        url: URL,
+    ): Promise<void> {
+        const browser = this.#browserFor(ctx);
+        const method = request.method;
+        const path = url.pathname;
+        const id = "([A-Za-z0-9_-]{1,128})";
+        const empty = async () => {
+            // No body, or `{}`: these actions take nothing.
+            if (!Value.Check(browserEmptyBodySchema, await readJson(request, 4096, true)))
+                throw invalidRequest("This browser action takes no fields.");
+        };
+        if (method === "GET" && path === "/v0/browser") {
+            sendJson(response, 200, { browser: browser.state() });
+            return;
+        }
+        if (method === "GET" && path === "/v0/browser/stream") {
+            const name = browserViewerName(url);
+            const sink = browserHttpStreamSink(response);
+            let viewer: ReturnType<BrowserModule["openViewer"]>;
+            try {
+                viewer = browser.openViewer(ctx, name, sink);
+            } catch {
+                response.end();
+                return;
+            }
+            const stop = this.#onMobileRevoke(ctx, () => response.destroy());
+            response.once("close", () => {
+                stop();
+                viewer.close();
+            });
+            return;
+        }
+        if (method === "GET" && path === "/v0/browser/attach")
+            throw invalidRequest("The browser attachment is a WebSocket upgrade.");
+        let match = new RegExp(`^/v0/browser/viewers/${id}/messages$`).exec(path);
+        if (method === "POST" && match !== null) {
+            const body = await bodyAs(
+                request,
+                browserViewerMessagesBodySchema,
+                "viewer messages",
+                BROWSER_MESSAGES_MAX_BYTES,
+            );
+            browser.viewerMessages(ctx, match[1]!, body.messages);
+            response.writeHead(204, { "cache-control": "no-store" });
+            response.end();
+            return;
+        }
+        if (
+            method === "POST" &&
+            (path === "/v0/browser/start" ||
+                path === "/v0/browser/stop" ||
+                path === "/v0/browser/window")
+        ) {
+            await empty();
+            const state =
+                path === "/v0/browser/start"
+                    ? await browser.start(ctx)
+                    : path === "/v0/browser/stop"
+                      ? await browser.stop(ctx)
+                      : await browser.openWindow(ctx);
+            sendJson(response, 200, { browser: state });
+            return;
+        }
+        if (method === "POST" && path === "/v0/browser/tabs") {
+            const body = await bodyAs(request, browserNewTabBodySchema, "new tab", 16 * 1024);
+            sendJson(response, 200, await browser.newTab(ctx, body));
+            return;
+        }
+        match = new RegExp(`^/v0/browser/tabs/${id}$`).exec(path);
+        if (method === "DELETE" && match !== null) {
+            sendJson(response, 200, { browser: await browser.closeTab(ctx, match[1]!) });
+            return;
+        }
+        match = new RegExp(
+            `^/v0/browser/tabs/${id}/(activate|navigate|back|forward|reload|stop)$`,
+        ).exec(path);
+        if (method === "POST" && match !== null) {
+            const tabId = match[1]!;
+            const action = match[2]!;
+            if (action === "navigate") {
+                const body = await bodyAs(
+                    request,
+                    browserNavigateBodySchema,
+                    "navigation",
+                    16 * 1024,
+                );
+                sendJson(response, 200, { browser: await browser.navigate(ctx, tabId, body.url) });
+                return;
+            }
+            await empty();
+            const state =
+                action === "activate"
+                    ? await browser.activateTab(ctx, tabId)
+                    : action === "back"
+                      ? await browser.goBack(ctx, tabId)
+                      : action === "forward"
+                        ? await browser.goForward(ctx, tabId)
+                        : action === "reload"
+                          ? await browser.reload(ctx, tabId)
+                          : await browser.stopLoading(ctx, tabId);
+            sendJson(response, 200, { browser: state });
+            return;
+        }
+        match = new RegExp(`^/v0/browser/prompts/${id}$`).exec(path);
+        if (method === "POST" && match !== null) {
+            const answer = await bodyAs(request, browserPromptAnswerSchema, "answer", 512 * 1024);
+            sendJson(response, 200, {
+                browser: await browser.answerPrompt(ctx, match[1]!, answer),
+            });
+            return;
+        }
+        if (method === "POST" && path === "/v0/browser/uploads") {
+            const names = url.searchParams.getAll("name");
+            if (names.length !== 1 || names[0]!.trim() === "")
+                throw invalidRequest("Name the uploaded file.");
+            if (Number(request.headers["content-length"] ?? 0) > BROWSER_MAX_UPLOAD_BYTES)
+                throw new ApiError(413, "too_large", "Files up to 100 MB can be uploaded.");
+            sendJson(response, 200, { upload: await browser.upload(ctx, names[0]!, request) });
+            return;
+        }
+        match = new RegExp(`^/v0/browser/downloads/${id}$`).exec(path);
+        if (method === "GET" && match !== null) {
+            const download = await browser.download(ctx, match[1]!);
+            response.writeHead(200, {
+                "cache-control": "no-store",
+                "content-disposition": contentDisposition("attachment", download.fileName),
+                "content-length": download.size,
+                "content-type": "application/octet-stream",
+            });
+            await pipeline(createReadStream(download.path), response);
+            return;
+        }
+        throw notFound("The requested browser endpoint does not exist.");
     }
 
     async prepareLiveSocket(
@@ -11426,6 +11712,7 @@ export class ApiModule implements AgentModule {
                           vaults: true,
                       }),
                 ...(this.#nodeSearch === undefined ? {} : { search: true }),
+                ...(this.#browser === undefined ? {} : { browser: true }),
                 dailyUsage: true,
                 messagePartials: true,
             },
@@ -11723,7 +12010,7 @@ export class ApiModule implements AgentModule {
     }
 
     async #sendError(ctx: Context, response: ServerResponse, error: unknown): Promise<void> {
-        error = bridgeApiError(error) ?? error;
+        error = bridgeApiError(error) ?? browserApiError(error) ?? error;
         if (response.headersSent) {
             response.end();
             return;
@@ -11921,7 +12208,7 @@ export class ApiModule implements AgentModule {
     }
 
     #socketRejection(ctx: Context, error: unknown, notFoundMessage: string): ApiSocketRejection {
-        error = bridgeApiError(error) ?? error;
+        error = bridgeApiError(error) ?? browserApiError(error) ?? error;
         if (error instanceof RemoteConnectionError)
             return { code: error.code, status: error.status, message: error.message };
         if (error instanceof ApiError) {
