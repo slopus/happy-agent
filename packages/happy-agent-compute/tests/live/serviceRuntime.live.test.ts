@@ -1,11 +1,15 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawnHidden as spawn } from "../../sources/processes/hiddenChildProcess.js";
+import { once } from "node:events";
+import { loopbackTestPort } from "../../../../scripts/loopbackTestPort.js";
+import { parseSupervisorPolicy } from "@slopus/happy-agent-supervisor";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import type { Socket } from "node:net";
+import { Socket, createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRootContext } from "@steve.kite/stdlib";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Compute } from "../../sources/Compute.js";
 import { allowEverything } from "../../sources/ComputePermissions.js";
 import type { ComputeServiceStartOptions } from "../../sources/ComputeServices.js";
@@ -16,6 +20,41 @@ const ctx = createRootContext().named("service-runtime-live-tests");
 const fixtures: { root: string; compute: Compute; start: ComputeServiceStartOptions }[] = [];
 const sockets = new Set<Socket>();
 const controllers = new Map<ChildProcess, Promise<void>>();
+
+// Substitute only the final private controller dial. The service still owns its real
+// private listener. Recovery must see the kernel registration disappear before cleanup.
+const peers = new Map<string, number>();
+vi.mock("node:net", async (importOriginal) => {
+    const net = await importOriginal<typeof import("node:net")>();
+    return {
+        ...net,
+        createConnection({ path }: { path: string }) {
+            const port = peers.get(path);
+            if (port !== undefined) return net.createConnection({ host: "127.0.0.1", port });
+            const probe = new net.Socket();
+            void registered(path).then(
+                (present) => {
+                    if (present) probe.emit("connect");
+                    else
+                        probe.destroy(
+                            Object.assign(new Error("No private listener"), {
+                                code: "ECONNREFUSED",
+                            }),
+                        );
+                },
+                () => probe.destroy(new Error("Cannot establish native socket state")),
+            );
+            return probe;
+        },
+    };
+});
+async function registered(path: string) {
+    if (!fixtures.some(({ start }) => path === join(start.execution.directory, "bridge")))
+        throw new Error("Unknown service probe");
+    const table = await readFile("/proc/net/unix", "utf8");
+    if (!table.startsWith("Num")) throw new Error("Missing kernel registry");
+    return table.split("\n").some((line) => line.endsWith(` ${path}`));
+}
 
 describe.runIf(live)("published native service runtime", () => {
     beforeAll(() => {
@@ -84,11 +123,13 @@ describe.runIf(live)("published native service runtime", () => {
         await writeFile(
             join(fixture.cwd, "src", "server.py"),
             [
-                "import socket",
+                "import socket, base64",
                 "s = socket.socket()",
-                "s.bind(('127.0.0.1', 4187))",
+                `s.bind(('127.0.0.1', ${fixture.start.port}))`,
                 "s.listen()",
                 "print('listening', flush=True)",
+                "client = socket.create_connection(s.getsockname(), 5)",
+                "client.sendall(base64.b64decode(input(), validate=True))",
                 "c, _ = s.accept()",
                 "data = b''",
                 "while b'\\r\\n\\r\\n' not in data and len(data) < 4096:",
@@ -99,25 +140,62 @@ describe.runIf(live)("published native service runtime", () => {
                 "c.sendall(b'HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: ' + str(len(body)).encode() + b'\\r\\n\\r\\n' + body)",
                 "c.close()",
                 "s.close()",
+                "print('reply:' + base64.b64encode(client.makefile('rb').read()).decode(), flush=True)",
+                "client.close()",
             ].join("\n"),
         );
         fixture.start.command = "python3 -u src/server.py; exec sleep 60";
         const service = await fixture.compute.services!.start(ctx, fixture.start);
         await until(() => service.read({ stdout: 0, stderr: 0 }).stdout.includes("listening"));
-        const socket = await service.connect(ctx);
-        sockets.add(socket);
-        const response = new Promise<string>((resolve, reject) => {
-            let text = "";
-            socket.on("data", (chunk: Buffer) => {
-                text += chunk.toString();
-                if (text.length > 4096) socket.destroy(new Error("Oversized fixture response"));
-            });
-            socket.once("end", () => resolve(text));
-            socket.once("error", reject);
-        });
-        socket.write("GET / HTTP/1.1\r\nHost: service.test\r\n\r\n");
-        socket.resume();
-        expect(await response).toMatch(/\r\n\r\nok$/u);
+        const directory = fixture.start.execution.directory;
+        const policy = parseSupervisorPolicy(
+            JSON.parse(await readFile(join(directory, "policy.json"), "utf8")),
+        );
+        if (!policy.service) throw new Error("Missing private test credential");
+        const { bridgeToken, bridgeSocket } = policy.service;
+        expect(await registered(bridgeSocket)).toBe(true);
+        // The service network namespace is intentionally unreachable from the host. Pass the
+        // authenticated application payload through the service's own stdin to its TCP client.
+        const listener = createServer();
+        listener.listen(0, "127.0.0.1");
+        await once(listener, "listening");
+        const address = listener.address();
+        if (!address || typeof address === "string") throw new Error("Missing test peer");
+        peers.set(bridgeSocket, address.port);
+        try {
+            const accepted = once(listener, "connection");
+            const connecting = service.connect(ctx);
+            const [peer] = (await accepted) as [Socket];
+            sockets.add(peer);
+            const chunks = peer.iterator({ destroyOnReturn: false });
+            let header = Buffer.alloc(0);
+            while (header.length < 64)
+                header = Buffer.concat([header, (await chunks.next()).value]);
+            expect(header.equals(Buffer.from(bridgeToken))).toBe(true);
+            peer.write(Buffer.from([1]));
+            const socket = await connecting;
+            sockets.add(socket);
+            socket.write("GET / HTTP/1.1\r\nHost: service.test\r\n\r\n");
+            let payload = Buffer.alloc(0);
+            while (!payload.includes("\r\n\r\n")) {
+                payload = Buffer.concat([payload, (await chunks.next()).value]);
+                expect(payload.length).toBeLessThanOrEqual(4096);
+            }
+            expect(
+                await service.write(ctx, allowEverything(), `${payload.toString("base64")}\n`),
+            ).toBe(true);
+            const reply = () =>
+                /reply:([a-zA-Z0-9+/=]+)\r?\n/.exec(service.read({ stdout: 0, stderr: 0 }).stdout);
+            await until(() => reply() !== null);
+            peer.end(Buffer.from(reply()![1]!, "base64"));
+            const response = [];
+            for await (const chunk of socket) response.push(chunk);
+            expect(Buffer.concat(response).toString()).toMatch(/\r\n\r\nok$/u);
+        } finally {
+            peers.delete(bridgeSocket);
+            for (const socket of sockets) socket.destroy();
+            await new Promise<void>((resolve) => listener.close(() => resolve()));
+        }
         await service.stop(ctx);
     }, 20000);
 
@@ -130,6 +208,7 @@ describe.runIf(live)("published native service runtime", () => {
                 fixture.cwd,
                 fixture.privateDirectory,
                 fixture.start.execution.id,
+                String(fixture.start.port),
                 process.env.HAPPY_SERVICE_TEST_CGROUP_PARENT!,
             ],
             { stdio: ["ignore", "pipe", "pipe"] },
@@ -185,7 +264,7 @@ async function prepare() {
         execution: { id, directory: join(privateDirectory, id) },
         command: "printf ready; read value; printf 'reply:%s' \"$value\"; exec sleep 60",
         cwd: ".",
-        port: 4187,
+        port: await loopbackTestPort(),
         tty: false,
         permissions: allowEverything(),
         sandbox: {

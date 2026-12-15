@@ -77,11 +77,11 @@ describe("the closed Happy Agent API contract", () => {
     it("rejects authorization variants without leaking credentials", async () => {
         const gym = await start();
         const wrongToken = new GymHttpClient({
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: "a".repeat(43),
         });
         const emptyToken = new GymHttpClient({
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: "",
         });
 

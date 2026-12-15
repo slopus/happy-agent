@@ -1,7 +1,7 @@
 import {
     clientFrameEvent,
     createAgentGym,
-    createUnixSocketFetch,
+    createGymFetch,
     type AgentGym,
     type AgentGymOptions,
     type GymAgentEvent,
@@ -1177,7 +1177,7 @@ function makeClient(gym: AgentGym): AgentGym["client"] {
     }) => AgentGym["client"];
     return new Client({
         endpoint: gym.client.endpoint,
-        fetch: createUnixSocketFetch(gym.socketPath),
+        fetch: createGymFetch(gym.httpUrl),
         token: gym.token,
     });
 }

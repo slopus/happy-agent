@@ -23,11 +23,12 @@
         "release:happy-agent-compute:patch": "pnpm release happy-agent-compute patch",
         "release:happy-providers:patch": "pnpm release happy-providers patch",
         "release:happy-plugins:patch": "pnpm release happy-plugins patch",
-        "test": "pnpm --filter @slopus/happy-agent build:native:monty && pnpm --filter @slopus/happy-agent-modules build && pnpm --filter @slopus/happy-agent-compute build && pnpm run test:scripts && pnpm --recursive --filter './packages/**' run test",
+        "test": "node --import tsx scripts/runWithTestScratch.ts pnpm run test:workspace",
+        "test:workspace": "pnpm --filter @slopus/happy-agent build:native:monty && pnpm --filter @slopus/happy-agent-modules build && pnpm --filter @slopus/happy-agent-compute build && pnpm run test:scripts && pnpm --recursive --filter './packages/**' run test",
         "test:gym": "pnpm --filter @slopus/happy-agent-gym-tests test:gym",
         "test:gym:api": "pnpm --filter @slopus/happy-agent-gym-tests test:gym:api",
         "test:gym:node": "pnpm --filter @slopus/happy-agent-gym-tests test:gym:node",
-        "test:scripts": "TMPDIR=\"$PWD/.local\" tsx --test scripts/release/*.test.ts scripts/recipes/*.test.ts scripts/genui/*.test.ts scripts/windows/*.test.ts"
+        "test:scripts": "node --import tsx scripts/runWithTestScratch.ts node --import tsx --test scripts/release/*.test.ts scripts/recipes/*.test.ts scripts/genui/*.test.ts scripts/windows/*.test.ts"
     },
     "devDependencies": {
         "@sinclair/typebox": "^0.34.49",

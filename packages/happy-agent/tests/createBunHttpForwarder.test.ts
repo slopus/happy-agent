@@ -1,9 +1,6 @@
-import { localAgentSocketPath } from "@slopus/happy-agent-compute";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
 import type { Socket } from "node:net";
-import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createBunHttpForwarder } from "../sources/socket/createBunHttpForwarder.js";
@@ -14,10 +11,6 @@ afterEach(async () => {
 });
 
 async function fixture(handler: RequestListener, idleTimeoutMs?: number) {
-    const scratch = resolve("../../.context");
-    await mkdir(scratch, { recursive: true });
-    const root = await mkdtemp(`${scratch}/f`);
-    const path = process.platform === "win32" ? localAgentSocketPath(root) : `${root}/s`;
     const server = createServer(handler);
     const sockets = new Set<Socket>();
     let connections = 0;
@@ -26,15 +19,19 @@ async function fixture(handler: RequestListener, idleTimeoutMs?: number) {
         sockets.add(socket);
         socket.on("close", () => sockets.delete(socket));
     });
-    const forwarder = createBunHttpForwarder(path, idleTimeoutMs);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No TCP listener.");
+    const forwarder = createBunHttpForwarder(
+        { hostname: address.address, port: address.port },
+        idleTimeoutMs,
+    );
     cleanups.push(async () => {
         forwarder.close();
         for (const socket of sockets) socket.destroy();
         await new Promise<void>((done) => server.close(() => done()));
-        await rm(root, { recursive: true, force: true });
     });
-    server.listen(path);
-    await once(server, "listening");
     return { ...forwarder, connections: () => connections };
 }
 

@@ -34,7 +34,7 @@ export type HappyAgentShutdownReason = "api" | "requested" | "sigint" | "sigterm
 export interface HappyAgentDaemon {
     /** Settles after the graceful sequence and transport finalizers finish. */
     readonly closed: Promise<void>;
-    /** Present only for a team deployment's TCP HTTP transport. */
+    /** Present when the primary transport is TCP. */
     readonly httpUrl?: string;
     readonly socketPath: string;
     /** Present while the configured Tailcat transport is open. */
@@ -52,6 +52,16 @@ export interface HappyAgentDaemon {
 /** Start the modules-owned runtime and bind its standalone socket or team HTTP transport. */
 export async function startHappyAgentDaemon(
     options: StartHappyAgentDaemonOptions = {},
+): Promise<HappyAgentDaemon> {
+    return await startDaemonWithListener(options, bindAgentSocket);
+}
+
+/** Internal seam for exercising standalone authentication over a test-owned listener. */
+export async function startDaemonWithListener(
+    options: StartHappyAgentDaemonOptions,
+    bindStandalone: (
+        prepared: PreparedHappyAgentRuntime,
+    ) => Promise<BoundAgentSocket | BoundAgentHttpServer>,
 ): Promise<HappyAgentDaemon> {
     const { persistPid = false, ...runtimeOptions } = options;
     const startedAt = performance.now();
@@ -82,7 +92,7 @@ export async function startHappyAgentDaemon(
                     // without ever opening a local connection surface for the team deployment.
                     await removeInactiveAgentSocket(prepared.configuration.paths.socketPath);
                 } else {
-                    bound = await bindAgentSocket(prepared);
+                    bound = await bindStandalone(prepared);
                 }
                 if (persistPid) {
                     pidPath = prepared.configuration.paths.pidPath;
@@ -186,9 +196,7 @@ export async function startHappyAgentDaemon(
         closed,
         drain: (request) => startedRuntime.api.beginDrain(drainContext, request),
         drainProgress: () => startedRuntime.api.drainProgress(drainContext),
-        ...(runtime.configuration.values.feature.team.enabled && "url" in bound
-            ? { httpUrl: bound.url }
-            : {}),
+        ...("url" in bound ? { httpUrl: bound.url } : {}),
         socketPath: runtime.configuration.paths.socketPath,
         get tailcat() {
             const status = startedRuntime.modules.tailcat.currentStatus();

@@ -339,9 +339,21 @@ Keep provider discovery and runtime construction on one shared path, so every mo
 
 For bug fixes, first add the smallest deterministic test that reproduces the failure at the layer where the broken contract is observable. Preserve that test unchanged while fixing production code, then add lower-level tests only where they clarify an invariant. Keep each commit coherent and green; avoid follow-up commits whose only purpose is repairing timing assumptions, lint, or incomplete coverage that could have shipped with the original change.
 
+## Test storage and networking
+
+Keep temporary files out of `/tmp`. It is often memory-backed, and a large test run can exhaust
+memory for everyone on the machine. Give each run a private disk-backed directory under the
+checkout's ignored `.local/`, pass it through `TMPDIR`, `TEMP` and `TMP` to child processes, and
+clean it up on exit. Use `scripts/runWithTestScratch.ts` for new test commands.
+
+Use loopback TCP for local test connections, including test helpers, gyms and benchmarks. Bind
+`127.0.0.1` on port `0` where possible, wait for the actual listener to be ready, and dispose of
+listeners and clients even on failure. Avoid Unix-domain connections and TCP-to-Unix bridges in
+tests. Preserve production transport, authentication and security defaults.
+
 ## Gym end-to-end tests
 
-The gym starts the real Happy Agent daemon on a throwaway installation and drives it over its own socket with `@slopus/happy-agent-client`. Only model inference is scripted and the machine is emulated; the daemon, routes, agent loop, tools, permissions, persistence, and event journal remain real.
+The gym starts the real Happy Agent daemon on a throwaway installation and drives it over loopback TCP with `@slopus/happy-agent-client`. Only model inference is scripted and the machine is emulated; the daemon, routes, agent loop, tools, permissions, persistence, and event journal remain real.
 
 Use gym tests for behavior spanning the API, inference, tools, processes, filesystem effects, interruption, or concurrency. Put them in `packages/happy-agent-gym-tests/tests` with descriptive behavior-based file names. Always use `createAgentGym`, interact at the API boundary, wait for observable state instead of sleeping, dispose every instance, and keep scenarios isolated. When fixing a bug, reproduce it in the gym before changing production code, then make the same test pass unchanged.
 

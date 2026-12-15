@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { createRequire } from "node:module";
 
 import { pinnedBunVersion } from "../../../scripts/pinnedBunVersion.js";

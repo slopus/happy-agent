@@ -28,7 +28,7 @@
     "scripts": {
         "build": "node --eval \"import('node:fs/promises').then(({ rm }) => rm('dist', { force: true, recursive: true }))\" && tsc -p tsconfig.build.json",
         "check": "tsc --noEmit",
-        "test": "vitest run --passWithNoTests"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --passWithNoTests"
     },
     "dependencies": {
         "@noble/hashes": "1.8.0",

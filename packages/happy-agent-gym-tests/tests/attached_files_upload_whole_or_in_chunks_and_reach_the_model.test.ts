@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { MessageBlock } from "@slopus/happy-agent-client";
-import { createAgentGym, createUnixSocketFetch, type AgentGym } from "@slopus/happy-agent-gym";
+import { createAgentGym, createGymFetch, type AgentGym } from "@slopus/happy-agent-gym";
 import { afterEach, describe, expect, it } from "vitest";
 
 const gyms = new Set<AgentGym>();
@@ -45,7 +45,7 @@ describe("attached files", () => {
         });
         gyms.add(gym);
         const agentId = gym.defaultSessionId;
-        const fetch = createUnixSocketFetch(gym.socketPath);
+        const fetch = createGymFetch(gym.httpUrl);
         const base = `http://gym/v0/agents/${agentId}/attachments`;
         const call = async (
             method: string,

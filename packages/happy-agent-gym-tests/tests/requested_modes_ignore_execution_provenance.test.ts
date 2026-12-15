@@ -1,7 +1,7 @@
 import { HappyAgentClient, type MessageMode } from "@slopus/happy-agent-client";
 import {
     createAgentGym,
-    createUnixSocketFetch,
+    createGymFetch,
     type AgentGym,
     type AgentGymOptions,
 } from "@slopus/happy-agent-gym";
@@ -235,8 +235,7 @@ function deferred() {
 
 /** Inject after the published SDK strips output fields, at its public Fetch boundary only. */
 function forgedClient(gym: AgentGym, extra: Record<string, unknown>): HappyAgentClient {
-    const transport =
-        gym.daemon.httpUrl === undefined ? createUnixSocketFetch(gym.socketPath) : fetch;
+    const transport = gym.daemon.httpUrl === undefined ? createGymFetch(gym.httpUrl) : fetch;
     return new HappyAgentClient({
         endpoint: gym.daemon.httpUrl ?? "http://happy-agent.gym",
         token: gym.token,

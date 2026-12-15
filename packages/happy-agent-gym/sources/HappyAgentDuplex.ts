@@ -8,14 +8,14 @@ import WebSocket from "ws";
 const MAX_TERMINAL_MESSAGE_BYTES = 4 * 1024 * 1024 + 20;
 
 export interface HappyAgentSocketTransport {
-    readonly socketPath: string;
+    readonly httpUrl: string;
     readonly token: string;
 }
 
 /**
  * Attach to a terminal using the URL produced by the public client.
  *
- * This adapter owns only Unix-socket WebSocket framing. Terminal wire messages
+ * This adapter owns only WebSocket framing. Terminal wire messages
  * remain opaque bytes to the gym scenarios.
  */
 export function connectTerminalWebSocket(
@@ -27,7 +27,7 @@ export function connectTerminalWebSocket(
     const endpoint = new URL(client.terminalAttachUrl(workspaceId, terminalId));
     return new Promise<Duplex>((resolve, reject) => {
         const webSocket = new WebSocket(
-            `ws+unix://${transport.socketPath}:${endpoint.pathname}${endpoint.search}`,
+            `${transport.httpUrl.replace(/^http:/, "ws:")}${endpoint.pathname}${endpoint.search}`,
             {
                 handshakeTimeout: 10_000,
                 headers: { authorization: `Bearer ${transport.token}` },
@@ -167,7 +167,7 @@ export function connectBridgeWebSocket(
     const endpoint = new URL(url);
     return new Promise<GymBridgeWebSocket>((resolve, reject) => {
         const webSocket = new WebSocket(
-            `ws+unix://${transport.socketPath}:${endpoint.pathname}${endpoint.search}`,
+            `${transport.httpUrl.replace(/^http:/, "ws:")}${endpoint.pathname}${endpoint.search}`,
             {
                 handshakeTimeout: 10_000,
                 headers: { authorization: `Bearer ${transport.token}` },
@@ -224,11 +224,10 @@ export function connectWorkspaceProxy(
 ): Promise<Duplex> {
     const endpoint = new URL(client.workspaceProxyUrl(workspaceId));
     return new Promise<Duplex>((resolve, reject) => {
-        const request = httpRequest({
+        const request = httpRequest(transport.httpUrl, {
             headers: { authorization: `Bearer ${transport.token}` },
             method: "CONNECT",
             path: `${endpoint.pathname}${endpoint.search}`,
-            socketPath: transport.socketPath,
         });
         let settled = false;
         const fail = (error: Error): void => {

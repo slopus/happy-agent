@@ -23,17 +23,16 @@ async function postVersion(
     body: Record<string, unknown>,
 ) {
     const response = await fetch(
-        `http://localhost/v0/surfaces/vault/${surfaceId}/files/${fileId}/versions`,
+        `${gym.httpUrl}/v0/surfaces/vault/${surfaceId}/files/${fileId}/versions`,
         {
             method: "POST",
-            unix: gym.socketPath,
             headers: {
                 authorization: `Bearer ${gym.token}`,
                 "content-type": "application/json",
                 "if-match": ifMatch,
             },
             body: JSON.stringify(body),
-        } as RequestInit,
+        },
     );
     return { status: response.status, body: (await response.json()) as Record<string, any> };
 }

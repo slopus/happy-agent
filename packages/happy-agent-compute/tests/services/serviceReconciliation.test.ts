@@ -11,6 +11,22 @@ import {
 import { createHostServices } from "../../sources/services/createHostServices.js";
 import { reconcileServiceExecution } from "../../sources/services/reconcileServiceExecution.js";
 
+// No process is spawned here. Validate the real policy with a short, unused bridge name
+// independent of the checkout length while retaining the real execution and cleanup paths.
+vi.mock("@slopus/happy-agent-supervisor", async (importOriginal) => {
+    const supervisor = await importOriginal<typeof import("@slopus/happy-agent-supervisor")>();
+    return {
+        ...supervisor,
+        parseSupervisorPolicy(policy: { service: { bridgeSocket: string } }) {
+            expect(policy.service.bridgeSocket).toMatch(/\/controls\/s\d+\/bridge$/u);
+            return supervisor.parseSupervisorPolicy({
+                ...policy,
+                service: { ...policy.service, bridgeSocket: "/test-controls/bridge" },
+            });
+        },
+    };
+});
+
 vi.mock("../../sources/services/resolveServiceCgroupParent.js", () => ({
     resolveServiceCgroupParent: async () => "/test-delegation",
 }));
@@ -27,12 +43,7 @@ afterEach(() => {
 
 describe.runIf(process.platform !== "win32")("service reconciliation ownership", () => {
     it("releases active capacity and process-group ownership after a failed completion is independently confirmed", async () => {
-        // Darwin's per-user TMPDIR is already long enough to exceed the private Unix bridge
-        // path budget once execution components are appended. Keep this scripted fixture short;
-        // the production 100-byte boundary must remain enforced on every platform.
-        const directory = await realpath(
-            await mkdtemp(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "svc-proof-")),
-        );
+        const directory = await realpath(await mkdtemp(join(tmpdir(), "svc-proof-")));
         const ctx = createRootContext().named("service-reconciliation-test");
         const manager = new NativeProcessManager(ctx);
         const confirmed = vi.spyOn(manager, "releaseConfirmedProcessGroup");

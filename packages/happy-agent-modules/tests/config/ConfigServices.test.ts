@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ConfigModule } from "../../sources/config/index.js";
 
 describe("configuration-owned service authority", () => {
@@ -12,15 +12,28 @@ describe("configuration-owned service authority", () => {
             try {
                 const config = await ConfigModule.load(join(directory, "private"));
                 const id = "a123456789012345678901234";
+                // The control path is a calculation. Check its length limit independently of
+                // the checkout, then prepare and inspect the real, private on-disk parent.
+                const configuration = config.configuration;
+                const home = vi.spyOn(config, "configuration", "get");
+                const withHome = (agentHome: string) => ({
+                    ...configuration,
+                    paths: { ...configuration.paths, agentHome },
+                });
+                home.mockReturnValue(withHome(`/private/${"x".repeat(100)}`));
+                expect(() => config.serviceExecution(id)).toThrow("too long");
+                home.mockReturnValue(withHome("/private/agent"));
                 const execution = config.serviceExecution(id);
                 expect(execution).toEqual({
                     id,
                     directory: join(config.configuration.paths.agentHome, "services", id),
                 });
+                home.mockRestore();
                 await config.prepareServiceControls();
+                const actual = join(configuration.paths.agentHome, "services", id);
                 if (process.platform !== "win32")
-                    expect((await stat(dirname(execution.directory))).mode & 0o777).toBe(0o700);
-                await expect(stat(execution.directory)).rejects.toMatchObject({ code: "ENOENT" });
+                    expect((await stat(dirname(actual))).mode & 0o777).toBe(0o700);
+                await expect(stat(actual)).rejects.toMatchObject({ code: "ENOENT" });
                 for (const invalid of ["../escape", "a/another", "short", "a\n../escape"])
                     expect(() => config.serviceExecution(invalid)).toThrow();
             } finally {

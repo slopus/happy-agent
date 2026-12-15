@@ -40,7 +40,7 @@
         "check": "tsc --noEmit",
         "prepack": "pnpm build",
         "publish:npm": "pnpm whoami --registry=https://registry.npmjs.org/ && pnpm build && pnpm test && pnpm publish --ignore-scripts --no-git-checks --registry=https://registry.npmjs.org/",
-        "test": "vitest run"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run"
     },
     "devDependencies": {
         "@types/node": "^24.0.10",

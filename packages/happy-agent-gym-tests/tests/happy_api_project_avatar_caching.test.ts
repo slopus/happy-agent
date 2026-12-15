@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import {
     createAgentGym,
-    createUnixSocketFetch,
+    createGymFetch,
     GymHttpClient,
     type AgentGym,
 } from "@slopus/happy-agent-gym";
@@ -33,7 +33,7 @@ describe("project avatar HTTP caching", () => {
             { contentType: "image/png", data: images[0]! },
             { ifMatch: project.version },
         );
-        const fetch = createUnixSocketFetch(gym.socketPath);
+        const fetch = createGymFetch(gym.httpUrl);
         const url = `http://happy-agent.invalid/v0/projects/${project.id}/avatar`;
         const headers = { authorization: `Bearer ${gym.token}` };
         const image = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
@@ -104,7 +104,7 @@ describe("project avatar HTTP caching", () => {
             { contentType: "image/png", data: images[0]! },
             { ifMatch: project.version },
         );
-        const unauthorized = new GymHttpClient({ socketPath: gym.socketPath, token: "wrong" });
+        const unauthorized = new GymHttpClient({ httpUrl: gym.httpUrl, token: "wrong" });
         const denied = await unauthorized.get(path);
         expect(denied.status).toBe(401);
         expect(denied.headers["cache-control"]).toBe("no-store");

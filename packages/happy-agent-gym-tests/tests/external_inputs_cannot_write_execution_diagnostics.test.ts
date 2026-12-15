@@ -1,5 +1,5 @@
 import { HappyAgentClient } from "@slopus/happy-agent-client";
-import { createAgentGym, createUnixSocketFetch, type AgentGym } from "@slopus/happy-agent-gym";
+import { createAgentGym, createGymFetch, type AgentGym } from "@slopus/happy-agent-gym";
 import { afterEach, expect, it } from "vitest";
 import { surfaceTeamClients } from "./support/surfaceTeamClients.js";
 
@@ -105,8 +105,7 @@ it.each(["standalone", "team"] as const)(
 );
 
 function injected(gym: AgentGym) {
-    const transport =
-        gym.daemon.httpUrl === undefined ? createUnixSocketFetch(gym.socketPath) : fetch;
+    const transport = gym.daemon.httpUrl === undefined ? createGymFetch(gym.httpUrl) : fetch;
     return new HappyAgentClient({
         endpoint: gym.daemon.httpUrl ?? "http://happy-agent.gym",
         token: gym.token,

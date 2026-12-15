@@ -2,7 +2,7 @@
 
 This package holds the end-to-end scenarios for the Happy Agent daemon. Every scenario starts the
 real daemon through `createAgentGym` from [`@slopus/happy-agent-gym`](../happy-agent-gym/README.md)
-and drives it over the daemon's own socket with `@slopus/happy-agent-client`. Only model inference
+and drives it over authenticated loopback TCP with `@slopus/happy-agent-client`. Only model inference
 is scripted and the machine is emulated; the daemon, routes, agent loop, tools, permissions,
 persistence and event journal are the product.
 

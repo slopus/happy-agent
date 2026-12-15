@@ -1,4 +1,4 @@
-import { createUnixSocketFetch, type AgentGym } from "@slopus/happy-agent-gym";
+import { createGymFetch, type AgentGym } from "@slopus/happy-agent-gym";
 
 /* The SDK is untyped browser code; the test reads it the way a page script would. */
 export type Happy = any;
@@ -26,7 +26,7 @@ export async function openArtifactPage(
     artifactId: string,
     pages: Set<ArtifactPage>,
 ): Promise<ArtifactPage> {
-    const socketFetch = createUnixSocketFetch(gym.socketPath);
+    const socketFetch = createGymFetch(gym.httpUrl);
     const prefix = `http://daemon/v0/artifacts/${artifactId}`;
     const open = new Set<AbortController>();
     const listeners: (() => void)[] = [];

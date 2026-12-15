@@ -150,7 +150,9 @@ describe("authoritative scheduled wait state", () => {
         expect(gym.inference.toolResults()).toContainEqual(
             expect.objectContaining({
                 callId: "scheduledwait",
-                text: expect.stringContaining("finished"),
+                text: expect.stringMatching(
+                    /^Wait (?:completed after 2(?:\.\d*)? seconds|finished\b.*)\.$/u,
+                ),
             }),
         );
         expect(gym.errors).toEqual([]);

@@ -106,12 +106,12 @@ describe("Happy Agent platform API matrix", () => {
         async () => {
             const gym = await start(gyms);
             const missing = new GymHttpClient({
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: "",
             });
             const wrongToken = "wrong-platform-token";
             const wrong = new GymHttpClient({
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: wrongToken,
             });
 
@@ -474,12 +474,13 @@ describe("Happy Agent platform API matrix", () => {
             const gym = await start(gyms);
             const instructions = await gym.client.putInstructions("restart instructions");
             const policy = await gym.client.putSecurityPolicy("restart policy");
-            const socketPath = gym.socketPath;
+            const tokenPath = gym.daemon.tokenPath;
             const token = gym.token;
 
             await gym.restart();
 
-            expect(gym.socketPath).toBe(socketPath);
+            expect(gym.daemon.tokenPath).toBe(tokenPath);
+            expect(gym.httpUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
             expect(gym.token).toBe(token);
             await expect(gym.client.getInstructions()).resolves.toEqual(instructions);
             await expect(gym.client.getSecurityPolicy()).resolves.toEqual(policy);

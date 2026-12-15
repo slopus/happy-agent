@@ -2,15 +2,15 @@ import { Agent, request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
 
 /**
- * Adapt one real Unix-domain HTTP socket to the standard Fetch API.
+ * Adapt one real loopback HTTP origin to the standard Fetch API.
  *
  * The HappyAgentClient deliberately knows nothing about local transports. This
  * adapter is the harness boundary: all ordinary JSON and SSE requests still
- * travel through the public client, while only the socket path is specific to
+ * travel through the public client, while only the origin is specific to
  * the gym.
  */
-export function createUnixSocketFetch(socketPath: string): typeof globalThis.fetch {
-    // A replacement daemon reuses the same path. Its replacement client needs a fresh pool so it
+export function createGymFetch(httpUrl: string): typeof globalThis.fetch {
+    // A replacement daemon may reuse a port. Its replacement client needs a fresh pool so it
     // can never inherit an idle socket that belonged to the previous daemon lifetime.
     const agent = new Agent({ keepAlive: true });
     return async (input, init = {}) => {
@@ -29,7 +29,7 @@ export function createUnixSocketFetch(socketPath: string): typeof globalThis.fet
             !(body instanceof ArrayBuffer) &&
             !(body instanceof URLSearchParams)
         ) {
-            throw new TypeError("Unix-socket fetch supports buffered request bodies.");
+            throw new TypeError("Gym fetch supports buffered request bodies.");
         }
         if (
             body !== undefined &&
@@ -46,12 +46,11 @@ export function createUnixSocketFetch(socketPath: string): typeof globalThis.fet
                 return;
             }
 
-            const request = httpRequest({
+            const request = httpRequest(httpUrl, {
                 agent,
                 headers: Object.fromEntries(headers),
                 method: init.method ?? source?.method ?? "GET",
                 path: `${url.pathname}${url.search}`,
-                socketPath,
             });
             let settled = false;
             let responseStream: import("node:http").IncomingMessage | undefined;

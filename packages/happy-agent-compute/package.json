@@ -26,13 +26,13 @@
     "scripts": {
         "build": "node --eval \"import('node:fs/promises').then(({ rm }) => rm('dist', { force: true, recursive: true }))\" && tsc -p tsconfig.build.json",
         "check": "tsc --noEmit",
-        "test": "vitest run --passWithNoTests",
-        "test:bun": "bun --bun node_modules/vitest/vitest.mjs run tests/host/createHostProcesses.test.ts tests/runner tests/docker/impl/DockerConnection.test.ts tests/docker/createDockerNetwork.test.ts",
-        "test:live": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 vitest run tests/live",
-        "test:live:docker": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 vitest run tests/live/dockerBackend.live.test.ts",
-        "test:live:host": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 vitest run tests/live/hostSandbox.live.test.ts",
-        "test:live:services": "HAPPY_AGENT_COMPUTE_SERVICE_LIVE_TEST=1 vitest run tests/live/serviceRuntime.live.test.ts",
-        "test:live:just-bash": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 vitest run tests/live/justBashPermissions.live.test.ts"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --passWithNoTests",
+        "test:bun": "node --import tsx ../../scripts/runWithTestScratch.ts bun --bun node_modules/vitest/vitest.mjs run tests/host/createHostProcesses.test.ts tests/runner tests/docker/impl/DockerConnection.test.ts tests/docker/createDockerNetwork.test.ts",
+        "test:live": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run tests/live",
+        "test:live:docker": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run tests/live/dockerBackend.live.test.ts",
+        "test:live:host": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run tests/live/hostSandbox.live.test.ts",
+        "test:live:services": "HAPPY_AGENT_COMPUTE_SERVICE_LIVE_TEST=1 node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run tests/live/serviceRuntime.live.test.ts",
+        "test:live:just-bash": "HAPPY_AGENT_COMPUTE_LIVE_TEST=1 node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run tests/live/justBashPermissions.live.test.ts"
     },
     "dependencies": {
         "@lydell/node-pty": "1.2.0-beta.15",

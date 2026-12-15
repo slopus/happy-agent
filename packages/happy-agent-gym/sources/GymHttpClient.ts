@@ -13,14 +13,14 @@ export interface GymHttpResponse<Body = unknown> {
 }
 
 export interface GymHttpClientOptions {
-    readonly socketPath: string;
+    readonly httpUrl: string;
     readonly token: string;
     /** How long one request may take before it is treated as a failure. */
     readonly timeoutMs?: number;
 }
 
 /**
- * A deliberately raw Unix-socket probe.
+ * A deliberately raw HTTP probe.
  *
  * Ordinary JSON and SSE scenarios use `HappyAgentClient`; this escape hatch is
  * reserved for exact authentication/header/unknown-route assertions where a
@@ -28,12 +28,12 @@ export interface GymHttpClientOptions {
  * statuses so those probes can inspect the daemon's complete answer.
  */
 export class GymHttpClient {
-    readonly socketPath: string;
+    readonly httpUrl: string;
     readonly token: string;
     readonly #timeoutMs: number;
 
     constructor(options: GymHttpClientOptions) {
-        this.socketPath = options.socketPath;
+        this.httpUrl = options.httpUrl;
         this.token = options.token;
         this.#timeoutMs = options.timeoutMs ?? 20_000;
     }
@@ -46,6 +46,7 @@ export class GymHttpClient {
         const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), "utf8");
         return await new Promise<GymHttpResponse<Body>>((resolve, reject) => {
             const call = httpRequest(
+                this.httpUrl,
                 {
                     headers: {
                         accept: "application/json",
@@ -59,7 +60,6 @@ export class GymHttpClient {
                     },
                     method,
                     path,
-                    socketPath: this.socketPath,
                 },
                 (response) => {
                     const chunks: Buffer[] = [];
@@ -123,7 +123,7 @@ export class GymHttpClient {
     stream(path: string, options: GymEventStreamOptions = {}): GymEventStream {
         return new GymEventStream({
             path,
-            socketPath: this.socketPath,
+            httpUrl: this.httpUrl,
             token: this.token,
             ...options,
         });

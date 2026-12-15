@@ -1,16 +1,17 @@
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../dist/utils/hiddenChildProcess.js";
+import { testEnvironment } from "../../../scripts/testScratch.ts";
+import { testTeamJwt } from "../../../scripts/testTeamJwt.ts";
+import { loopbackTestPort } from "../../../scripts/loopbackTestPort.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer, request as httpRequest } from "node:http";
-import { connect as connectUnix } from "node:net";
+import { connect } from "node:net";
 import { resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 
 import { HappyAgentClient } from "@slopus/happy-agent-client";
 
-import { createUnixSocketFetch } from "../dist/lifecycle/createUnixSocketFetch.js";
-import { getHappyDaemonPaths } from "../dist/lifecycle/getHappyDaemonPaths.js";
 import { checkBinaryKeepAlive } from "./check-binary-keepalive.mjs";
 
 const WEBSOCKET_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -38,8 +39,8 @@ async function main() {
     }
 
     const binary = resolve(binaryArgument);
-    const scratch = resolve(import.meta.dirname, "../../../.context");
-    await mkdir(scratch, { recursive: true });
+    const env = testEnvironment();
+    const scratch = env.TMPDIR;
     const root = await mkdtemp(`${scratch}/b`);
     const happyHome = `${root}/.happy`;
     const workspacePath = `${root}/workspace`;
@@ -150,19 +151,33 @@ async function main() {
     const inferencePort = await listenHttp(inferenceFixture);
 
     const daemonOutput = [];
-    const daemonArguments = process.argv.includes("--bun-source")
-        ? [resolve(import.meta.dirname, "../dist/cli.js"), "run"]
+    // The shipped CLI exposes TCP only in team mode. Use a fresh signing key per installation.
+    // Run the same probes against the Agent bearer-file API via the source-only fixture.
+    const standalone = process.argv.includes("--bun-source");
+    const daemonArguments = standalone
+        ? [resolve(import.meta.dirname, "bun-standalone-http-fixture.mjs")]
         : ["run"];
+    const target = { host: "127.0.0.1", port: await loopbackTestPort() };
+    const team = testTeamJwt(target.port);
+    if (!standalone) {
+        const config = `${root}/${process.platform === "darwin" ? "Happy/Config" : "happy/config"}`;
+        await mkdir(config, { recursive: true });
+        await writeFile(`${config}/happy.toml`, team.config, { mode: 0o600 });
+    }
     const daemon = spawn(binary, daemonArguments, {
         cwd: workspacePath,
         env: {
-            ...process.env,
+            ...env,
+            ...(standalone ? { HAPPY_SMOKE_PORT: String(target.port) } : {}),
             HAPPY_GYM_INFERENCE_URL: `http://127.0.0.1:${String(inferencePort)}/inference`,
             HAPPY_GYM_TOKEN: inferenceToken,
             HAPPY_HOME_DIR: happyHome,
             HAPPY_OBSERVATION_LOGS: "1",
             HOME: root,
             TMPDIR: nativeCacheTmp,
+            TEMP: nativeCacheTmp,
+            TMP: nativeCacheTmp,
+            USERPROFILE: root,
         },
         stdio: ["ignore", "pipe", "pipe"],
     });
@@ -174,15 +189,17 @@ async function main() {
     let terminal;
     try {
         const tokenPath = `${happyHome}/agent/token`;
-        const socketPath = getHappyDaemonPaths({ HAPPY_HOME_DIR: happyHome }).socketPath;
-        const token = (await waitFor(async () => await readFile(tokenPath, "utf8"), daemon)).trim();
-        client = new HappyAgentClient({
-            endpoint: "http://happy-agent.release",
-            fetch: createUnixSocketFetch(socketPath),
-            token,
-        });
+        const token = standalone
+            ? (await waitFor(async () => await readFile(tokenPath, "utf8"), daemon)).trim()
+            : team.tokenFor("alice");
+        client = new HappyAgentClient({ endpoint: `http://${target.host}:${target.port}`, token });
         await waitFor(async () => ((await client.getHealth()).ready ? true : undefined), daemon);
 
+        if (!standalone) {
+            const { profile } = await client.getProfile();
+            if (profile.name === null)
+                await client.updateProfile({ name: "Alice" }, { ifMatch: profile.version });
+        }
         if (process.platform !== "win32" && !process.argv.includes("--bun-source")) {
             const cache = `${happyHome}/dist/assets`;
             const groups = (await readdir(cache)).filter((name) => name.startsWith("libsql-"));
@@ -217,8 +234,8 @@ async function main() {
             }
         }
 
-        process.stdout.write("Checking standalone HTTP keep-alive.\n");
-        await checkBinaryKeepAlive(socketPath, token);
+        process.stdout.write("Checking Agent HTTP keep-alive.\n");
+        await checkBinaryKeepAlive(target, token, standalone ? "standalone" : "team");
         const eventsAbort = new AbortController();
         const events = client.streamEvents({
             signal: AbortSignal.any([eventsAbort.signal, AbortSignal.timeout(10_000)]),
@@ -226,13 +243,13 @@ async function main() {
         try {
             const first = await events.next();
             if (first.done)
-                throw new Error("The standalone event stream closed before its first frame.");
+                throw new Error("The Agent event stream closed before its first frame.");
         } finally {
             eventsAbort.abort();
             await events.return(undefined);
         }
         await client.getHealth();
-        process.stdout.write("Standalone HTTP keep-alive is healthy.\n");
+        process.stdout.write("Agent HTTP keep-alive is healthy.\n");
         if (process.argv.includes("--keepalive-only")) return;
 
         const registered = await client.registerProject({ path: workspacePath });
@@ -255,12 +272,12 @@ async function main() {
             120_000,
         ).catch((error) => {
             throw new Error(
-                `The standalone project never became ready: ${JSON.stringify(lastProject?.initialization)}.`,
+                `The Agent project never became ready: ${JSON.stringify(lastProject?.initialization)}.`,
                 { cause: error },
             );
         });
 
-        process.stdout.write("Checking standalone image processing.\n");
+        process.stdout.write("Checking Agent image processing.\n");
         const currentProfile = await client.getProfile();
         const profile = await client.setProfilePhoto(
             { contentType: "image/png", data: TEST_PNG },
@@ -273,7 +290,7 @@ async function main() {
             profilePhoto.contentType !== "image/webp" ||
             profilePhoto.data.byteLength === 0
         ) {
-            throw new Error("The standalone profile image pipeline returned an invalid photo.");
+            throw new Error("The Agent profile image pipeline returned an invalid photo.");
         }
         const avatarProject = await client.setProjectAvatar(
             project.id,
@@ -288,11 +305,11 @@ async function main() {
             avatar.contentType !== "image/webp" ||
             avatar.data.byteLength === 0
         ) {
-            throw new Error("The standalone project image pipeline returned an invalid avatar.");
+            throw new Error("The Agent project image pipeline returned an invalid avatar.");
         }
-        process.stdout.write("Standalone image processing is healthy.\n");
+        process.stdout.write("Agent image processing is healthy.\n");
 
-        process.stdout.write("Checking standalone file indexing.\n");
+        process.stdout.write("Checking Agent file indexing.\n");
         // The first search lists the folder with the same sandboxed Git reads as project setup,
         // so on a fresh Windows runner it has taken 8 to 20 seconds and once more than thirty.
         await waitFor(
@@ -308,7 +325,7 @@ async function main() {
             daemon,
             120_000,
         );
-        process.stdout.write("Standalone file indexing is healthy.\n");
+        process.stdout.write("Agent file indexing is healthy.\n");
 
         if (process.platform !== "win32" && !process.argv.includes("--bun-source")) {
             const cache = `${happyHome}/dist/assets`;
@@ -340,7 +357,7 @@ async function main() {
             process.stdout.write("File search loaded the embedded fff library.\n");
         }
 
-        process.stdout.write("Checking standalone compute and workflows.\n");
+        process.stdout.write("Checking Agent compute and workflows.\n");
         const agent = (
             await client.createAgent({
                 title: "Binary compatibility",
@@ -366,16 +383,16 @@ async function main() {
         if (finished.type !== "run.finished" || finished.payload.run.status !== "completed") {
             const history = await client.getMessages(agent.id, { limit: 100 });
             throw new Error(
-                `The standalone compute compatibility run did not complete at inference step ${String(inferenceStep)}: ${JSON.stringify(history.runs)}`,
+                `The Agent compute compatibility run did not complete at inference step ${String(inferenceStep)}: ${JSON.stringify(history.runs)}`,
             );
         }
         if (inferenceStep !== 4) {
-            throw new Error("The standalone compute compatibility run ended before every check.");
+            throw new Error("The Agent compute compatibility run ended before every check.");
         }
-        process.stdout.write("Standalone compute and workflows are healthy.\n");
+        process.stdout.write("Agent compute and workflows are healthy.\n");
 
         const transportFailures = [];
-        process.stdout.write("Checking standalone terminal transport.\n");
+        process.stdout.write("Checking Agent terminal transport.\n");
         try {
             terminal = (
                 await client.openTerminal(project.id, {
@@ -385,18 +402,18 @@ async function main() {
             await readTerminalOutput({
                 expected: "standalone-terminal-ok",
                 path: `/v0/workspaces/${project.id}/terminals/${terminal.id}/attach`,
-                socketPath,
+                target,
                 token,
             });
-            process.stdout.write("Standalone terminal transport is healthy.\n");
+            process.stdout.write("Agent terminal transport is healthy.\n");
         } catch (error) {
             transportFailures.push(error);
             process.stderr.write(
-                `Standalone terminal transport failed: ${error instanceof Error ? error.message : String(error)}\n`,
+                `Agent terminal transport failed: ${error instanceof Error ? error.message : String(error)}\n`,
             );
         }
 
-        process.stdout.write("Checking standalone workspace proxy transport.\n");
+        process.stdout.write("Checking Agent workspace proxy transport.\n");
         fixture = createServer((_request, response) => {
             const body = Buffer.from("standalone-proxy-ok");
             response.writeHead(200, {
@@ -411,37 +428,37 @@ async function main() {
             const proxied = await proxyHttp({
                 path: `/v0/workspaces/${project.id}/proxy`,
                 port: fixturePort,
-                socketPath,
+                target,
                 token,
             });
             if (!proxied.includes("standalone-proxy-ok")) {
                 throw new Error(
-                    `The standalone workspace proxy returned an unexpected response: ${proxied}`,
+                    `The Agent workspace proxy returned an unexpected response: ${proxied}`,
                 );
             }
-            process.stdout.write("Standalone workspace proxy transport is healthy.\n");
+            process.stdout.write("Agent workspace proxy transport is healthy.\n");
         } catch (error) {
             transportFailures.push(error);
             process.stderr.write(
-                `Standalone workspace proxy transport failed: ${error instanceof Error ? error.message : String(error)}\n`,
+                `Agent workspace proxy transport failed: ${error instanceof Error ? error.message : String(error)}\n`,
             );
         }
         if (transportFailures.length > 0) {
             throw new AggregateError(
                 transportFailures,
-                "The standalone daemon's raw transports are not healthy.",
+                "The Agent daemon's raw transports are not healthy.",
             );
         }
     } catch (error) {
         const output = daemonOutput.join("").trim();
-        if (output.length > 0) process.stderr.write(`Standalone daemon output:\n${output}\n`);
+        if (output.length > 0) process.stderr.write(`Agent daemon output:\n${output}\n`);
         const log = await readFile(`${happyHome}/agent/observation/agent.log`, "utf8")
             .then((text) => text.slice(-200_000).trim())
             .catch(() => "");
-        if (log.length > 0) process.stderr.write(`Standalone daemon log:\n${log}\n`);
+        if (log.length > 0) process.stderr.write(`Agent daemon log:\n${log}\n`);
         throw error;
     } finally {
-        process.stdout.write("Stopping standalone transport smoke resources.\n");
+        process.stdout.write("Stopping Agent transport smoke resources.\n");
         if (terminal !== undefined && client !== undefined) {
             await client.stopTerminal(terminal.workspaceId, terminal.id).catch(() => undefined);
         }
@@ -488,7 +505,7 @@ async function readTerminalOutput(options) {
                 const header = terminalBytes.peek(TERMINAL_HEADER_BYTES);
                 if (header === undefined) break;
                 if (header.readUInt16BE(0) !== TERMINAL_MAGIC) {
-                    throw new Error("The standalone terminal returned invalid wire bytes.");
+                    throw new Error("The Agent terminal returned invalid wire bytes.");
                 }
                 const payloadLength = header.readUInt32BE(16);
                 const frame = terminalBytes.read(TERMINAL_HEADER_BYTES + payloadLength);
@@ -539,7 +556,7 @@ async function readTerminalOutput(options) {
 }
 
 async function openWebSocket(options) {
-    const socket = connectUnix(options.socketPath);
+    const socket = connect(options.target);
     await new Promise((resolveConnect, rejectConnect) => {
         socket.once("connect", resolveConnect);
         socket.once("error", rejectConnect);
@@ -568,14 +585,14 @@ async function openWebSocket(options) {
     const headers = (await bytes.readUntil("\r\n\r\n", 10_000)).toString("utf8");
     if (!headers.startsWith("HTTP/1.1 101 ")) {
         socket.destroy();
-        throw new Error(`The standalone terminal upgrade failed: ${headers.trim()}`);
+        throw new Error(`The Agent terminal upgrade failed: ${headers.trim()}`);
     }
     const expectedAccept = createHash("sha1")
         .update(key + WEBSOCKET_MAGIC)
         .digest("base64");
     if (!headers.toLowerCase().includes(`sec-websocket-accept: ${expectedAccept}`.toLowerCase())) {
         socket.destroy();
-        throw new Error("The standalone terminal upgrade returned an invalid WebSocket accept.");
+        throw new Error("The Agent terminal upgrade returned an invalid WebSocket accept.");
     }
     return {
         close: () => socket.destroy(),
@@ -583,14 +600,14 @@ async function openWebSocket(options) {
             const first = await bytes.readBytes(2, timeoutMs);
             const opcode = first[0] & 0x0f;
             if ((first[0] & 0x80) === 0) {
-                throw new Error("The standalone terminal fragmented a WebSocket message.");
+                throw new Error("The Agent terminal fragmented a WebSocket message.");
             }
             let length = first[1] & 0x7f;
             if (length === 126) length = (await bytes.readBytes(2, timeoutMs)).readUInt16BE(0);
             else if (length === 127) {
                 const large = (await bytes.readBytes(8, timeoutMs)).readBigUInt64BE(0);
                 if (large > BigInt(Number.MAX_SAFE_INTEGER)) {
-                    throw new Error("The standalone terminal WebSocket message is too large.");
+                    throw new Error("The Agent terminal WebSocket message is too large.");
                 }
                 length = Number(large);
             }
@@ -602,11 +619,11 @@ async function openWebSocket(options) {
                 const code = payload.byteLength >= 2 ? payload.readUInt16BE(0) : undefined;
                 const reason = payload.byteLength > 2 ? payload.subarray(2).toString("utf8") : "";
                 throw new Error(
-                    `The standalone terminal WebSocket closed early${code === undefined ? "" : ` with code ${code}`}${reason.length === 0 ? "" : `: ${reason}`}.`,
+                    `The Agent terminal WebSocket closed early${code === undefined ? "" : ` with code ${code}`}${reason.length === 0 ? "" : `: ${reason}`}.`,
                 );
             }
             if (opcode !== 0x2) {
-                throw new Error("The standalone terminal WebSocket returned a non-binary message.");
+                throw new Error("The Agent terminal WebSocket returned a non-binary message.");
             }
             return payload;
         },
@@ -658,7 +675,7 @@ function proxyHttp(options) {
             headers: { authorization: `Bearer ${options.token}` },
             method: "CONNECT",
             path: options.path,
-            socketPath: options.socketPath,
+            ...options.target,
         });
         request.setTimeout(10_000, () =>
             request.destroy(
@@ -673,7 +690,7 @@ function proxyHttp(options) {
         request.once("response", (response) => {
             response.resume();
             rejectProxy(
-                new Error(`The standalone workspace proxy returned HTTP ${response.statusCode}.`),
+                new Error(`The Agent workspace proxy returned HTTP ${response.statusCode}.`),
             );
         });
         request.once("connect", (response, socket, head) => {
@@ -681,9 +698,7 @@ function proxyHttp(options) {
             if (response.statusCode !== 200) {
                 socket.destroy();
                 rejectProxy(
-                    new Error(
-                        `The standalone workspace proxy returned HTTP ${response.statusCode}.`,
-                    ),
+                    new Error(`The Agent workspace proxy returned HTTP ${response.statusCode}.`),
                 );
                 return;
             }
@@ -750,7 +765,7 @@ class SocketBytes extends ByteQueue {
             if (this.failure !== undefined) throw this.failure;
             const result = this.read(length);
             if (result !== undefined) return result;
-            if (this.ended) throw new Error("The standalone terminal socket closed early.");
+            if (this.ended) throw new Error("The Agent terminal socket closed early.");
             await this.wait(timeoutMs);
         }
     }
@@ -761,7 +776,7 @@ class SocketBytes extends ByteQueue {
             if (this.failure !== undefined) throw this.failure;
             const index = this.buffer.indexOf(needle);
             if (index >= 0) return this.read(index + needle.byteLength);
-            if (this.ended) throw new Error("The standalone terminal socket closed early.");
+            if (this.ended) throw new Error("The Agent terminal socket closed early.");
             await this.wait(timeoutMs);
         }
     }
@@ -795,7 +810,7 @@ async function waitFor(check, process, timeoutMs = 30_000) {
     let lastError;
     while (Date.now() < deadline) {
         if (process.exitCode !== null) {
-            throw new Error(`The standalone daemon exited with code ${process.exitCode}.`);
+            throw new Error(`The Agent daemon exited with code ${process.exitCode}.`);
         }
         try {
             const result = await check();
@@ -805,7 +820,7 @@ async function waitFor(check, process, timeoutMs = 30_000) {
         }
         await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
     }
-    throw lastError ?? new Error("Timed out waiting for the standalone daemon.");
+    throw lastError ?? new Error("Timed out waiting for the Agent daemon.");
 }
 
 function listenHttp(server) {
@@ -815,7 +830,7 @@ function listenHttp(server) {
             server.off("error", rejectListen);
             const address = server.address();
             if (address === null || typeof address === "string") {
-                rejectListen(new Error("The standalone proxy fixture did not bind a TCP port."));
+                rejectListen(new Error("The Agent proxy fixture did not bind a TCP port."));
                 return;
             }
             resolveListen(address.port);

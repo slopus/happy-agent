@@ -179,8 +179,7 @@ function attach(
     token = gym.token,
 ): Promise<{ status: number | undefined; code?: string; socket?: Socket }> {
     return new Promise((resolve, reject) => {
-        const call = request({
-            socketPath: gym.socketPath,
+        const call = request(gym.httpUrl, {
             method: "CONNECT",
             path,
             headers: { authorization: `Bearer ${token}` },

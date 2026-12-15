@@ -620,7 +620,7 @@ describe("Happy Agent API contract closure matrix", () => {
             const gym = await start(gyms);
             const wrongToken = "contract-wrong-token";
             const client = new GymHttpClient({
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: wrongToken,
             });
             const response = await client.get("/v0/health");
@@ -637,7 +637,7 @@ describe("Happy Agent API contract closure matrix", () => {
         async () => {
             const gym = await start(gyms);
             const client = new GymHttpClient({
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: "",
             });
             const response = await client.get("/v0/health");
@@ -653,7 +653,7 @@ describe("Happy Agent API contract closure matrix", () => {
         async () => {
             const gym = await start(gyms);
             const client = new GymHttpClient({
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: "contract-header-token",
             });
             const response = await client.get("/v0/health");

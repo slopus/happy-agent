@@ -2,7 +2,7 @@
  * A remote Happy Agent for the session gym: another gym daemon in its own folder, seeded once with
  * sessions that have histories and many that have none, onboarded the way a team remote is, and
  * reachable through `perf/latencyRelay.ts` at a network-like round trip. It writes
- * `<PERF_REMOTE_DIR>/remote.json` with the relay socket and the remote's token, which is what the
+ * `<PERF_REMOTE_DIR>/remote.json` with the relay URL and the remote's token, which is what the
  * local daemon's `[connections.*]` entries and `PERF_REMOTE_CARRIER` need, then runs until SIGINT.
  *
  * Env: PERF_REMOTE_DIR (required), PERF_REMOTE_RTT_MS (60), PERF_HEAVY (8), PERF_SENDS (3),
@@ -10,7 +10,9 @@
  * `auto-agent.sqlite`, serves a fresh copy of that real-sized data on every start instead of
  * seeding.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawnHidden } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
+import { startLatencyRelay } from "./latencyRelay.js";
+import { publishEndpoint, readEndpoint, type PerfEndpoint } from "./endpoint.js";
 import { constants } from "node:fs";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
@@ -23,7 +25,7 @@ const sends = Number(process.env.PERF_SENDS ?? "3");
 const light = Number(process.env.PERF_LIGHT ?? "60");
 const scratch = join(dir, "scratch");
 const SHUTDOWN_TIMEOUT_MS = 10_000;
-const carrier = join(dir, "carrier.sock");
+const manifest = join(dir, "remote.json");
 const MODE = {
     effort: "medium",
     modelId: "anthropic/opus-5-5",
@@ -33,6 +35,7 @@ const MODE = {
 };
 
 await mkdir(scratch, { recursive: true });
+await rm(manifest, { force: true });
 await rm(join(scratch, "daemon.json"), { force: true });
 const source = process.env.PERF_REMOTE_SOURCE;
 if (source !== undefined) {
@@ -45,12 +48,14 @@ if (source !== undefined) {
         await copyFile(join(source, name), join(agentHome, name), constants.COPYFILE_FICLONE);
     }
 }
-const children: ChildProcess[] = [];
 const gym = join(import.meta.dirname, "..");
-const daemon = spawn(process.execPath, ["--import", "tsx", join(gym, "perf", "serve.ts")], {
+const daemon = spawnHidden(process.execPath, ["--import", "tsx", join(gym, "perf", "serve.ts")], {
     cwd: gym,
     env: {
         ...process.env,
+        TMPDIR: scratch,
+        TEMP: scratch,
+        TMP: scratch,
         PERF_HAPPY_HOME: join(dir, "home"),
         PERF_SCRATCH: scratch,
         PERF_SYNTHETIC: "1",
@@ -59,11 +64,11 @@ const daemon = spawn(process.execPath, ["--import", "tsx", join(gym, "perf", "se
     },
     stdio: ["ignore", "inherit", "inherit"],
 });
-children.push(daemon);
+
 process.once("SIGINT", () => void stop());
 process.once("SIGTERM", () => void stop());
 
-let socketPath = "";
+let httpUrl = "";
 let token = "";
 try {
     await serve();
@@ -73,15 +78,15 @@ try {
 }
 
 async function serve(): Promise<void> {
-    let started: { socketPath: string; tokenPath: string } | undefined;
+    let started: PerfEndpoint | undefined;
     for (let i = 0; started === undefined; i += 1) {
         if (daemon.exitCode !== null || daemon.signalCode !== null || i > 12_000)
             throw new Error("The remote gym daemon did not start.");
         const written = await readFile(join(scratch, "daemon.json"), "utf8").catch(() => undefined);
-        if (written !== undefined) started = JSON.parse(written) as typeof started;
+        if (written !== undefined) started = readEndpoint(written);
         else await sleep(10);
     }
-    socketPath = started.socketPath;
+    httpUrl = started.httpUrl;
     token = (await readFile(started.tokenPath, "utf8")).trim();
 
     const seededMarker = join(dir, "seeded");
@@ -94,29 +99,25 @@ async function serve(): Promise<void> {
     }
     await call("POST", "/v0/onboarding/complete");
 
-    const relay = spawn(
-        process.execPath,
-        ["--import", "tsx", join(gym, "perf", "latencyRelay.ts"), carrier, socketPath, roundTripMs],
-        { cwd: gym, stdio: ["ignore", "inherit", "inherit"] },
-    );
-    children.push(relay);
-    await writeFile(join(dir, "remote.json"), JSON.stringify({ carrier, token, roundTripMs }));
-    console.log(`remote gym ready: ${carrier} (${roundTripMs} ms round trip)`);
-    await new Promise((resolve) => daemon.once("exit", resolve));
+    const relay = await startLatencyRelay(httpUrl, Number(roundTripMs));
+    try {
+        await publishEndpoint(manifest, { carrier: relay.carrier, token, roundTripMs });
+        console.log(`remote gym ready: ${relay.carrier} (${roundTripMs} ms round trip)`);
+        if (daemon.exitCode === null && daemon.signalCode === null)
+            await new Promise((resolve) => daemon.once("exit", resolve));
+    } finally {
+        await relay.close();
+        await rm(manifest, { force: true });
+    }
 }
 
-/** Asks every child to stop, and kills one still running after SHUTDOWN_TIMEOUT_MS. */
 async function stop(): Promise<void> {
-    await Promise.all(
-        children.map(async (child) => {
-            if (child.exitCode !== null || child.signalCode !== null) return;
-            const exited = new Promise((resolve) => child.once("exit", resolve));
-            child.kill("SIGINT");
-            const timer = setTimeout(() => child.kill("SIGKILL"), SHUTDOWN_TIMEOUT_MS);
-            await exited;
-            clearTimeout(timer);
-        }),
-    );
+    if (daemon.exitCode !== null || daemon.signalCode !== null) return;
+    const exited = new Promise((resolve) => daemon.once("exit", resolve));
+    daemon.kill("SIGINT");
+    const timer = setTimeout(() => daemon.kill("SIGKILL"), SHUTDOWN_TIMEOUT_MS);
+    await exited;
+    clearTimeout(timer);
 }
 
 async function seed(): Promise<void> {
@@ -168,6 +169,7 @@ function call<T = unknown>(method: string, path: string, body?: unknown): Promis
     const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
         const req = request(
+            httpUrl,
             {
                 headers: {
                     authorization: `Bearer ${token}`,
@@ -175,7 +177,6 @@ function call<T = unknown>(method: string, path: string, body?: unknown): Promis
                 },
                 method,
                 path,
-                socketPath,
                 timeout: 60_000,
             },
             (res) => {

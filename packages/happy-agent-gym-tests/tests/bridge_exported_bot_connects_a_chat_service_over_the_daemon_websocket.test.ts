@@ -48,14 +48,17 @@ class FakeBridge {
 
     /** Connect with `token`, resolving with the bridge once open, or the HTTP status refusing it. */
     static async connect(
-        socketPath: string,
+        httpUrl: string,
         token: string,
         query = "",
         autoAck = true,
     ): Promise<FakeBridge | number> {
-        const socket = new WebSocket(`ws+unix://${socketPath}:/v0/exported-bots/connect${query}`, {
-            headers: { authorization: `Bearer ${token}` },
-        });
+        const socket = new WebSocket(
+            `${httpUrl.replace(/^http:/, "ws:")}/v0/exported-bots/connect${query}`,
+            {
+                headers: { authorization: `Bearer ${token}` },
+            },
+        );
         return await new Promise((resolve, reject) => {
             socket.once("open", () => {
                 const bridge = new FakeBridge(socket, autoAck);
@@ -214,15 +217,16 @@ async function bridgeGym() {
         return result.text;
     }
     const connect = async (token: string, query = "", autoAck = true) =>
-        await FakeBridge.connect(gym.socketPath, token, query, autoAck);
+        await FakeBridge.connect(gym.httpUrl, token, query, autoAck);
     return { gym, chief, scout, chiefRuns, connect };
 }
 
 /** The status an ordinary API request gets with `token` as its credential. */
-async function statusWith(socketPath: string, path: string, token: string): Promise<number> {
+async function statusWith(httpUrl: string, path: string, token: string): Promise<number> {
     return await new Promise((resolve, reject) => {
         const request = httpRequest(
-            { socketPath, path, headers: { authorization: `Bearer ${token}` } },
+            httpUrl,
+            { path, headers: { authorization: `Bearer ${token}` } },
             (response) => {
                 const chunks: Buffer[] = [];
                 response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -311,7 +315,9 @@ describe("a bot exported through a bridge", () => {
                 "The Slack export of bot scout is waiting for its bridge to connect.",
             );
             expect(created).toContain("Allowed Slack user IDs: U-ADA, U-GRACE.");
-            expect(created).toContain(`ws+unix://${gym.socketPath}:/v0/exported-bots/connect`);
+            expect(created).toContain(
+                `ws+unix://${gym.daemon.socketPath}:/v0/exported-bots/connect`,
+            );
             const tokenFile = tokenWrittenTo(created);
             const token = (await readFile(tokenFile, "utf8")).trim();
             const secret = token.slice(token.lastIndexOf(".") + 1);
@@ -333,7 +339,7 @@ describe("a bot exported through a bridge", () => {
                 "/v0/events",
                 "/v0/events/stream",
             ]) {
-                expect(await statusWith(gym.socketPath, path, token), path).toBe(401);
+                expect(await statusWith(gym.httpUrl, path, token), path).toBe(401);
             }
 
             const first = await connect(token, "?protocol=1");

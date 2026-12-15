@@ -5,7 +5,8 @@
 import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 
-const socketPath = required("PERF_SOCKET");
+import { loopbackAddress } from "./endpoint.js";
+const address = loopbackAddress(required("PERF_HTTP_URL"));
 const token = (await readFile(required("PERF_TOKEN"), "utf8")).trim();
 const agents = (process.env.PERF_AGENTS ?? "").split(",").filter(Boolean);
 const repeats = Number(process.env.PERF_REPEATS ?? "3");
@@ -22,7 +23,7 @@ function get(path: string): Promise<Timed> {
     const started = performance.now();
     return new Promise((resolve, reject) => {
         const req = request(
-            { headers: { authorization: `Bearer ${token}` }, path, socketPath },
+            { headers: { authorization: `Bearer ${token}` }, path, ...address },
             (res) => {
                 let bytes = 0;
                 res.on("data", (chunk: Buffer) => (bytes += chunk.length));

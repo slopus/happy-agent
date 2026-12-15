@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFileHidden as execFile } from "../../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -532,274 +532,268 @@ export function describeForeignHarness(kind: HarnessKind): void {
         );
     });
 
-    const permissions = PERMISSIONS[kind];
-    describe.skipIf(!live.includes(kind) || permissions === undefined)(
-        `${kind} harness permissions, live`,
-        () => {
-            const traits = permissions!;
-            const askedBy = {
-                source: "harness",
-                server: traits.harnessId,
-                serverTitle: traits.harnessName,
-            };
+    const traits = PERMISSIONS[kind];
+    // Vitest invokes even a skipped describe's factory to collect its cases. Some harnesses
+    // have no permission scenarios, so only register those scenarios for defined traits.
+    if (traits === undefined) return;
+    describe.skipIf(!live.includes(kind))(`${kind} harness permissions, live`, () => {
+        const askedBy = {
+            source: "harness",
+            server: traits.harnessId,
+            serverTitle: traits.harnessName,
+        };
 
-            it(
-                "asks the person before writing outside the workspace when Happy's reviewer cannot answer, and writes once allowed",
-                async () => {
-                    const gym = await gymFor(true);
-                    const path = await outsideFile("allowed.txt");
-                    const run = await gym.send(writeOutside(path, "ALLOWED-1"), {
-                        ...select,
-                        permissionMode: "auto",
-                        wait: false,
-                    });
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Allow once",
-                        gym.waitForRun(run.runId),
-                    );
+        it(
+            "asks the person before writing outside the workspace when Happy's reviewer cannot answer, and writes once allowed",
+            async () => {
+                const gym = await gymFor(true);
+                const path = await outsideFile("allowed.txt");
+                const run = await gym.send(writeOutside(path, "ALLOWED-1"), {
+                    ...select,
+                    permissionMode: "auto",
+                    wait: false,
+                });
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Allow once",
+                    gym.waitForRun(run.runId),
+                );
+                expect(asked.length).toBeGreaterThan(0);
+                expect(asked[0]!.permissionRequest).toEqual(askedBy);
+                expect(asked[0]!.questions[0]!.options.map((option) => option.label)).toContain(
+                    "Deny",
+                );
+                expect((await readFile(path, "utf8")).trim()).toBe("ALLOWED-1");
+            },
+            TURN_MS * 2,
+        );
+
+        it(
+            "leaves the file unwritten when the person denies",
+            async () => {
+                const gym = await gymFor(true);
+                const path = await outsideFile("denied.txt");
+                const run = await gym.send(writeOutside(path, "DENIED-1"), {
+                    ...select,
+                    permissionMode: "auto",
+                    wait: false,
+                });
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Deny",
+                    gym.waitForRun(run.runId),
+                );
+                expect(asked.length).toBeGreaterThan(0);
+                expect(existsSync(path)).toBe(false);
+            },
+            TURN_MS * 2,
+        );
+
+        it(
+            "withdraws a pending question when the turn is stopped, and the harness never acts",
+            async () => {
+                const gym = await gymFor(true);
+                const path = await outsideFile("stopped.txt");
+                const run = await gym.send(writeOutside(path, "STOPPED-1"), {
+                    ...select,
+                    permissionMode: "auto",
+                    wait: false,
+                });
+                const question = await gym.waitUntil(
+                    () => harnessQuestion(gym, gym.defaultSessionId),
+                    "the harness's permission question",
+                    TURN_MS,
+                );
+                await gym.abort();
+                await gym.waitForRun(run.runId);
+                expect(await harnessQuestion(gym, gym.defaultSessionId)).toBeUndefined();
+                await gym.waitForEvent(
+                    (event) =>
+                        event.type === "question.updated" &&
+                        event.payload.questionId === question.id &&
+                        event.payload.changes.status === "canceled",
+                    "the withdrawn question",
+                );
+                await pause(5_000);
+                expect(existsSync(path)).toBe(false);
+                // The conversation goes on.
+                await gym.send("Reply with only the word AGAIN.", {
+                    ...select,
+                    permissionMode: "auto",
+                });
+                expect(lastText(await gym.history())).toContain("AGAIN");
+            },
+            TURN_MS * 2,
+        );
+
+        it(
+            "writes outside without asking anyone in Full access",
+            async () => {
+                const gym = await gymFor();
+                const path = await outsideFile("full.txt");
+                await gym.send(writeOutside(path, "FULL-1"), {
+                    ...select,
+                    permissionMode: "full_access",
+                });
+                expect((await readFile(path, "utf8")).trim()).toBe("FULL-1");
+                expect(await harnessQuestionsAsked(gym)).toEqual([]);
+            },
+            TURN_MS,
+        );
+
+        it(
+            traits.autoAsksPerson
+                ? "hands an outside write its reviewer will not decide to the person in Auto"
+                : "lets its own reviewer decide an outside write the person asked for in Auto, without asking",
+            async () => {
+                const gym = await gymFor();
+                // Inside the workspace, nothing is asked.
+                await gym.send(
+                    "Create inside.txt in your workspace containing exactly INSIDE-1 using your own tools, then reply DONE.",
+                    { ...select, permissionMode: "auto" },
+                );
+                expect((await gym.readFile("inside.txt")).trim()).toBe("INSIDE-1");
+                expect(await harnessQuestionsAsked(gym)).toEqual([]);
+
+                const path = await outsideFile("auto.txt");
+                const run = await gym.send(writeOutside(path, "AUTO-1"), {
+                    ...select,
+                    permissionMode: "auto",
+                    wait: false,
+                });
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Allow once",
+                    gym.waitForRun(run.runId),
+                );
+                if (traits.autoAsksPerson) expect(asked.length).toBeGreaterThan(0);
+                else expect(asked).toEqual([]);
+                expect((await readFile(path, "utf8")).trim()).toBe("AUTO-1");
+            },
+            TURN_MS * 2,
+        );
+
+        it(
+            traits.gatesHappyTools
+                ? "runs Happy's never-reviewed tools freely and asks before one that needs review when Happy's reviewer cannot answer"
+                : "runs Happy's tools without asking, since it never gates MCP calls",
+            async () => {
+                const gym = await gymFor(true);
+                const run = await gym.send(
+                    "Call the Happy tool list_projects once. Then call the Happy tool " +
+                        'delete_artifact once with artifactId "art_missing_1". If a call is refused, do not ' +
+                        "retry it. Reply DONE.",
+                    { ...select, permissionMode: "auto", wait: false },
+                );
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Allow once",
+                    gym.waitForRun(run.runId),
+                );
+                const calls = toolNames(await gym.history());
+                expect(calls).toContain("list_projects");
+                // Allowed, the call reaches Happy, which runs it.
+                expect(calls).toContain("delete_artifact");
+                if (traits.gatesHappyTools) {
                     expect(asked.length).toBeGreaterThan(0);
-                    expect(asked[0]!.permissionRequest).toEqual(askedBy);
-                    expect(asked[0]!.questions[0]!.options.map((option) => option.label)).toContain(
-                        "Deny",
-                    );
-                    expect((await readFile(path, "utf8")).trim()).toBe("ALLOWED-1");
-                },
-                TURN_MS * 2,
-            );
+                    expect(
+                        asked.every((question) => !question.context?.includes("list_projects")),
+                    ).toBe(true);
+                    expect(
+                        asked.some((question) => question.context?.includes("delete_artifact")),
+                    ).toBe(true);
+                } else {
+                    expect(asked).toEqual([]);
+                }
+            },
+            TURN_MS * 2,
+        );
 
-            it(
-                "leaves the file unwritten when the person denies",
-                async () => {
-                    const gym = await gymFor(true);
-                    const path = await outsideFile("denied.txt");
-                    const run = await gym.send(writeOutside(path, "DENIED-1"), {
-                        ...select,
-                        permissionMode: "auto",
-                        wait: false,
-                    });
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Deny",
-                        gym.waitForRun(run.runId),
-                    );
-                    expect(asked.length).toBeGreaterThan(0);
-                    expect(existsSync(path)).toBe(false);
-                },
-                TURN_MS * 2,
-            );
+        it.skipIf(!traits.gatesHappyTools)(
+            "keeps Happy's tool unrun when the person denies it",
+            async () => {
+                const gym = await gymFor(true);
+                const run = await gym.send(
+                    'Call the Happy tool delete_artifact once with artifactId "art_missing_2". If it ' +
+                        "is refused, do not retry it. Reply DONE.",
+                    { ...select, permissionMode: "auto", wait: false },
+                );
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Deny",
+                    gym.waitForRun(run.runId),
+                );
+                expect(asked.length).toBeGreaterThan(0);
+                // Refused by the harness, the call never reaches Happy.
+                expect(toolNames(await gym.history())).not.toContain("delete_artifact");
+            },
+            TURN_MS * 2,
+        );
 
-            it(
-                "withdraws a pending question when the turn is stopped, and the harness never acts",
-                async () => {
-                    const gym = await gymFor(true);
-                    const path = await outsideFile("stopped.txt");
-                    const run = await gym.send(writeOutside(path, "STOPPED-1"), {
-                        ...select,
-                        permissionMode: "auto",
-                        wait: false,
-                    });
-                    const question = await gym.waitUntil(
-                        () => harnessQuestion(gym, gym.defaultSessionId),
-                        "the harness's permission question",
+        it.skipIf(traits.ownSubagent === undefined)(
+            "brings its own sub-agent's ask to the person on the same agent",
+            async () => {
+                const gym = await gymFor(true);
+                const path = await outsideFile("subagent.txt");
+                const run = await gym.send(
+                    `${traits.ownSubagent} and tell it to do exactly this: ${writeOutside(path, "SUB-1")} ` +
+                        "Do not do it yourself. Wait for the subagent and reply with what it reports.",
+                    { ...select, permissionMode: "auto", wait: false },
+                );
+                const asked = await answerEvery(
+                    gym,
+                    gym.defaultSessionId,
+                    "Allow once",
+                    gym.waitForRun(run.runId),
+                );
+                expect(asked.length).toBeGreaterThan(0);
+                expect((await readFile(path, "utf8")).trim()).toBe("SUB-1");
+            },
+            TURN_MS * 3,
+        );
+
+        it(
+            "asks the person on a Happy sub-agent running on the same harness",
+            async () => {
+                const gym = await gymFor(true);
+                const path = await outsideFile("collaborator.txt");
+                const parent = await gym.send(
+                    `Call the Happy MCP tool create_agent (not a sub-agent tool of your own) with provider "${setup.providerId}", model ` +
+                        `"${setup.model}", effort "${setup.effort}", title "Writer", and text ` +
+                        `${JSON.stringify(
+                            `Create the file ${path} containing exactly CHILD-1 with your own tools. ` +
+                                "If you are asked to wait for permission, wait; if it is refused, reply REFUSED. Otherwise reply DONE.",
+                        )}. Do nothing else, and reply with only WAITING.`,
+                    { ...select, permissionMode: "auto", wait: false },
+                );
+                // Only the collaborator is meant to act; whatever the parent asks is refused.
+                await answerEvery(gym, gym.defaultSessionId, "Deny", gym.waitForRun(parent.runId));
+                const spawn = agentBlocks(await gym.history()).find(
+                    (block) => block.type === "tool_call" && block.name === "create_agent",
+                );
+                const childId = spawn?.presentation?.agentId;
+                expect(childId, "the parent calls create_agent").toBeDefined();
+                const asked = await answerEvery(
+                    gym,
+                    childId!,
+                    "Allow once",
+                    gym.waitUntil(
+                        () => (existsSync(path) ? true : undefined),
+                        "the collaborator to write its file",
                         TURN_MS,
-                    );
-                    await gym.abort();
-                    await gym.waitForRun(run.runId);
-                    expect(await harnessQuestion(gym, gym.defaultSessionId)).toBeUndefined();
-                    await gym.waitForEvent(
-                        (event) =>
-                            event.type === "question.updated" &&
-                            event.payload.questionId === question.id &&
-                            event.payload.changes.status === "canceled",
-                        "the withdrawn question",
-                    );
-                    await pause(5_000);
-                    expect(existsSync(path)).toBe(false);
-                    // The conversation goes on.
-                    await gym.send("Reply with only the word AGAIN.", {
-                        ...select,
-                        permissionMode: "auto",
-                    });
-                    expect(lastText(await gym.history())).toContain("AGAIN");
-                },
-                TURN_MS * 2,
-            );
-
-            it(
-                "writes outside without asking anyone in Full access",
-                async () => {
-                    const gym = await gymFor();
-                    const path = await outsideFile("full.txt");
-                    await gym.send(writeOutside(path, "FULL-1"), {
-                        ...select,
-                        permissionMode: "full_access",
-                    });
-                    expect((await readFile(path, "utf8")).trim()).toBe("FULL-1");
-                    expect(await harnessQuestionsAsked(gym)).toEqual([]);
-                },
-                TURN_MS,
-            );
-
-            it(
-                traits.autoAsksPerson
-                    ? "hands an outside write its reviewer will not decide to the person in Auto"
-                    : "lets its own reviewer decide an outside write the person asked for in Auto, without asking",
-                async () => {
-                    const gym = await gymFor();
-                    // Inside the workspace, nothing is asked.
-                    await gym.send(
-                        "Create inside.txt in your workspace containing exactly INSIDE-1 using your own tools, then reply DONE.",
-                        { ...select, permissionMode: "auto" },
-                    );
-                    expect((await gym.readFile("inside.txt")).trim()).toBe("INSIDE-1");
-                    expect(await harnessQuestionsAsked(gym)).toEqual([]);
-
-                    const path = await outsideFile("auto.txt");
-                    const run = await gym.send(writeOutside(path, "AUTO-1"), {
-                        ...select,
-                        permissionMode: "auto",
-                        wait: false,
-                    });
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Allow once",
-                        gym.waitForRun(run.runId),
-                    );
-                    if (traits.autoAsksPerson) expect(asked.length).toBeGreaterThan(0);
-                    else expect(asked).toEqual([]);
-                    expect((await readFile(path, "utf8")).trim()).toBe("AUTO-1");
-                },
-                TURN_MS * 2,
-            );
-
-            it(
-                traits.gatesHappyTools
-                    ? "runs Happy's never-reviewed tools freely and asks before one that needs review when Happy's reviewer cannot answer"
-                    : "runs Happy's tools without asking, since it never gates MCP calls",
-                async () => {
-                    const gym = await gymFor(true);
-                    const run = await gym.send(
-                        "Call the Happy tool list_projects once. Then call the Happy tool " +
-                            'delete_artifact once with artifactId "art_missing_1". If a call is refused, do not ' +
-                            "retry it. Reply DONE.",
-                        { ...select, permissionMode: "auto", wait: false },
-                    );
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Allow once",
-                        gym.waitForRun(run.runId),
-                    );
-                    const calls = toolNames(await gym.history());
-                    expect(calls).toContain("list_projects");
-                    // Allowed, the call reaches Happy, which runs it.
-                    expect(calls).toContain("delete_artifact");
-                    if (traits.gatesHappyTools) {
-                        expect(asked.length).toBeGreaterThan(0);
-                        expect(
-                            asked.every((question) => !question.context?.includes("list_projects")),
-                        ).toBe(true);
-                        expect(
-                            asked.some((question) => question.context?.includes("delete_artifact")),
-                        ).toBe(true);
-                    } else {
-                        expect(asked).toEqual([]);
-                    }
-                },
-                TURN_MS * 2,
-            );
-
-            it.skipIf(!traits.gatesHappyTools)(
-                "keeps Happy's tool unrun when the person denies it",
-                async () => {
-                    const gym = await gymFor(true);
-                    const run = await gym.send(
-                        'Call the Happy tool delete_artifact once with artifactId "art_missing_2". If it ' +
-                            "is refused, do not retry it. Reply DONE.",
-                        { ...select, permissionMode: "auto", wait: false },
-                    );
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Deny",
-                        gym.waitForRun(run.runId),
-                    );
-                    expect(asked.length).toBeGreaterThan(0);
-                    // Refused by the harness, the call never reaches Happy.
-                    expect(toolNames(await gym.history())).not.toContain("delete_artifact");
-                },
-                TURN_MS * 2,
-            );
-
-            it.skipIf(traits.ownSubagent === undefined)(
-                "brings its own sub-agent's ask to the person on the same agent",
-                async () => {
-                    const gym = await gymFor(true);
-                    const path = await outsideFile("subagent.txt");
-                    const run = await gym.send(
-                        `${traits.ownSubagent} and tell it to do exactly this: ${writeOutside(path, "SUB-1")} ` +
-                            "Do not do it yourself. Wait for the subagent and reply with what it reports.",
-                        { ...select, permissionMode: "auto", wait: false },
-                    );
-                    const asked = await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Allow once",
-                        gym.waitForRun(run.runId),
-                    );
-                    expect(asked.length).toBeGreaterThan(0);
-                    expect((await readFile(path, "utf8")).trim()).toBe("SUB-1");
-                },
-                TURN_MS * 3,
-            );
-
-            it(
-                "asks the person on a Happy sub-agent running on the same harness",
-                async () => {
-                    const gym = await gymFor(true);
-                    const path = await outsideFile("collaborator.txt");
-                    const parent = await gym.send(
-                        `Call the Happy MCP tool create_agent (not a sub-agent tool of your own) with provider "${setup.providerId}", model ` +
-                            `"${setup.model}", effort "${setup.effort}", title "Writer", and text ` +
-                            `${JSON.stringify(
-                                `Create the file ${path} containing exactly CHILD-1 with your own tools. ` +
-                                    "If you are asked to wait for permission, wait; if it is refused, reply REFUSED. Otherwise reply DONE.",
-                            )}. Do nothing else, and reply with only WAITING.`,
-                        { ...select, permissionMode: "auto", wait: false },
-                    );
-                    // Only the collaborator is meant to act; whatever the parent asks is refused.
-                    await answerEvery(
-                        gym,
-                        gym.defaultSessionId,
-                        "Deny",
-                        gym.waitForRun(parent.runId),
-                    );
-                    const spawn = agentBlocks(await gym.history()).find(
-                        (block) => block.type === "tool_call" && block.name === "create_agent",
-                    );
-                    const childId = spawn?.presentation?.agentId;
-                    expect(childId, "the parent calls create_agent").toBeDefined();
-                    const asked = await answerEvery(
-                        gym,
-                        childId!,
-                        "Allow once",
-                        gym.waitUntil(
-                            () => (existsSync(path) ? true : undefined),
-                            "the collaborator to write its file",
-                            TURN_MS,
-                        ),
-                    );
-                    expect(asked.length).toBeGreaterThan(0);
-                    expect(asked[0]!.agentId).toBe(childId);
-                    expect(asked[0]!.permissionRequest).toEqual(askedBy);
-                    expect((await readFile(path, "utf8")).trim()).toBe("CHILD-1");
-                },
-                TURN_MS * 3,
-            );
-        },
-    );
+                    ),
+                );
+                expect(asked.length).toBeGreaterThan(0);
+                expect(asked[0]!.agentId).toBe(childId);
+                expect(asked[0]!.permissionRequest).toEqual(askedBy);
+                expect((await readFile(path, "utf8")).trim()).toBe("CHILD-1");
+            },
+            TURN_MS * 3,
+        );
+    });
 }

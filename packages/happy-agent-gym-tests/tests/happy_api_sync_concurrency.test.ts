@@ -1,7 +1,7 @@
 import {
     clientFrameEvent,
     createAgentGym,
-    createUnixSocketFetch,
+    createGymFetch,
     type AgentGym,
     type HappyAgentEventStream,
 } from "@slopus/happy-agent-gym";
@@ -182,7 +182,7 @@ describe("event synchronization and concurrency at the public Happy Agent API", 
             }) => typeof gym.client;
             const secondClient = new clientConstructor({
                 endpoint: gym.client.endpoint,
-                fetch: createUnixSocketFetch(gym.socketPath),
+                fetch: createGymFetch(gym.httpUrl),
                 token: gym.token,
             });
             const first = await gym.client.getProfile();

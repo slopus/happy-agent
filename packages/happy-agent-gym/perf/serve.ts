@@ -7,8 +7,8 @@
  * deltas at model-like cadence, and shell tool calls with sizable output, over several inferences
  * per run, so the daemon and every connected client see production-shaped event traffic.
  *
- * PERF_REMOTE_CARRIER, a Unix socket path, replaces the Tailcat carrier to every configured remote
- * connection with that socket (`perf/latencyRelay.ts` in front of another gym daemon), so remotes
+ * PERF_REMOTE_CARRIER, a loopback HTTP origin, replaces the Tailcat carrier to every configured remote
+ * connection with that endpoint (`perf/latencyRelay.ts` in front of another gym daemon), so remotes
  * are measured offline while the proxy, its pool, and both daemons' APIs stay the real ones.
  */
 import { readFileSync, statSync } from "node:fs";
@@ -21,7 +21,8 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { join } from "node:path";
 
 import type { AgentModel } from "@slopus/happy-agent-base";
-import { startHappyAgentDaemon } from "@slopus/happy-agent";
+import { startGymDaemon } from "../sources/startGymDaemon.js";
+import { loopbackAddress, publishEndpoint } from "./endpoint.js";
 import { TailcatModule } from "@slopus/happy-agent-modules";
 
 import { createGymCompute } from "../sources/createGymCompute.js";
@@ -34,6 +35,8 @@ import {
 
 const happyHome = required("PERF_HAPPY_HOME");
 const scratch = required("PERF_SCRATCH");
+await mkdir(scratch, { recursive: true, mode: 0o700 });
+Object.assign(process.env, { TMPDIR: scratch, TEMP: scratch, TMP: scratch });
 const textChunk = Number(process.env.PERF_TEXT_CHUNK ?? "4");
 const textDelayMs = Number(process.env.PERF_TEXT_DELAY_MS ?? "12");
 const toolRounds = Number(process.env.PERF_TOOL_ROUNDS ?? "6");
@@ -44,7 +47,7 @@ if (remoteCarrier !== undefined) {
         ({
             connect: () =>
                 new Promise<Socket>((resolve, reject) => {
-                    const socket = connect(remoteCarrier);
+                    const socket = connect(loopbackAddress(remoteCarrier));
                     socket.once("connect", () => resolve(socket));
                     socket.once("error", reject);
                 }),
@@ -280,7 +283,7 @@ await mkdir(join(scratch, "projects"), { recursive: true });
 await mkdir(join(scratch, "workspaces"), { recursive: true });
 const gymCompute = createGymCompute();
 const started = performance.now();
-const daemon = await startHappyAgentDaemon({
+const daemon = await startGymDaemon({
     // The copied installation names folders that only exist on the real machine; the emulated
     // machine gets an empty one wherever an agent works.
     compute: async (ctx, config) => {
@@ -305,11 +308,12 @@ const daemon = await startHappyAgentDaemon({
     version: process.env.PERF_VERSION ?? "0.4.101",
 });
 const readyMs = performance.now() - started;
-await writeFile(
-    join(scratch, "daemon.json"),
-    JSON.stringify({ readyMs, socketPath: daemon.socketPath, tokenPath: daemon.tokenPath }),
-);
-console.log(`perf daemon ready in ${readyMs.toFixed(0)} ms at ${daemon.socketPath}`);
+await publishEndpoint(join(scratch, "daemon.json"), {
+    readyMs,
+    httpUrl: daemon.httpUrl,
+    tokenPath: daemon.tokenPath,
+});
+console.log(`perf daemon ready in ${readyMs.toFixed(0)} ms at ${daemon.httpUrl}`);
 if (process.env.PERF_EXIT_AFTER_READY === "1") {
     const closing = performance.now();
     await daemon.close("requested");

@@ -1,15 +1,27 @@
-import { localAgentSocketPath } from "@slopus/happy-agent-compute";
 import { createServer, type RequestListener, type Server } from "node:http";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Socket } from "node:net";
 
 import { HappyAgentClient } from "@slopus/happy-agent-client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createUnixSocketFetch } from "../sources/lifecycle/createUnixSocketFetch.js";
 
-const roots: string[] = [];
+// Exercise the production adapter, substituting only the final HTTP connection options.
+vi.mock("node:http", async (original) => {
+    const http = await original<typeof import("node:http")>();
+    return {
+        ...http,
+        request: ({ socketPath, ...options }: import("node:http").RequestOptions) => {
+            if (!socketPath?.startsWith("test-port:"))
+                throw new Error("Unexpected local endpoint.");
+            return http.request({
+                ...options,
+                hostname: "127.0.0.1",
+                port: Number(socketPath.slice(10)),
+            });
+        },
+    };
+});
 const servers: Server[] = [];
 
 afterEach(async () => {
@@ -21,11 +33,10 @@ afterEach(async () => {
                 }),
         ),
     );
-    await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
 describe("createUnixSocketFetch", () => {
-    it("carries HappyAgentClient JSON requests over the Unix socket", async () => {
+    it("carries HappyAgentClient JSON requests through the local transport", async () => {
         const { client } = await serve((request, response) => {
             expect(request.url).toBe("/v0/health");
             expect(request.headers.authorization).toBe("Bearer token");
@@ -135,22 +146,18 @@ async function serve(listener: RequestListener): Promise<{ client: HappyAgentCli
 async function serveFetch(
     listener: RequestListener,
 ): Promise<{ fetch: typeof globalThis.fetch; socketPath: string }> {
-    const localRoot = join(process.cwd(), "../../.local");
-    await mkdir(localRoot, { recursive: true });
-    const root = await mkdtemp(join(localRoot, "rig-fetch-"));
-    roots.push(root);
-    // The transport fixture stays inside the worktree without spending the
-    // platform's Unix-address budget on the production endpoint's filename.
-    const socketPath = process.platform === "win32" ? localAgentSocketPath(root) : join(root, "s");
     const server = createServer(listener);
     servers.push(server);
     await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
-        server.listen(socketPath, () => {
+        server.listen(0, "127.0.0.1", () => {
             server.off("error", reject);
             resolve();
         });
     });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing test port.");
+    const socketPath = `test-port:${address.port}`;
     return {
         fetch: createUnixSocketFetch(socketPath),
         socketPath,

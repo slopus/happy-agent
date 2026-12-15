@@ -183,7 +183,7 @@ describe("user-wide MCP servers", () => {
         if (tokenFile === undefined) throw new Error(`No token file in: ${exported}`);
         const token = (await readFile(tokenFile, "utf8")).trim();
         const bridge = new WebSocket(
-            `ws+unix://${gym.socketPath}:/v0/exported-bots/connect?protocol=1`,
+            `${gym.httpUrl.replace(/^http:/, "ws:")}/v0/exported-bots/connect?protocol=1`,
             { headers: { authorization: `Bearer ${token}` } },
         );
         sockets.add(bridge);

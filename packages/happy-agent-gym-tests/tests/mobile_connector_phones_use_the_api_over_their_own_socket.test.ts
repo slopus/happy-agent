@@ -1,3 +1,4 @@
+import { loopbackTestPort } from "../../../scripts/loopbackTestPort.js";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
@@ -27,8 +28,8 @@ const PORT = 24_871;
  * Where the fake Tailcat accepts connections, standing in for `server.tailcat:<port>` as a phone
  * dials it. Tailcat's exec service answers on every port, so the fake answers on one of its own.
  */
-const TAILNET_PORT = 24_872;
-const PHONE = `http://127.0.0.1:${String(TAILNET_PORT)}`;
+let tailnetPort: number;
+let phoneOrigin: string;
 const HANDSHAKE = "/v0/mobile-connector/handshake";
 const FAKE_ADDRESS = "tcGymMobileConnectorAddress";
 const PUBLIC_ORIGIN = "https://agent.example.com:8443";
@@ -38,6 +39,8 @@ const running = new Set<AgentGym>();
 let fakeTailcatRoot: string | undefined;
 
 beforeEach(async () => {
+    tailnetPort = await loopbackTestPort();
+    phoneOrigin = `http://127.0.0.1:${String(tailnetPort)}`;
     // Only the Tailcat binary is fake. Like `serve exec -- <command>`, it runs the command for
     // each connection with the connection as its stdin and stdout, and publishes an address once
     // it accepts them. The command, the loopback listener, and everything behind them are the
@@ -64,7 +67,7 @@ const server = createServer((connection) => {
     connection.on("error", () => child.kill());
     child.stdin.on("error", () => connection.destroy());
 });
-server.listen(${String(TAILNET_PORT)}, "127.0.0.1", () => {
+server.listen(${String(tailnetPort)}, "127.0.0.1", () => {
     writeFileSync(process.env.TAILCAT_ADDR_FILE, ${JSON.stringify(`${FAKE_ADDRESS}\n`)}, { mode: 0o600 });
 });
 process.on("SIGTERM", () => process.exit(0));
@@ -83,7 +86,7 @@ afterEach(async () => {
 
 async function mobileGym(): Promise<AgentGym> {
     const gym = await createAgentGym({
-        config: `[feature.mobile_connector]\nport = ${String(PORT)}\n[api]\npublic_port = ${String(TAILNET_PORT)}\n${transport === "https" ? `public_url = "${PUBLIC_ORIGIN}"\n` : ""}`,
+        config: `[feature.mobile_connector]\nport = ${String(PORT)}\n[api]\npublic_port = ${String(tailnetPort)}\n${transport === "https" ? `public_url = "${PUBLIC_ORIGIN}"\n` : ""}`,
         timeoutMs: 15_000,
     });
     running.add(gym);
@@ -110,7 +113,7 @@ async function startPairing(gym: AgentGym): Promise<MobileConnector> {
 
 async function pairPhone(gym: AgentGym): Promise<PairedPhone> {
     const started = await startPairing(gym);
-    const session = await startPhonePairing(started.pairing.qr!, httpPhoneTransport(PHONE));
+    const session = await startPhonePairing(started.pairing.qr!, httpPhoneTransport(phoneOrigin));
     return await session.confirm();
 }
 
@@ -121,7 +124,7 @@ async function phoneHttp(
     credential?: string,
     body?: unknown,
 ): Promise<{ status: number; body: unknown }> {
-    const response = await fetch(`${PHONE}${path}`, {
+    const response = await fetch(`${phoneOrigin}${path}`, {
         method,
         headers: {
             ...(credential === undefined ? {} : { authorization: `Bearer ${credential}` }),
@@ -146,7 +149,7 @@ interface RawResponse {
 async function phoneRawGet(path: string, credential: string): Promise<RawResponse> {
     const raw = await new Promise<Buffer>((resolve, reject) => {
         const parts: Buffer[] = [];
-        const connection = createConnection({ host: "127.0.0.1", port: TAILNET_PORT });
+        const connection = createConnection({ host: "127.0.0.1", port: tailnetPort });
         connection.on("data", (part: Buffer) => parts.push(part));
         connection.once("error", reject);
         connection.once("close", () => resolve(Buffer.concat(parts)));
@@ -182,7 +185,7 @@ const received = new WeakMap<WebSocket, string[]>();
 /** Open a WebSocket on the connector's socket, or report the status that refused it. */
 async function phoneWebSocket(path: string, credential: string): Promise<WebSocket | number> {
     return await new Promise((resolve, reject) => {
-        const webSocket = new WebSocket(`ws://127.0.0.1:${String(TAILNET_PORT)}${path}`, {
+        const webSocket = new WebSocket(`ws://127.0.0.1:${String(tailnetPort)}${path}`, {
             headers: { authorization: `Bearer ${credential}` },
             perMessageDeflate: false,
         });
@@ -204,7 +207,7 @@ async function phoneConnect(path: string, credential: string): Promise<Socket | 
     return await new Promise((resolve, reject) => {
         const request = httpRequest({
             host: "127.0.0.1",
-            port: TAILNET_PORT,
+            port: tailnetPort,
             method: "CONNECT",
             path,
             headers: { authorization: `Bearer ${credential}` },
@@ -295,7 +298,7 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
         expect(projects.body).toEqual((await gym.http.request("GET", "/v0/projects")).body);
 
         // The event stream.
-        const events = await fetch(`${PHONE}/v0/events/stream`, {
+        const events = await fetch(`${phoneOrigin}/v0/events/stream`, {
             headers: { authorization: `Bearer ${paired.deviceToken}` },
         });
         expect(events.status).toBe(200);
@@ -382,7 +385,7 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
 
         // The main transport accepts no phone credential, and has no handshake routes.
         const asPhone = new GymHttpClient({
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: paired.deviceToken,
         });
         expect((await asPhone.request("GET", "/v0/health")).status).toBe(401);
@@ -394,12 +397,8 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
         const started = await startPairing(gym);
         const token = parseQr(started.pairing.qr!).t;
         expect(
-            (
-                await new GymHttpClient({ socketPath: gym.socketPath, token }).request(
-                    "GET",
-                    "/v0/health",
-                )
-            ).status,
+            (await new GymHttpClient({ httpUrl: gym.httpUrl, token }).request("GET", "/v0/health"))
+                .status,
         ).toBe(401);
         await expect(phoneHttp("GET", "/v0/health", token)).resolves.toEqual(unauthorized);
         await expect(phoneHttp("GET", HANDSHAKE, token)).resolves.toEqual(unauthorized);
@@ -411,7 +410,7 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
         const keys = phoneKey();
         const nonce = randomBytes(32);
         const { handshakeId } = await phoneRequest<{ handshakeId: string }>(
-            httpPhoneTransport(PHONE),
+            httpPhoneTransport(phoneOrigin),
             "POST",
             HANDSHAKE,
             token,
@@ -452,7 +451,7 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
             removed.deviceToken,
         );
         if (typeof tunnel === "number") throw new Error(`CONNECT refused: ${String(tunnel)}`);
-        const events = await fetch(`${PHONE}/v0/events/stream`, {
+        const events = await fetch(`${phoneOrigin}/v0/events/stream`, {
             headers: { authorization: `Bearer ${removed.deviceToken}` },
         });
         const reader = events.body!.getReader();
@@ -547,12 +546,12 @@ describe.each(["tailcat", "https"] as const)("phones use the API over %s", (mode
 describe("public phone endpoint settings", () => {
     it("starts the daemon-owned public API even with mobile connectivity disabled", async () => {
         const gym = await createAgentGym({
-            config: `[api]\npublic_url = "${PUBLIC_ORIGIN}"\npublic_port = ${TAILNET_PORT}\n[feature.mobile_connector]\nenabled = false\n`,
+            config: `[api]\npublic_url = "${PUBLIC_ORIGIN}"\npublic_port = ${tailnetPort}\n[feature.mobile_connector]\nenabled = false\n`,
         });
         running.add(gym);
         expect((await gym.client.getConfig()).config.api).toEqual({
             publicUrl: PUBLIC_ORIGIN,
-            localPort: TAILNET_PORT,
+            localPort: tailnetPort,
         });
         await expect(phoneHttp("GET", "/v0/health", gym.token)).resolves.toMatchObject({
             status: 200,
@@ -587,7 +586,7 @@ describe("public phone endpoint settings", () => {
     it("bounds old public streams and tunnels while flushing the endpoint-removal response", async () => {
         const gym = await mobileGym();
         const workspaceId = await rootWorkspaceId(gym);
-        const events = await fetch(`${PHONE}/v0/events/stream`, {
+        const events = await fetch(`${phoneOrigin}/v0/events/stream`, {
             headers: { authorization: `Bearer ${gym.token}` },
         });
         const reader = events.body!.getReader();
@@ -636,7 +635,7 @@ describe("public phone endpoint settings", () => {
 
     it("keeps the primary API usable when the public port is occupied and recovers after restart", async () => {
         const occupant = createServer();
-        await new Promise<void>((resolve) => occupant.listen(TAILNET_PORT, "127.0.0.1", resolve));
+        await new Promise<void>((resolve) => occupant.listen(tailnetPort, "127.0.0.1", resolve));
         let gym: AgentGym;
         try {
             gym = await mobileGym();
@@ -658,7 +657,7 @@ describe("public phone endpoint settings", () => {
     it("admits main API streaming and upgrades but denies public administration on every socket path", async () => {
         const gym = await mobileGym();
         const workspaceId = await rootWorkspaceId(gym);
-        const events = await fetch(`${PHONE}/v0/events/stream`, {
+        const events = await fetch(`${phoneOrigin}/v0/events/stream`, {
             headers: { authorization: `Bearer ${gym.token}` },
         });
         expect(events.status).toBe(200);
@@ -684,7 +683,7 @@ describe("public phone endpoint settings", () => {
 
     it("allows only the team owner to change connectivity and rejects the whole member patch", async () => {
         const { gym, alice, bob } = await surfaceTeamClients({
-            config: `[api]\npublic_port = ${TAILNET_PORT}\n`,
+            config: `[api]\npublic_port = ${tailnetPort}\n`,
         });
         running.add(gym);
         const before = (await alice.getConfig()).config;
@@ -704,7 +703,10 @@ describe("public phone endpoint settings", () => {
             status: 200,
         });
         const started = (await alice.startMobilePairing()).mobileConnector;
-        const session = await startPhonePairing(started.pairing!.qr!, httpPhoneTransport(PHONE));
+        const session = await startPhonePairing(
+            started.pairing!.qr!,
+            httpPhoneTransport(phoneOrigin),
+        );
         const paired = await session.confirm();
         await expect(phoneHttp("GET", "/v0/projects", paired.deviceToken)).resolves.toMatchObject({
             status: 200,
@@ -715,7 +717,7 @@ describe("public phone endpoint settings", () => {
         const gym = await mobileGym();
         expect((await gym.client.getConfig()).config.mobileConnector).toEqual({
             publicUrl: PUBLIC_ORIGIN,
-            localPort: TAILNET_PORT,
+            localPort: tailnetPort,
         });
         const started = await startPairing(gym);
         const token = parseQr(started.pairing.qr!).t;

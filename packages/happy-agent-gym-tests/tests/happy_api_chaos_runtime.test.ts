@@ -447,7 +447,7 @@ async function applyAction(
             const terminalId = requiredTerminal(context, action.slot);
             const attachment = new TerminalAttachment(
                 await connectTerminalWebSocket(gym.client, context.workspaceId, terminalId, {
-                    socketPath: gym.socketPath,
+                    httpUrl: gym.httpUrl,
                     token: gym.token,
                 }),
                 `runtime-${context.seed.label}-${action.slot}`,
@@ -911,7 +911,7 @@ async function proxyHttp(
     label: string,
 ): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     const reader = new ByteReader(socket);
@@ -939,7 +939,7 @@ async function proxyConnect(
     label: string,
 ): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     const reader = new ByteReader(socket);

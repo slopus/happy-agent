@@ -25,7 +25,7 @@ describe("local bridges through the public Happy Agent API", () => {
         const gym = await createAgentGym({ timeoutMs: 15_000 });
         running.add(gym);
         const workspaceId = await rootWorkspaceId(gym);
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
 
         expect((await gym.client.getHealth()).capabilities?.workspaceBridges).toBe(true);
         const listed = await gym.client.listWorkspaceBridges(workspaceId);
@@ -85,7 +85,7 @@ describe("local bridges through the public Happy Agent API", () => {
         const gym = await createAgentGym({ timeoutMs: 15_000 });
         running.add(gym);
         const workspaceId = await rootWorkspaceId(gym);
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
 
         const control = await connectBridgeWebSocket(
             gym.client.workspacePortBridgeUrl(workspaceId, { port: 0, name: "Database" }),
@@ -171,7 +171,7 @@ describe("local bridges through the public Happy Agent API", () => {
         running.add(gym);
         const root = await rootWorkspaceId(gym);
         const child = await readyChildWorkspace(gym, root);
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
 
         const control = await connectBridgeWebSocket(
             gym.client.workspacePortBridgeUrl(child, { port: 0 }),

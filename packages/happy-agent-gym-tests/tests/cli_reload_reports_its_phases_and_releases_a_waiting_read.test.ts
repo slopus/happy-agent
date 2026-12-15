@@ -1,6 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join, resolve } from "node:path";
@@ -10,7 +9,7 @@ import {
     type DaemonDrain,
     type HappyAgentUpdate,
 } from "@slopus/happy-agent-client";
-import { createGymHome, createUnixSocketFetch, type GymHome } from "@slopus/happy-agent-gym";
+import { createGymHome, type GymHome } from "@slopus/happy-agent-gym";
 import { afterEach, describe, expect, it } from "vitest";
 
 /**
@@ -19,17 +18,10 @@ import { afterEach, describe, expect, it } from "vitest";
  * seam. Nothing here can reach the installation of whoever runs the test: every process gets its
  * own HAPPY_HOME_DIR and HOME, and cleanup stops only the daemon named by that home's PID file.
  *
- * The executable is `HAPPY_AGENT_RELOAD_GYM_BINARY` when set, else the locally compiled binary
- * (`pnpm --filter @slopus/happy-agent build:bun`) when present, else the built CLI under Node.
+ * The built CLI, supervisor and daemon share a test-only loopback transport entry.
  */
-const PACKAGE = resolve(import.meta.dirname, "../../happy-agent");
-const COMPILED = join(PACKAGE, "dist", "bin", `happy-agent-${process.platform}-${process.arch}`);
-const COMMAND: readonly string[] =
-    process.env.HAPPY_AGENT_RELOAD_GYM_BINARY !== undefined
-        ? [resolve(process.env.HAPPY_AGENT_RELOAD_GYM_BINARY)]
-        : existsSync(COMPILED)
-          ? [COMPILED]
-          : [process.execPath, join(PACKAGE, "dist", "cli.js")];
+const ENTRY = resolve(import.meta.dirname, "../fixtures/tcpCli.mjs");
+const COMMAND = [process.execPath, ENTRY];
 
 const CLAUDE_MODEL = "anthropic/opus-5";
 const RESTART_NOTICE = "Happy Agent is restarting";
@@ -62,7 +54,11 @@ async function installation(options: { readonly agentTurns?: AgentScript } = {})
     await mkdir(claudeConfig);
     await mkdir(join(home.root, "home"));
     await writeFile(
-        join(home.publicHomePath, "Config", "happy.toml"),
+        join(
+            home.publicHomePath,
+            process.platform === "darwin" ? "Config" : "config",
+            "happy.toml",
+        ),
         [
             "[defaults]",
             'permission_mode = "full_access"',
@@ -97,9 +93,11 @@ async function installation(options: { readonly agentTurns?: AgentScript } = {})
     };
     const connect = async (): Promise<HappyAgentClient> => {
         const token = (await readFile(join(home.happyHome, "agent", "token"), "utf8")).trim();
+        const { port } = JSON.parse(
+            await readFile(join(home.happyHome, "agent", "test-listener.json"), "utf8"),
+        );
         const client = new HappyAgentClient({
-            endpoint: "http://happy-agent.reload-gym",
-            fetch: createUnixSocketFetch(join(home.happyHome, "agent", "server.sock")),
+            endpoint: `http://127.0.0.1:${port}`,
             token,
         });
         await until(async () => ((await client.getHealth()).ready ? true : undefined), "ready");
@@ -269,7 +267,14 @@ describe.skipIf(process.platform === "win32")("happy-agent reload from the CLI",
 
         // A configuration the replacement cannot load fails the reload after the old daemon
         // stopped, and the status says so rather than staying on "starting".
-        await writeFile(join(world.home.publicHomePath, "Config", "happy.toml"), "[providers\n");
+        await writeFile(
+            join(
+                world.home.publicHomePath,
+                process.platform === "darwin" ? "Config" : "config",
+                "happy.toml",
+            ),
+            "[providers\n",
+        );
         const failed = await world.cli(["reload"]);
         expect(failed.code).not.toBe(0);
         const status = await world.readStatus();

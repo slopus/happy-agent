@@ -80,8 +80,11 @@ region = "us-east-1"
     expect(bedrock).not.toHaveProperty("lastUsedAt");
     expect(bedrock).not.toHaveProperty("login");
 
+    // Detached title generation is a second use of the account. Give this session a title
+    // up front so the timestamp we check across restart belongs to this request alone.
+    const session = await gym.createSession({ title: "Usage probe" });
     const before = Date.now();
-    await gym.send("Check the build.", mode);
+    await gym.send("Check the build.", { ...mode, sessionId: session.id });
     // The published client predates these fields, so they are read without its types.
     const used = await gym.waitUntil(async () => {
         const entry: object | undefined = await account("gym");

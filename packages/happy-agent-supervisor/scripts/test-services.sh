@@ -38,5 +38,5 @@ export HAPPY_SERVICE_TEST_CGROUP_PARENT="$service_test_parent"
 if [[ "$service_test_target" == --command ]]; then
     "$@"
 else
-    cargo test --locked --target "$service_test_target" --test services -- --include-ignored --test-threads=1
+    bash "$(dirname "$0")/test-native.sh" --target "$service_test_target" --test services -- --include-ignored --test-threads=1
 fi

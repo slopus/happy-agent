@@ -147,7 +147,7 @@ describe("workspace proxy API matrix", () => {
                 const root = await rootWorkspace(gym);
                 await expect(
                     connectWorkspaceProxy(gym.client, root, {
-                        socketPath: gym.socketPath,
+                        httpUrl: gym.httpUrl,
                         token: "wrong-token",
                     }),
                 ).rejects.toThrow(/HTTP 401/);
@@ -158,7 +158,7 @@ describe("workspace proxy API matrix", () => {
             run: async (gym) => {
                 await expect(
                     connectWorkspaceProxy(gym.client, "missingworkspace", {
-                        socketPath: gym.socketPath,
+                        httpUrl: gym.httpUrl,
                         token: gym.token,
                     }),
                 ).rejects.toThrow(/HTTP 404/);
@@ -172,7 +172,7 @@ describe("workspace proxy API matrix", () => {
                 await gym.client.archiveWorkspace(child, { ifMatch: current.version });
                 await expect(
                     connectWorkspaceProxy(gym.client, child, {
-                        socketPath: gym.socketPath,
+                        httpUrl: gym.httpUrl,
                         token: gym.token,
                     }),
                 ).rejects.toThrow(/HTTP (404|409)/);
@@ -240,7 +240,7 @@ describe("workspace proxy API matrix", () => {
             run: async (gym) => {
                 const root = await rootWorkspace(gym);
                 const socket = await connectWorkspaceProxy(gym.client, root, {
-                    socketPath: gym.socketPath,
+                    httpUrl: gym.httpUrl,
                     token: gym.token,
                 });
                 try {
@@ -264,7 +264,7 @@ describe("workspace proxy API matrix", () => {
                     });
                 });
                 const socket = await connectWorkspaceProxy(gym.client, root, {
-                    socketPath: gym.socketPath,
+                    httpUrl: gym.httpUrl,
                     token: gym.token,
                 });
                 try {
@@ -311,7 +311,7 @@ describe("workspace proxy API matrix", () => {
             run: async (gym) => {
                 await expect(
                     connectWorkspaceProxy(gym.client, "invalidworkspace", {
-                        socketPath: gym.socketPath,
+                        httpUrl: gym.httpUrl,
                         token: gym.token,
                     }),
                 ).rejects.toThrow(/HTTP (400|404)/);
@@ -370,7 +370,7 @@ async function proxyHttpResponse(
     readonly body: string;
 }> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     try {
@@ -423,7 +423,7 @@ async function proxyTcpBytes(
     expectedLength = payload.length,
 ): Promise<Buffer> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     try {
@@ -453,7 +453,7 @@ async function proxyTcpOnSocket(
 
 async function proxyTcpStatus(gym: AgentGym, workspaceId: string, port: number): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     try {

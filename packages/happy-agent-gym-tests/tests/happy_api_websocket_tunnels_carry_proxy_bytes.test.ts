@@ -148,10 +148,10 @@ describe("WebSocket tunnels", () => {
         await expect(tunnel.closed).resolves.toMatchObject({ code: 1003 });
         const status = await new Promise<number | undefined>((resolve, reject) => {
             request(
+                gym.httpUrl,
                 {
                     headers: { authorization: `Bearer ${gym.token}` },
                     path: `/v0/workspaces/${workspaceId}/proxy/websocket`,
-                    socketPath: gym.socketPath,
                 },
                 (response) => {
                     response.resume();
@@ -180,7 +180,7 @@ async function rootWorkspace(gym: AgentGym): Promise<string> {
 
 async function open(gym: AgentGym, path: string, token = gym.token): Promise<GymBridgeWebSocket> {
     const tunnel = await connectBridgeWebSocket(new URL(path, "http://agent.local").toString(), {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token,
     });
     cleanups.push(() => tunnel.close());

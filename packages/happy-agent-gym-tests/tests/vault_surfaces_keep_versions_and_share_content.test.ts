@@ -16,9 +16,8 @@ const utf8 = (data: ArrayBuffer | undefined) => new TextDecoder().decode(data);
 /** Reads a binary route over the daemon's socket; the gym's raw client keeps only text. */
 async function download(gym: AgentGym, url: string): Promise<Uint8Array> {
     const response = await fetch(url, {
-        unix: gym.socketPath,
         headers: { authorization: `Bearer ${gym.token}` },
-    } as RequestInit);
+    });
     expect(response.status).toBe(200);
     return new Uint8Array(await response.arrayBuffer());
 }

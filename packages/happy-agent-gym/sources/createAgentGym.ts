@@ -12,7 +12,8 @@ import {
     type SendMessageRequest,
     type SendMessageResponse,
 } from "@slopus/happy-agent-client";
-import { startHappyAgentDaemon, type HappyAgentDaemon } from "@slopus/happy-agent";
+import { startGymDaemon } from "./startGymDaemon.js";
+type GymDaemon = Awaited<ReturnType<typeof startGymDaemon>>;
 import type { ConfigInferenceOverride } from "@slopus/happy-agent-modules";
 
 import { createGymCompute, type GymMachineConnection } from "./createGymCompute.js";
@@ -23,7 +24,7 @@ import {
     type GymHome,
     type GymHomeOptions,
 } from "./createGymHome.js";
-import { createUnixSocketFetch } from "./createUnixSocketFetch.js";
+import { createGymFetch } from "./createGymFetch.js";
 import { HappyAgentEventStream } from "./HappyAgentEventStream.js";
 import type { GymEventStreamOptions } from "./GymEventStream.js";
 import { GymHttpClient } from "./GymHttpClient.js";
@@ -142,12 +143,12 @@ export interface AgentGym {
     readonly publicHomePath: string;
     /** The agent's working directory, which is also where fixtures were written. */
     readonly workspacePath: string;
-    readonly socketPath: string;
+    readonly httpUrl: string;
     readonly token: string;
-    /** The typed public API client over the daemon's real Unix socket. */
+    /** The typed public API client over loopback TCP. */
     readonly client: HappyAgentClient;
     /**
-     * Raw Unix-socket access reserved for auth/header/unknown-route probes.
+     * Raw HTTP access reserved for auth/header/unknown-route probes.
      *
      * Ordinary JSON and SSE scenarios must use {@link client}; this exists so
      * the black-box suite can prove transport failures without a second API
@@ -158,7 +159,7 @@ export interface AgentGym {
     readonly http: GymHttpClient;
     /** What the scripted model was asked, and what it could not answer. */
     readonly inference: GymInferenceLog;
-    readonly daemon: HappyAgentDaemon;
+    readonly daemon: GymDaemon;
     /**
      * The agent every scenario works in unless it names another.
      *
@@ -258,7 +259,7 @@ class AgentGymInstance implements AgentGym {
     readonly #errors: unknown[] = [];
     readonly #machineConnections: GymMachineConnection[] = [];
     readonly #timeoutMs: number;
-    #daemon: HappyAgentDaemon | undefined;
+    #daemon: GymDaemon | undefined;
     #client: HappyAgentClient | undefined;
     #http: GymHttpClient | undefined;
     #token = "";
@@ -282,56 +283,56 @@ class AgentGymInstance implements AgentGym {
         });
     }
 
-    async start(): Promise<void> {
+    async start(previousPort = 0): Promise<void> {
         const inference = {
             models: this.#scripted.models,
             providers: this.#scripted.createProviders(),
         };
-        const daemon = await startHappyAgentDaemon({
-            compute: createGymCompute((connection) => this.#machineConnections.push(connection)),
-            environment: {
-                ANTHROPIC_API_KEY: undefined,
-                ANTHROPIC_AUTH_TOKEN: undefined,
-                CLAUDE_CODE_OAUTH_TOKEN: undefined,
-                CODEX_HOME: join(this.#home.root, "credentials", "codex"),
-                GIT_CEILING_DIRECTORIES: resolve(this.#home.root, "..", ".."),
-                GROK_HOME: join(this.#home.root, "credentials", "grok"),
-                HAPPY_AGENT_PROJECTS_DIRECTORY: join(this.#home.root, "projects"),
-                HAPPY_AGENT_WORKSPACES_DIRECTORY: join(this.#home.root, "workspaces"),
-                HOME: join(this.#home.root, "home"),
-                OPENAI_API_KEY: undefined,
-                XAI_API_KEY: undefined,
-                ...this.#options.environment,
-                HAPPY_HOME_DIR: join(this.#home.root, "credentials", "happy"),
+        const daemon = await startGymDaemon(
+            {
+                compute: createGymCompute((connection) =>
+                    this.#machineConnections.push(connection),
+                ),
+                environment: {
+                    ANTHROPIC_API_KEY: undefined,
+                    ANTHROPIC_AUTH_TOKEN: undefined,
+                    CLAUDE_CODE_OAUTH_TOKEN: undefined,
+                    CODEX_HOME: join(this.#home.root, "credentials", "codex"),
+                    GIT_CEILING_DIRECTORIES: resolve(this.#home.root, "..", ".."),
+                    GROK_HOME: join(this.#home.root, "credentials", "grok"),
+                    HAPPY_AGENT_PROJECTS_DIRECTORY: join(this.#home.root, "projects"),
+                    HAPPY_AGENT_WORKSPACES_DIRECTORY: join(this.#home.root, "workspaces"),
+                    HOME: join(this.#home.root, "home"),
+                    OPENAI_API_KEY: undefined,
+                    XAI_API_KEY: undefined,
+                    ...this.#options.environment,
+                    HAPPY_HOME_DIR: join(this.#home.root, "credentials", "happy"),
+                },
+                happyHome: this.#home.happyHome,
+                inference:
+                    this.#options.liveProviders !== undefined
+                        ? (real) => withLiveProviders(inference, real, this.#options.liveProviders!)
+                        : this.#options.routeConfiguredProviders
+                          ? () => inference
+                          : inference,
+                version: this.#options.version ?? "gym",
             },
-            happyHome: this.#home.happyHome,
-            inference:
-                this.#options.liveProviders !== undefined
-                    ? (real) => withLiveProviders(inference, real, this.#options.liveProviders!)
-                    : this.#options.routeConfiguredProviders
-                      ? () => inference
-                      : inference,
-            version: this.#options.version ?? "gym",
-        });
+            previousPort,
+        );
         this.#daemon = daemon;
-        if (daemon.httpUrl === undefined) {
-            this.#token = (await readFile(daemon.tokenPath, "utf8")).trim();
-            this.#http = new GymHttpClient({
-                socketPath: daemon.socketPath,
-                timeoutMs: Math.max(this.#timeoutMs, 20_000),
-                token: this.#token,
-            });
-        } else {
-            if (this.#options.teamUser === undefined)
-                throw new Error("A team gym requires a test-issued teamUser token and profile.");
-            this.#token = this.#options.teamUser.token;
-        }
-        this.#client = new HappyAgentClient({
-            endpoint: daemon.httpUrl ?? "http://happy-agent.gym",
-            fetch: daemon.httpUrl === undefined ? createUnixSocketFetch(daemon.socketPath) : fetch,
+        this.#token =
+            this.#options.teamUser?.token ?? (await readFile(daemon.tokenPath, "utf8")).trim();
+        this.#http = new GymHttpClient({
+            httpUrl: daemon.httpUrl,
+            timeoutMs: Math.max(this.#timeoutMs, 20_000),
             token: this.#token,
         });
-        if (daemon.httpUrl !== undefined && this.#options.teamUser !== undefined) {
+        this.#client = new HappyAgentClient({
+            endpoint: daemon.httpUrl,
+            fetch: createGymFetch(daemon.httpUrl),
+            token: this.#token,
+        });
+        if (this.#options.teamUser !== undefined) {
             const { profile } = await this.#client.getProfile();
             if (profile.name === null)
                 await this.#client.updateProfile(
@@ -360,8 +361,8 @@ class AgentGymInstance implements AgentGym {
         return this.#home.workspacePath;
     }
 
-    get socketPath(): string {
-        return this.#running.socketPath;
+    get httpUrl(): string {
+        return this.#running.httpUrl;
     }
 
     get token(): string {
@@ -373,8 +374,7 @@ class AgentGymInstance implements AgentGym {
     }
 
     get raw(): GymHttpClient {
-        if (this.#http === undefined)
-            throw new Error("Raw Unix-socket probes require a running standalone gym.");
+        if (this.#http === undefined) throw new Error("Raw HTTP probes require a running gym.");
         return this.#http;
     }
 
@@ -387,7 +387,7 @@ class AgentGymInstance implements AgentGym {
         return this.#scripted.log;
     }
 
-    get daemon(): HappyAgentDaemon {
+    get daemon(): GymDaemon {
         return this.#running;
     }
 
@@ -568,16 +568,19 @@ class AgentGymInstance implements AgentGym {
      * a scenario that edits stored data the way an older or newer release would have left it.
      */
     async restart(options: { readonly whileStopped?: () => Promise<void> } = {}): Promise<void> {
+        // Existing runners must reconnect to the same endpoint after a standalone restart.
+        // Let the OS assign it on first start, then keep it for this installation's lifetime.
+        const previousPort = Number(new URL(this.httpUrl).port);
         await this.#running.close();
         this.#daemon = undefined;
         this.#client = undefined;
         this.#http = undefined;
         await options.whileStopped?.();
-        await this.start();
+        await this.start(previousPort);
     }
 
     async startRunner(options: GymRunnerOptions): Promise<GymRunner> {
-        const runner = await GymRunner.start(this.socketPath, options);
+        const runner = await GymRunner.start(this.httpUrl, options);
         this.#runners.add(runner);
         return runner;
     }
@@ -592,7 +595,7 @@ class AgentGymInstance implements AgentGym {
         await this.#home.remove().catch(() => undefined);
     }
 
-    get #running(): HappyAgentDaemon {
+    get #running(): GymDaemon {
         if (this.#daemon === undefined) throw new Error("This gym is not running.");
         return this.#daemon;
     }

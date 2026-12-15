@@ -80,7 +80,7 @@ describe("server connections by URL", () => {
                 '"\n',
         });
         gyms.add(gym);
-        const unauthorized = new GymHttpClient({ socketPath: gym.socketPath, token: "invalid" });
+        const unauthorized = new GymHttpClient({ httpUrl: gym.httpUrl, token: "invalid" });
         expect(
             await unauthorized.post("/v0/connections/servers", { url: "https://example.com" }),
         ).toMatchObject({ status: 401, body: { code: "unauthorized" } });
@@ -500,10 +500,10 @@ async function rawRequest(
 ): Promise<{ status: number | undefined; location: string | undefined; body: string }> {
     return await new Promise((resolve, reject) => {
         request(
+            gym.httpUrl,
             {
                 headers: { authorization: `Bearer ${gym.token}`, ...headers },
                 path,
-                socketPath: gym.socketPath,
             },
             (response) => {
                 let body = "";
@@ -525,8 +525,7 @@ async function rawRequest(
 /** Open a workspace CONNECT tunnel through the connection, send `hello`, and read the reply. */
 async function tunnel(gym: AgentGym, headers: Record<string, string>): Promise<string> {
     return await new Promise<string>((resolve, reject) => {
-        const connect = request({
-            socketPath: gym.socketPath,
+        const connect = request(gym.httpUrl, {
             method: "CONNECT",
             path: "/v0/connections/localhost/api/v0/workspaces/w1/proxy",
             headers: { authorization: `Bearer ${gym.token}`, host: "example.test:80", ...headers },

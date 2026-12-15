@@ -27,7 +27,7 @@
     "scripts": {
         "build": "tsc -p tsconfig.build.json",
         "check": "tsc --noEmit",
-        "test": "vitest run"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run"
     },
     "devDependencies": {
         "@slopus/ghostty-wasm": "1.3.6",

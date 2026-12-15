@@ -1,13 +1,10 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
-import { join, resolve } from "node:path";
 import type { Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createUnixSocketFetch } from "../sources/createUnixSocketFetch.js";
+import { createGymFetch } from "../sources/createGymFetch.js";
 
-const roots: string[] = [];
 const servers: Server[] = [];
 
 afterEach(async () => {
@@ -19,14 +16,13 @@ afterEach(async () => {
                 }),
         ),
     );
-    await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
-describe("createUnixSocketFetch", () => {
+describe("createGymFetch", () => {
     it("does not share a stale socket across daemon client lifetimes", async () => {
         let firstSocket: Socket | undefined;
         let connectionCount = 0;
-        const { fetch, socketPath } = await serveFetch((request, response) => {
+        const { fetch, httpUrl } = await serveFetch((request, response) => {
             const chunks: Buffer[] = [];
             request.on("data", (chunk: Buffer) => chunks.push(chunk));
             request.on("end", () => {
@@ -43,7 +39,7 @@ describe("createUnixSocketFetch", () => {
         await expect(first.text()).resolves.toBe("first");
         firstSocket?.destroy();
 
-        const replacementFetch = createUnixSocketFetch(socketPath);
+        const replacementFetch = createGymFetch(httpUrl);
         const second = await replacementFetch("http://happy/second", {
             body: "second",
             method: "POST",
@@ -128,25 +124,20 @@ async function serveInspection(
 
 async function serveFetch(
     listener: RequestListener,
-): Promise<{ fetch: typeof globalThis.fetch; socketPath: string }> {
-    const localRoot = resolve(
-        process.env.HAPPY_AGENT_GYM_SCRATCH_DIRECTORY ??
-            resolve(import.meta.dirname, "../../../.local"),
-    );
-    await mkdir(localRoot, { recursive: true });
-    const root = await mkdtemp(join(localRoot, "gym-fetch-"));
-    roots.push(root);
-    const socketPath = join(root, "daemon.sock");
+): Promise<{ fetch: typeof globalThis.fetch; httpUrl: string }> {
     const server = createServer(listener);
     servers.push(server);
     await new Promise<void>((resolveListen, reject) => {
         server.once("error", reject);
-        server.listen(socketPath, () => {
+        server.listen(0, "127.0.0.1", () => {
             server.off("error", reject);
             resolveListen();
         });
     });
-    return { fetch: createUnixSocketFetch(socketPath), socketPath };
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("The server has no port.");
+    const httpUrl = `http://127.0.0.1:${address.port}`;
+    return { fetch: createGymFetch(httpUrl), httpUrl };
 }
 
 async function readRequest(request: IncomingMessage): Promise<Buffer> {

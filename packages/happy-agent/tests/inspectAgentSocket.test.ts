@@ -3,13 +3,29 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isHappyAgentProcess } from "../sources/lifecycle/readSocketPeer.js";
 import {
     inspectAgentSocket,
     judgeAgentSocketListener,
 } from "../sources/lifecycle/inspectAgentSocket.js";
+
+const listener = vi.hoisted(() => ({ origin: "", active: false }));
+vi.mock("../sources/lifecycle/createUnixSocketFetch.js", () => ({
+    createUnixSocketFetch: () => async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!listener.active) throw new Error("No listener");
+        const url = new URL(input instanceof Request ? input.url : input.toString());
+        return fetch(`${listener.origin}${url.pathname}${url.search}`, init);
+    },
+}));
+vi.mock("../sources/socket/agentSocketPaths.js", () => ({
+    isAgentSocketListening: async () => listener.active,
+}));
+vi.mock("../sources/lifecycle/readSocketPeer.js", async (original) => ({
+    ...(await original<typeof import("../sources/lifecycle/readSocketPeer.js")>()),
+    readSocketPeer: async () => undefined,
+}));
 
 const SOCKET = "/Users/someone/.happy/agent/server.sock";
 const SELF = { pid: 1000, uid: 501 };
@@ -24,12 +40,20 @@ async function daemonSocket(answer?: { status: number; body: unknown }) {
     const directory = await mkdtemp(join(tmpdir(), "inspect-"));
     const paths = { socketPath: join(directory, "s.sock"), tokenPath: join(directory, "token") };
     let server: Server | undefined;
+    listener.active = false;
     if (answer) {
         server = createServer((_request, response) => {
             response.writeHead(answer.status, { "content-type": "application/json" });
             response.end(JSON.stringify(answer.body));
         });
-        await new Promise<void>((resolve) => server!.listen(paths.socketPath, resolve));
+        await new Promise<void>((resolve, reject) => {
+            server!.once("error", reject);
+            server!.listen(0, "127.0.0.1", resolve);
+        });
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Missing test port.");
+        listener.origin = `http://127.0.0.1:${address.port}`;
+        listener.active = true;
     }
     cleanups.push(async () => {
         if (server) await new Promise((resolve) => server!.close(resolve));

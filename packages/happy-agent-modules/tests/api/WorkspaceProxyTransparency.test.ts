@@ -1,3 +1,4 @@
+import { listenPrivateProxy } from "./listenPrivateProxy.js";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import {
@@ -277,12 +278,12 @@ describe("workspace proxy transparency", () => {
         cleanups.push(async () => await proxy.close());
         const directory = await mkdtemp(join(tmpdir(), "happy-proxy-"));
         cleanups.push(async () => await rm(directory, { force: true, recursive: true }));
-        const socketPath = join(directory, "p.sock");
-        await proxy.listen(socketPath);
+        const marker = join(directory, "private");
+        const privateListener = await listenPrivateProxy(proxy, marker);
         const hop = await proxy.listenTcp();
 
         for (const [listener, admission] of [
-            [{ path: socketPath }, ""],
+            [privateListener, ""],
             [
                 { host: "127.0.0.1", port: hop.port },
                 `Proxy-Authorization: ${hop.authorization}\r\n`,

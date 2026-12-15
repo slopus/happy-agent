@@ -1,4 +1,4 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { execFileHidden as execFileCallback } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
@@ -34,7 +34,7 @@ afterEach(async () => {
 describe("a workspace on a runner", { timeout: 90_000 }, () => {
     it("forwards a port on the runner and reports USB and Bluetooth as unsupported", async () => {
         const { gym, workspaceId } = await runnerProject();
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
         const unsupported = {
             code: "runner_compute",
             message: "USB and Bluetooth are not supported on runners.",

@@ -1,3 +1,4 @@
+import { pluginHttpTarget } from "../sources/pluginHttpTarget.js";
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { request as requestHttp } from "node:http";
 import { tmpdir } from "node:os";
@@ -701,7 +702,10 @@ function rawHostRequestStatus(
                 },
                 method,
                 path,
-                socketPath: host.environment.HAPPY_PLUGIN_SOCKET_PATH,
+                ...pluginHttpTarget({
+                    socketPath: host.environment.HAPPY_PLUGIN_SOCKET_PATH,
+                    token: host.environment.HAPPY_PLUGIN_TOKEN,
+                }),
             },
             (response) => {
                 response.resume();
