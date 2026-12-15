@@ -56,12 +56,23 @@ export async function startHappyAgentDaemon(
     return await startDaemonWithListener(options, bindAgentSocket);
 }
 
-/** Internal seam for exercising standalone authentication over a test-owned listener. */
+/** Binds the external transport's listener at the address the configuration asks for. */
+export type BindExternalListener = (
+    prepared: PreparedHappyAgentRuntime,
+    host: string,
+    port: number,
+) => Promise<BoundAgentHttpServer>;
+
+/**
+ * Internal seam for exercising standalone authentication over a test-owned listener. Tests may
+ * also bind the external transport's listener themselves, such as on a port the OS assigns.
+ */
 export async function startDaemonWithListener(
     options: StartHappyAgentDaemonOptions,
     bindStandalone: (
         prepared: PreparedHappyAgentRuntime,
     ) => Promise<BoundAgentSocket | BoundAgentHttpServer>,
+    bindExternal: BindExternalListener = bindAgentHttpServer,
 ): Promise<HappyAgentDaemon> {
     const { persistPid = false, ...runtimeOptions } = options;
     const startedAt = performance.now();
@@ -129,7 +140,7 @@ export async function startDaemonWithListener(
                 : { socketPath: bound.socketPath },
         );
         // External connectivity is optional; the primary transport remains available for repair.
-        externalBound = await bindExternalTransport(runtime, preparedRuntime).catch(
+        externalBound = await bindExternalTransport(runtime, preparedRuntime, bindExternal).catch(
             (error: unknown) => {
                 runtime?.ctx.log.warn("The external API transport could not start.", {}, error);
                 return undefined;
@@ -260,6 +271,7 @@ async function closeHappyAgentDaemon(
 async function bindExternalTransport(
     runtime: HappyAgentRuntime,
     prepared: PreparedHappyAgentRuntime | undefined,
+    bindExternal: BindExternalListener,
 ): Promise<{ close(): Promise<void> }> {
     if (prepared === undefined) {
         throw new Error("The Happy Agent runtime did not prepare its external transport.");
@@ -292,7 +304,7 @@ async function bindExternalTransport(
                             ? withPublicTransport(prepared.context(`public-${name}`))
                             : withMobileTransport(prepared.context(`mobile-${name}`)),
                 };
-                const bound = await bindAgentHttpServer(
+                const bound = await bindExternal(
                     transport,
                     "127.0.0.1",
                     publicMode ? config.publicApiPort : 0,

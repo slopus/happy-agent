@@ -14,7 +14,14 @@ import {
 } from "@slopus/happy-agent-client";
 import { startGymDaemon } from "./startGymDaemon.js";
 type GymDaemon = Awaited<ReturnType<typeof startGymDaemon>>;
-import type { ConfigInferenceOverride } from "@slopus/happy-agent-modules";
+import type {
+    ConfigInferenceOverride,
+    PreparedHappyAgentRuntime,
+} from "@slopus/happy-agent-modules";
+import {
+    bindAgentHttpServer,
+    type BoundAgentHttpServer,
+} from "../../happy-agent/dist/socket/AgentSocket.js";
 
 import { createGymCompute, type GymMachineConnection } from "./createGymCompute.js";
 import { GymRunner, type GymRunnerOptions } from "./GymRunner.js";
@@ -62,6 +69,11 @@ export interface AgentGymOptions extends GymHomeOptions {
     readonly environment?: Readonly<NodeJS.ProcessEnv>;
     /** A test-issued JWT and profile for a real team-mode HTTP fixture. */
     readonly teamUser?: { readonly token: string; readonly name: string };
+    /**
+     * Bind the public listener on a port the OS assigns instead of `api.public_port`, so nothing
+     * can take the port between choosing it and binding it. `publicHttpUrl` names the listener.
+     */
+    readonly assignPublicPort?: boolean;
     /** The default budget for every `waitFor` in this gym. */
     readonly timeoutMs?: number;
     /** The version the daemon reports. */
@@ -144,6 +156,8 @@ export interface AgentGym {
     /** The agent's working directory, which is also where fixtures were written. */
     readonly workspacePath: string;
     readonly httpUrl: string;
+    /** The daemon's public listener while one is open, whichever port it was bound on. */
+    readonly publicHttpUrl: string | undefined;
     readonly token: string;
     /** The typed public API client over loopback TCP. */
     readonly client: HappyAgentClient;
@@ -267,6 +281,7 @@ class AgentGymInstance implements AgentGym {
     #rootWorkspaceId: string | undefined;
     readonly #workspaceIdsByPath = new Map<string, string>();
     readonly #runners = new Set<GymRunner>();
+    #publicListener: BoundAgentHttpServer | undefined;
 
     constructor(home: GymHome, options: AgentGymOptions) {
         this.#home = home;
@@ -318,6 +333,7 @@ class AgentGymInstance implements AgentGym {
                 version: this.#options.version ?? "gym",
             },
             previousPort,
+            async (prepared, host, port) => await this.#bindExternal(prepared, host, port),
         );
         this.#daemon = daemon;
         this.#token =
@@ -347,6 +363,33 @@ class AgentGymInstance implements AgentGym {
         // works in before any of them runs. A restart keeps it: the agent is durable, and a
         // scenario that restarts the daemon is asking whether its own conversation survived.
         this.#defaultSessionId ??= (await this.createSession()).id;
+    }
+
+    /** The external listener; a nonzero port is the public listener's configured port. */
+    async #bindExternal(
+        prepared: PreparedHappyAgentRuntime,
+        host: string,
+        port: number,
+    ): Promise<BoundAgentHttpServer> {
+        const bound = await bindAgentHttpServer(
+            prepared,
+            host,
+            port !== 0 && this.#options.assignPublicPort === true ? 0 : port,
+        );
+        if (port === 0) return bound;
+        const listener: BoundAgentHttpServer = {
+            ...bound,
+            close: async (options) => {
+                if (this.#publicListener === listener) this.#publicListener = undefined;
+                await bound.close(options);
+            },
+        };
+        this.#publicListener = listener;
+        return listener;
+    }
+
+    get publicHttpUrl(): string | undefined {
+        return this.#publicListener?.url;
     }
 
     get happyHome(): string {
@@ -573,6 +616,7 @@ class AgentGymInstance implements AgentGym {
         const previousPort = Number(new URL(this.httpUrl).port);
         await this.#running.close();
         this.#daemon = undefined;
+        this.#publicListener = undefined;
         this.#client = undefined;
         this.#http = undefined;
         await options.whileStopped?.();
@@ -587,6 +631,7 @@ class AgentGymInstance implements AgentGym {
 
     async dispose(): Promise<void> {
         await this.#daemon?.close().catch(() => undefined);
+        this.#publicListener = undefined;
         await Promise.all([...this.#runners].map(async (runner) => await runner.kill()));
         this.#runners.clear();
         this.#daemon = undefined;
