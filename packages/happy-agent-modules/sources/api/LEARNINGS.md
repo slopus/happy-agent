@@ -595,3 +595,12 @@ and a text prefix cannot prove that no delta was lost. Every delta therefore car
 counted per streaming message from 1 and restarted with each `message.created`, and every partial
 and streamed `message.updated` carries the `seq` of the last delta it holds. Clients accept by
 number and use `offset` only to apply.
+
+## Lists leave out a bot or task whose agent is already erased
+
+Permanent deletion erases a bot's or task's agents before it purges the row, so for a moment the
+row names an agent that no longer exists. The bot and task lists and their bootstrap fields built
+every row's agent and threw on the missing one, so a list read in that gap answered `500`, and the
+admin deletion gym test hit it on most runs once the supervisor could create namespaces. The lists
+now leave out a row whose agent is gone: it is being removed, and its `*.removed` event follows.
+Reads of one bot or task by ID still treat a missing agent as an error.
