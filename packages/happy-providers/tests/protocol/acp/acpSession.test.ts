@@ -424,9 +424,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const steering = new AbortController();
-        const running = h.run(session, undefined, steering.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        steering.abort();
+        // Steer once the agent has reported acting on the opening, so the stopped run has a reply.
+        const running = h.run(session, undefined, steering.signal, (event) => {
+            if (event.type === "toolcall_result_end") steering.abort();
+        });
         expect(done(await running)).toMatchObject({ state: "normal" });
 
         // The stopped agent never saved the session it bound, so restoring it would continue an
@@ -447,9 +448,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const steering = new AbortController();
-        const running = h.run(session, undefined, steering.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        steering.abort();
+        // Steer once the agent has reported acting on the opening, so the stopped run has a reply.
+        const running = h.run(session, undefined, steering.signal, (event) => {
+            if (event.type === "toolcall_result_end") steering.abort();
+        });
         expect(done(await running)).toMatchObject({ state: "normal" });
 
         // Simulate a daemon restart: destroy current session and create a fresh provider and session
@@ -507,10 +509,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const abortController = new AbortController();
-        const running = h.run(session, abortController.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        abortController.abort();
-        const result = await running;
+        // Stop once the agent has reported acting on the opening, so the stopped run has a reply.
+        const result = await h.run(session, abortController.signal, undefined, (event) => {
+            if (event.type === "toolcall_result_end") abortController.abort();
+        });
         expect(done(result)).toMatchObject({ state: "cancelled" });
 
         // Assert nothing is on disk
