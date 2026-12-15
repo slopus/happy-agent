@@ -37,9 +37,10 @@ same way, because ranking a cut-off listing silently lost every later file. The 
 subtracts `ls-files --deleted`: the index keeps a tracked file removed from disk, which search must
 not suggest. Tests prove each behavior. FFF 0.11 also ships one bundled entry, so the standalone
 binary build rewrites the library resolver inside `dist/index.js`, and the release smoke proves file
-search loaded the embedded library. Plain-folder fixtures must live outside any checkout: libgit2
+search loaded the embedded library. Plain-folder fixtures need a Git discovery boundary. libgit2
 ignores `GIT_CEILING_DIRECTORIES`, so an enclosing checkout silently switches FFF into its
-Git mode and hides the plain-folder behavior. The gym's default scratch folder sits inside this
+Git mode. A gitfile pointing to an absent gitdir in the fixture’s private parent stops discovery
+without a repository in the fixture itself. The gym's default scratch folder sits inside this
 checkout, which is how the binary omission stayed invisible to gym runs that did not set
 `HAPPY_AGENT_GYM_SCRATCH_DIRECTORY` elsewhere. FFF 0.11 also ranks differently from 0.9.6; exact
 orders in tests are FFF's, not an API contract.
@@ -86,7 +87,9 @@ the files chaos gym. Each directory watch now keeps the folder's entry names and
 directory fingerprint (device, inode, modification and change times) from when it armed. Right
 after any directory watch is added or closed, every watched folder whose fingerprint moved is
 compared with its entries and the difference reported; a folder is compared again when a client
-reads it again. That is the churn itself and the client's next look, not a timer, so nothing
+reads it again. A create and delete in the same filesystem tick can leave both directory
+timestamps unchanged. A direct re-read therefore compares the bounded entry names even when
+the fingerprint matches. That is the churn itself and the client's next look, not a timer, so nothing
 polls. A reported change is folded into the entries on the next turn so it is not reported twice.
 A folder of more than 1,000 entries is reported as a whole change rather than compared by name.
 
@@ -171,3 +174,11 @@ When `[execution]` runs work as a separate Linux user, those folders belong to t
 daemon may not be able to read them, and reading them as the daemon would bypass the separation.
 The native paths are taken only when `RunnersModule.native(runnerId)` says so; otherwise browsing,
 indexing, and watching go through the default workload user's runner, like a runner's folders.
+
+## Atomic write stages stay out of the public journal
+
+A native rename notification or a later folder comparison could publish an atomic write's
+private temporary name after the committed path had already been announced. A subsequent
+unrelated read or rejected write then appeared to change the journal. The watcher remembers
+a bounded set of the exact random staging paths before the write starts. Other `.tmp` files,
+including those an editor gives similar names, remain visible.

@@ -412,13 +412,17 @@ async function fileRoot(root: string): Promise<ProjectFileRoot> {
 }
 
 async function plainFolder(): Promise<string> {
-    const directory = await mkdtemp(join(tmpdir(), "happy-plain-file-search-"));
-    directories.add(directory);
+    const boundary = await mkdtemp(join(tmpdir(), "happy-plain-file-search-"));
+    directories.add(boundary);
+    // FFF uses libgit2, which ignores Git's discovery ceiling. Stop both walkers above the
+    // fixture so the checkout containing our disk-backed scratch cannot affect indexing.
+    await writeFile(join(boundary, ".git"), "gitdir: missing\n");
+    const directory = join(boundary, "plain");
+    await mkdir(directory);
     const enclosing = await git(directory, ["rev-parse", "--show-toplevel"]).catch(() => undefined);
     if (enclosing !== undefined) {
         throw new Error(
-            `The plain-folder fixture ${directory} is inside the repository ${enclosing}; ` +
-                "run this test with TMPDIR outside every checkout.",
+            `The plain-folder fixture ${directory} is inside the repository ${enclosing}.`,
         );
     }
     return directory;

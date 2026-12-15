@@ -580,7 +580,9 @@ export class ProjectFilesModule implements AgentModule {
         // cannot land on someone else's file.
         const mode =
             current === undefined ? undefined : (await machine.fs.stat(PRODUCT, target)).mode;
-        const temporary = `${target}.${randomUUID()}.tmp`;
+        const suffix = `.${randomUUID()}.tmp`;
+        const temporary = `${target}${suffix}`;
+        this.#watcherInstance().staging(`${input.path}${suffix}`);
         try {
             await machine.fs.writeFile(PRODUCT, temporary, bytes);
             if (mode !== undefined) await machine.fs.chmod(PRODUCT, temporary, mode & 0o7777);

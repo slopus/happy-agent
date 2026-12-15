@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { lstatSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +26,12 @@ vi.mock("node:fs", async (importOriginal) => {
             close: () => undefined,
             unref: () => undefined,
         })) as unknown as typeof original.watch;
-    return { ...original, default: { ...original, watch }, watch };
+    return {
+        ...original,
+        default: { ...original, watch },
+        watch,
+        lstatSync: vi.fn(original.lstatSync),
+    };
 });
 
 let directory: string;
@@ -53,6 +59,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    vi.mocked(lstatSync).mockReset();
     await files.close();
     await runners.close();
     await rm(directory, { force: true, recursive: true });
@@ -70,7 +77,14 @@ it("reports a create its watch lost once another folder is watched", async () =>
 });
 
 it("reports a create and a delete its watch lost when the folder is read again", async () => {
-    await writeFile(join(directory, "viewed", "removed.txt"), "removed");
+    // On a coarse filesystem both changes can share the timestamp of the initial listing.
+    const viewed = join(directory, "viewed");
+    await writeFile(join(viewed, "removed.txt"), "removed");
+    const initial = lstatSync(viewed, { bigint: true });
+    const original = await vi.importActual<typeof import("node:fs")>("node:fs");
+    vi.mocked(lstatSync).mockImplementation((path, options) =>
+        path === viewed && options?.bigint ? initial : original.lstatSync(path, options),
+    );
     await files.tree(root, { path: "viewed" });
     await writeFile(join(directory, "viewed", "created.txt"), "created");
     await rm(join(directory, "viewed", "removed.txt"));
