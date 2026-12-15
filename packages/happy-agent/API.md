@@ -8931,7 +8931,7 @@ Per kind:
 | `kind`                                                                 | Additional fields                                                                                                                                                                       |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `signin_missing`                                                       | `provider`, `product` (the native assistant, such as "Claude Code", or `null`), `command` (`claude auth login`, `codex login`, or `grok login` for a default native login, else `null`) |
-| `usage_limit`                                                          | `provider`, `resetsAt`                                                                                                                                                                  |
+| `usage_limit`                                                          | `provider`, `resetsAt`, `creditsSpent` (optional)                                                                                                                                       |
 | `no_account_available`                                                 | `poolName`, `resetsAt`, `members` (optional)                                                                                                                                            |
 | `rate_limited`, `provider_unavailable`, `network`, `provider_disabled` | `provider`                                                                                                                                                                              |
 | `context_too_long`                                                     | `modelId`                                                                                                                                                                               |
@@ -8942,6 +8942,12 @@ named in a sentence ("Claude"), and the configured entry's display label. `reset
 absolute Unix-millisecond instant the spent limit resets, or `null` when unknown. Clients format it
 in the viewer's own locale and time zone, include a day or date when it is not today, and never
 show UTC or a raw timestamp.
+
+`usage_limit` may carry `creditsSpent: true` when the limit is the team's prepaid Happy credits
+running out on a provider paid from them, which adding credit lifts. Clients that show Billing then
+offer it beside Retry and Switch. It is absent otherwise, including for a vendor's own usage limit
+and an operator's credit limit on such a provider. `creditsSpent` is additive and does not
+increment the protocol version; older daemons and failures stored before it omit it.
 
 `signin_missing` covers both a missing credential and a rejected one (an expired `401` after the
 provider's own refresh failed). `context_too_long` appears only after the automatic recovery: on

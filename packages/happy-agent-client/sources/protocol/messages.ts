@@ -704,6 +704,8 @@ export const signinMissingFailureSchema = failureVariant("signin_missing", {
 export const usageLimitFailureSchema = failureVariant("usage_limit", {
     provider: messageFailureProviderSchema,
     resetsAt: resetsAtSchema,
+    /** True when the team's prepaid Happy credits ran out, which adding credit in Billing lifts. */
+    creditsSpent: Type.Optional(Type.Literal(true)),
 });
 /** Why a pool set one of its accounts aside; unknown wire values are still readable. */
 export const knownPoolMemberFailureReasonSchema = Type.Union([
