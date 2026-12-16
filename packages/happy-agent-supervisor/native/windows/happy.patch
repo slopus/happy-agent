@@ -3773,10 +3773,10 @@ index 94b2f5d..2b4ba56 100644
  }
 
 diff --git a/codex-rs/windows-sandbox-rs/src/token_tests.rs b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-index 6317835..b91d19e 100644
+index 6317835..9141931 100644
 --- a/codex-rs/windows-sandbox-rs/src/token_tests.rs
 +++ b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-@@ -68,2 +68,77 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
+@@ -68,2 +68,158 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
      Ok(())
  }
 +
@@ -3852,5 +3852,86 @@ index 6317835..b91d19e 100644
 +        CloseHandle(base);
 +    }
 +    assert_eq!(std::fs::read_to_string(file)?, "allowed");
++    Ok(())
++}
++
++#[test]
++fn command_can_reopen_its_default_child_stdio_pipe() -> Result<()> {
++    use std::ptr::{null, null_mut};
++    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
++    use windows_sys::Win32::Security::Authorization::{
++        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT,
++    };
++    use windows_sys::Win32::Security::{
++        DACL_SECURITY_INFORMATION, ImpersonateLoggedOnUser, RevertToSelf,
++    };
++    use windows_sys::Win32::Storage::FileSystem::{
++        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, WRITE_DAC,
++    };
++    use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
++    let scratch = LocalSid::from_string("S-1-5-21-50-60-70-80")?;
++    let name = to_wide(format!(r"\\.\pipe\happy-stdio-test-{}", std::process::id()));
++    unsafe {
++        let base = get_current_token_for_restriction()?;
++        let restricted =
++            create_workspace_write_token_with_caps_and_user_from(base, &[scratch.as_ptr()], &[])?;
++        CloseHandle(base);
++        assert_ne!(ImpersonateLoggedOnUser(restricted), 0);
++        let server = CreateNamedPipeW(
++            name.as_ptr(),
++            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
++            0,
++            1,
++            4096,
++            4096,
++            0,
++            null(),
++        );
++        let server_error = std::io::Error::last_os_error();
++        let client = CreateFileW(
++            name.as_ptr(),
++            GENERIC_READ | GENERIC_WRITE | WRITE_DAC,
++            0,
++            null(),
++            OPEN_EXISTING,
++            0,
++            0,
++        );
++        let client_error = std::io::Error::last_os_error();
++        assert_ne!(RevertToSelf(), 0);
++        CloseHandle(restricted);
++        assert_ne!(server, INVALID_HANDLE_VALUE, "create pipe: {server_error}");
++        if client == INVALID_HANDLE_VALUE {
++            let mut descriptor = null_mut();
++            let mut text = null_mut();
++            let mut length = 0;
++            let status = GetSecurityInfo(
++                server,
++                SE_FILE_OBJECT,
++                DACL_SECURITY_INFORMATION,
++                null_mut(),
++                null_mut(),
++                null_mut(),
++                null_mut(),
++                &mut descriptor,
++            );
++            CloseHandle(server);
++            assert_eq!(status, 0, "read pipe ACL after {client_error}");
++            let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
++                descriptor,
++                1,
++                DACL_SECURITY_INFORMATION,
++                &mut text,
++                &mut length,
++            );
++            LocalFree(descriptor as HLOCAL);
++            assert_ne!(ok, 0);
++            let acl = String::from_utf16_lossy(std::slice::from_raw_parts(text, length as usize));
++            LocalFree(text as HLOCAL);
++            anyhow::bail!("opening child stdio pipe: {client_error}, DACL: {acl}");
++        }
++        CloseHandle(client);
++        CloseHandle(server);
++    }
 +    Ok(())
 +}
