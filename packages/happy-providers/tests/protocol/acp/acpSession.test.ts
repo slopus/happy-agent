@@ -269,6 +269,22 @@ describe("AcpSession", () => {
         expect(h.log().filter((entry) => entry.method === "newSession")).toHaveLength(1);
     }, 30_000);
 
+    it("starts a compacted context with the handoff summary alone", async () => {
+        const h = harness();
+        const session = await h.session();
+        h.messages.push({ role: "system", content: [{ type: "text", text: "Old notice" }] });
+        h.user("original question");
+        const result = await session.compact(createRootContext().named("acp-test"), {
+            context: { instructions: "Be Happy.", messages: h.messages },
+        });
+        if (result.status !== "completed") throw new Error("Expected compaction.");
+        expect(result.preservedMessages).toEqual([]);
+        expect(result.context).toEqual({
+            instructions: "Be Happy.",
+            messages: [{ role: "user", content: [{ type: "text", text: result.summary }] }],
+        });
+    }, 30_000);
+
     it("replays Happy's transcript into a new session when the history no longer matches", async () => {
         const h = harness();
         const session = await h.session();

@@ -350,6 +350,7 @@ describe("AnthropicBedrockProvider", () => {
             context: {
                 instructions: "system",
                 messages: [
+                    { role: "system", content: [{ type: "text", text: "Old notice" }] },
                     {
                         role: "user",
                         content: [
@@ -375,6 +376,7 @@ describe("AnthropicBedrockProvider", () => {
             },
             model: "anthropic.claude-opus-4-8",
             messages: [
+                { role: "user", content: expect.stringContaining("Old notice") },
                 {
                     role: "user",
                     content: [
@@ -433,7 +435,7 @@ describe("AnthropicBedrockProvider", () => {
             context: {
                 instructions: "system",
                 messages: [
-                    result.compaction,
+                    ...result.context.messages,
                     {
                         role: "user",
                         content: [{ type: "text" as const, text: "retained turn" }],

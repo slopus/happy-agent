@@ -58,19 +58,15 @@ export async function acpCompactWithAgent(
             message: "The agent returned an empty summary.",
         };
     }
-    const preservedMessages = original.messages.filter((message) => message.role === "system");
     const context: SessionContext = {
         instructions: original.instructions,
-        messages: [
-            ...preservedMessages,
-            { role: "user", content: [{ type: "text", text: summary }] },
-        ],
+        messages: [{ role: "user", content: [{ type: "text", text: summary }] }],
     };
     const output = Math.ceil(summary.length / 4);
     return {
         status: "completed",
         summary,
-        preservedMessages,
+        preservedMessages: [],
         usage: usage ?? { input: 0, output, cacheRead: 0, cacheWrite: 0, totalTokens: output },
         context,
     };

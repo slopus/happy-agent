@@ -404,6 +404,11 @@ travel together exactly as they do for inference. The separate `instructions` fi
 provider what the compacted replacement should retain. Compaction does not accept a caller token
 count; providers report their own usage.
 
+Claude Code, Anthropic on Bedrock, and ACP keep the root `context.instructions` and replace the
+messages with the summary or native checkpoint. They include `role: "system"` notices in the
+input to compaction. If a notice still applies, send its current version once after adopting the
+replacement. This keeps superseded notices from accumulating across compactions.
+
 ## The most important part: sessions are stateful and managed
 
 Everything above is mechanics. This is the mental model.

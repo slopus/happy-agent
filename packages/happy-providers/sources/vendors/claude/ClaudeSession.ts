@@ -232,18 +232,14 @@ export class ClaudeSession extends BaseSession {
                 message: "Claude completed compaction without reporting token usage.",
             };
         }
-        const preservedMessages = original.messages.filter((message) => message.role === "system");
         this.context = {
             instructions: original.instructions,
-            messages: [
-                ...preservedMessages,
-                { role: "user", content: [{ type: "text", text: summary }] },
-            ],
+            messages: [{ role: "user", content: [{ type: "text", text: summary }] }],
         };
         return {
             status: "completed",
             summary,
-            preservedMessages,
+            preservedMessages: [],
             usage,
             context: this.context,
         };
