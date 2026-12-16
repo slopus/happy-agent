@@ -1339,10 +1339,10 @@ index 41b33b6..358d87f 100644
      }
  }
 diff --git a/codex-rs/windows-sandbox-rs/src/desktop.rs b/codex-rs/windows-sandbox-rs/src/desktop.rs
-index d8e7d19..b83f27a 100644
+index d8e7d19..5876d3e 100644
 --- a/codex-rs/windows-sandbox-rs/src/desktop.rs
 +++ b/codex-rs/windows-sandbox-rs/src/desktop.rs
-@@ -8,6 +8,9 @@ use crate::setup::SetupRootOverrides;
+@@ -8,7 +8,11 @@ use crate::setup::SetupRootOverrides;
  use crate::setup::build_payload_deny_write_paths;
  use crate::setup::build_payload_roots;
  use crate::setup::gather_read_roots;
@@ -1350,9 +1350,11 @@ index d8e7d19..b83f27a 100644
 +use crate::setup::OFFLINE_USERNAME;
 +use crate::setup::ONLINE_USERNAME;
  use crate::spawn_prep::LegacySessionSecurity;
++use crate::token::HAPPY_DESKTOP_SID;
  use crate::token::get_current_token_for_restriction;
  use crate::token::get_logon_sid_bytes;
-@@ -29,13 +32,18 @@ use std::path::PathBuf;
+ use crate::token::get_user_sid_bytes;
+@@ -29,13 +33,18 @@ use std::path::PathBuf;
  use std::ptr;
  use std::sync::Mutex;
  use std::sync::OnceLock;
@@ -1371,7 +1373,7 @@ index d8e7d19..b83f27a 100644
  use windows_sys::Win32::Security::Authorization::GRANT_ACCESS;
  use windows_sys::Win32::Security::Authorization::SE_WINDOW_OBJECT;
  use windows_sys::Win32::Security::Authorization::SetEntriesInAclW;
-@@ -44,6 +52,8 @@ use windows_sys::Win32::Security::Authorization::TRUSTEE_IS_SID;
+@@ -44,6 +53,8 @@ use windows_sys::Win32::Security::Authorization::TRUSTEE_IS_SID;
  use windows_sys::Win32::Security::Authorization::TRUSTEE_IS_UNKNOWN;
  use windows_sys::Win32::Security::Authorization::TRUSTEE_W;
  use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
@@ -1380,7 +1382,7 @@ index d8e7d19..b83f27a 100644
  use windows_sys::Win32::Security::PSECURITY_DESCRIPTOR;
  use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
  use windows_sys::Win32::System::StationsAndDesktops::CloseDesktop;
-@@ -62,8 +72,18 @@ use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_DAC;
+@@ -62,8 +73,18 @@ use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_DAC;
  use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITE_OWNER;
  use windows_sys::Win32::System::StationsAndDesktops::DESKTOP_WRITEOBJECTS;
  use windows_sys::Win32::System::StationsAndDesktops::OpenDesktopW;
@@ -1400,7 +1402,16 @@ index d8e7d19..b83f27a 100644
  
  const DESKTOP_ALL_ACCESS: u32 = DESKTOP_READOBJECTS
      | DESKTOP_CREATEWINDOW
-@@ -338,6 +358,285 @@ pub(crate) fn shared_private_desktop_for_user(
+@@ -278,7 +299,7 @@ pub(crate) fn shared_private_desktop_for_user(
+     // Grant ACL-management rights to the caller's user SID instead.
+     // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createprocesswithlogonw
+     let sddl = to_wide(format!(
+-        "D:P(A;;0x{DESKTOP_ALL_ACCESS:x};;;{owner_user_sid})(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{sandbox_sid})"
++        "D:P(A;;0x{DESKTOP_ALL_ACCESS:x};;;{owner_user_sid})(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{sandbox_sid})(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{HAPPY_DESKTOP_SID})"
+     ));
+     let mut security_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+     if unsafe {
+@@ -338,6 +359,298 @@ pub(crate) fn shared_private_desktop_for_user(
      Ok(name)
  }
  
@@ -1479,6 +1490,9 @@ index d8e7d19..b83f27a 100644
 +        let sid = string_from_sid_bytes(&resolve_sid(username)?).map_err(anyhow::Error::msg)?;
 +        sddl.push_str(&format!("(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{sid})"));
 +    }
++    // The account passes the ordinary check. Restricted children also need
++    // a matching entry for their second check when opening the desktop.
++    sddl.push_str(&format!("(A;;0x{DESKTOP_PARTICIPANT_ACCESS:x};;;{HAPPY_DESKTOP_SID})"));
 +    let sddl = to_wide(sddl);
 +    let mut security_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
 +    if unsafe {
@@ -1522,16 +1536,18 @@ index d8e7d19..b83f27a 100644
 +        handle,
 +        name: HAPPY_SHARED_DESKTOP_NAME.to_owned(),
 +    };
++    let marker = crate::token::LocalSid::from_string(HAPPY_DESKTOP_SID)?;
++    let mut dacl = ptr::null_mut();
 +    let mut owner_sid: PSID = ptr::null_mut();
 +    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
 +    let code = unsafe {
 +        GetSecurityInfo(
 +            handle,
 +            SE_WINDOW_OBJECT,
-+            OWNER_SECURITY_INFORMATION,
++            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
 +            &mut owner_sid,
 +            ptr::null_mut(),
-+            ptr::null_mut(),
++            &mut dacl,
 +            ptr::null_mut(),
 +            &mut descriptor,
 +        )
@@ -1541,11 +1557,19 @@ index d8e7d19..b83f27a 100644
 +    }
 +    // SAFETY: `owner_sid` points into `descriptor`, which is freed only after the comparison.
 +    let owned = unsafe { EqualSid(owner_sid, owner_user_sid.as_ptr() as PSID) } != 0;
++    // A keeper from a previous version may still hold the old DACL. Use
++    // the private per-policy fallback until that keeper exits at sign-out.
++    let compatible = !dacl.is_null() && unsafe {
++        crate::acl::dacl_mask_allows(dacl, &[marker.as_ptr()], DESKTOP_PARTICIPANT_ACCESS, true)
++    };
 +    unsafe {
 +        LocalFree(descriptor as HLOCAL);
 +    }
 +    if !owned {
 +        anyhow::bail!("{HAPPY_SHARED_DESKTOP_NAME} exists but belongs to another account");
++    }
++    if !compatible {
++        anyhow::bail!("the shared desktop lacks restricted command access");
 +    }
 +    Ok(desktop)
 +}
@@ -1686,7 +1710,7 @@ index d8e7d19..b83f27a 100644
  struct PrivateDesktop {
      handle: isize,
      name: String,
-@@ -346,7 +645,7 @@ struct PrivateDesktop {
+@@ -346,7 +659,7 @@ struct PrivateDesktop {
  impl PrivateDesktop {
      fn create(logs_base_dir: Option<&Path>) -> Result<Self> {
          let mut rng = SmallRng::from_entropy();
@@ -3671,7 +3695,7 @@ index 0428f90..c0c4703 100644
      std::fs::metadata(&setup_executable)
          .with_context(|| format!("find setup helper {}", setup_executable.display()))?;
 diff --git a/codex-rs/windows-sandbox-rs/src/token.rs b/codex-rs/windows-sandbox-rs/src/token.rs
-index 94b2f5d..584ad3f 100644
+index 94b2f5d..2b4ba56 100644
 --- a/codex-rs/windows-sandbox-rs/src/token.rs
 +++ b/codex-rs/windows-sandbox-rs/src/token.rs
 @@ -382,9 +382,7 @@ pub unsafe fn create_workspace_write_token_with_caps_from(
@@ -3687,14 +3711,18 @@ index 94b2f5d..584ad3f 100644
 +/// the token user for the ordinary access check.
  ///
  /// # Safety
-@@ -395,5 +393,5 @@ pub unsafe fn create_workspace_write_token_with_caps_and_user_from(
+@@ -395,9 +393,5 @@ pub unsafe fn create_workspace_write_token_with_caps_and_user_from(
      additional_restricting_sids: &[*mut c_void],
  ) -> Result<HANDLE> {
 -    create_token_with_caps_user_and_additional_restrictions_from(
-+    create_token_with_caps_from(
-         base_token,
-         psid_capabilities,
-@@ -413,9 +411,7 @@ pub unsafe fn create_readonly_token_with_caps_from(
+-        base_token,
+-        psid_capabilities,
+-        additional_restricting_sids,
+-    )
++    create_happy_command_token(base_token, psid_capabilities, additional_restricting_sids)
+ }
+
+@@ -413,9 +407,7 @@ pub unsafe fn create_readonly_token_with_caps_from(
  }
 
 -/// Create a restricted token that includes all provided capability SIDs, the token user SID, and
@@ -3707,39 +3735,48 @@ index 94b2f5d..584ad3f 100644
 +/// the token user for the ordinary access check.
  ///
  /// # Safety
-@@ -426,5 +422,5 @@ pub unsafe fn create_readonly_token_with_caps_and_user_from(
+@@ -426,22 +418,24 @@ pub unsafe fn create_readonly_token_with_caps_and_user_from(
      additional_restricting_sids: &[*mut c_void],
  ) -> Result<HANDLE> {
 -    create_token_with_caps_user_and_additional_restrictions_from(
-+    create_token_with_caps_from(
-         base_token,
-         psid_capabilities,
-@@ -433,17 +429,7 @@ pub unsafe fn create_readonly_token_with_caps_and_user_from(
+-        base_token,
+-        psid_capabilities,
+-        additional_restricting_sids,
+-    )
++    create_happy_command_token(base_token, psid_capabilities, additional_restricting_sids)
  }
 
 -unsafe fn create_token_with_caps_user_and_additional_restrictions_from(
--    base_token: HANDLE,
--    psid_capabilities: &[*mut c_void],
--    additional_restricting_sids: &[*mut c_void],
--) -> Result<HANDLE> {
++// Only Happy's private desktops grant this SID participant access. It is a
++// restricting SID, never a normal group or part of the default object DACL.
++pub(crate) const HAPPY_DESKTOP_SID: &str = "S-1-5-21-182303698-3534997563-1553485038-2891238661";
++
++// The sandbox account is shared across commands. Including its SID here
++// would let an inherited CREATOR OWNER grant authorize a later write even
++// after the command has lost the workspace capability.
++unsafe fn create_happy_command_token(
+     base_token: HANDLE,
+     psid_capabilities: &[*mut c_void],
+     additional_restricting_sids: &[*mut c_void],
+ ) -> Result<HANDLE> {
 -    let mut user_sid_bytes = get_user_sid_bytes(base_token)?;
 -    let psid_user = user_sid_bytes.as_mut_ptr() as *mut c_void;
 -    let mut extra_restricting_sids = Vec::with_capacity(additional_restricting_sids.len() + 1);
 -    extra_restricting_sids.push(psid_user);
 -    extra_restricting_sids.extend_from_slice(additional_restricting_sids);
 -    create_token_with_caps_from(base_token, psid_capabilities, &extra_restricting_sids)
--}
--
-+// The sandbox account is shared across commands. Including its SID here
-+// would let an inherited CREATOR OWNER grant authorize a later write even
-+// after the command has lost the workspace capability.
- unsafe fn create_token_with_caps_from(
-     base_token: HANDLE,
++    let desktop = LocalSid::from_string(HAPPY_DESKTOP_SID)?;
++    let mut restrictions = Vec::with_capacity(additional_restricting_sids.len() + 1);
++    restrictions.push(desktop.as_ptr());
++    restrictions.extend_from_slice(additional_restricting_sids);
++    create_token_with_caps_from(base_token, psid_capabilities, &restrictions)
+ }
+
 diff --git a/codex-rs/windows-sandbox-rs/src/token_tests.rs b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-index 6317835..3a632fe 100644
+index 6317835..b91d19e 100644
 --- a/codex-rs/windows-sandbox-rs/src/token_tests.rs
 +++ b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-@@ -68,2 +68,75 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
+@@ -68,2 +68,77 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
      Ok(())
  }
 +
@@ -3804,6 +3841,8 @@ index 6317835..3a632fe 100644
 +        create_readonly_token_with_caps_and_user_from,
 +    ] {
 +        let restricted = unsafe { create(base, &[scratch.as_ptr()], &[])? };
++        let desktop = LocalSid::from_string(HAPPY_DESKTOP_SID)?;
++        assert!(unsafe { token_has_restricting_sid(restricted, desktop.as_ptr())? });
 +        assert_eq!(
 +            write(restricted, "forbidden").unwrap_err().kind(),
 +            std::io::ErrorKind::PermissionDenied
