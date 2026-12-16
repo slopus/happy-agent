@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import type { MessageBlock } from "@slopus/happy-agent-client";
+import type { SendMessageRequest } from "@slopus/happy-agent-client";
 import { createAgentGym, createGymFetch, type AgentGym } from "@slopus/happy-agent-gym";
 import { afterEach, describe, expect, it } from "vitest";
+
+type SendBlock = NonNullable<SendMessageRequest["content"]>[number];
 
 const gyms = new Set<AgentGym>();
 
@@ -131,7 +133,7 @@ describe("attached files", () => {
                         type: "file",
                         attachment: abandoned,
                         name: "a.txt",
-                    } as unknown as MessageBlock,
+                    } as unknown as SendBlock,
                 ],
             }),
         ).rejects.toMatchObject({ status: 400, code: "attachment_not_found" });
@@ -150,7 +152,7 @@ describe("attached files", () => {
                 { type: "file", attachment: noteId, name: "notes.txt" },
                 { type: "file", attachment: bigId, name: "big.bin" },
                 { type: "file", attachment: pictureId, name: "dot.png" },
-            ] as unknown as MessageBlock[],
+            ] as unknown as SendBlock[],
         });
         const expectedBlocks = [
             { type: "text", text: "Look at these." },

@@ -267,5 +267,5 @@ An active admin bot can change the persisted setting without restarting the daem
 `set_tailcat_enabled`, then read the live state and stable address with `get_tailcat_status`.
 Ordinary bots, archived admins, human-root agents, and subagents do not receive either tool.
 
-Use `@slopus/happy-agent-client` to call the API. The complete HTTP contract is specified in
+Call the API over HTTP. The complete contract is specified in
 [`API.md`](API.md).

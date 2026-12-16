@@ -18,7 +18,7 @@ Provider access requires no Happy Agent account. Happy Agent uses the credential
 by the coding agents installed on the machine, and it never pools or resells provider access. An
 optional team deployment authenticates members of one WorkOS organization separately from those
 provider credentials. The headless daemon holds durable sessions. The Happy desktop app and other
-clients attach through `@slopus/happy-agent-client`.
+clients attach through the Happy Agent API.
 
 The deeper idea: **agents never die**. Every conversation, every subagent, is a
 durable session that can always receive another message and resume with its

@@ -526,7 +526,8 @@ behavior stay shared.
 
 ## Happy Agent client and integrations
 
-External applications drive the daemon through `@slopus/happy-agent-client`.
+External applications drive the daemon over the Happy Agent API. Inside this repository,
+`@slopus/happy-agent-client` is the internal, unpublished typed client for it.
 The host supplies a Fetch implementation and bearer token; the client exposes
 the typed `/v0` request and SSE contracts without reading credentials or daemon
 state directly. Installed releases include the complete public contract as `API.md` beside this

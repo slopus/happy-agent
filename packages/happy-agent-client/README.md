@@ -1,7 +1,8 @@
 # `@slopus/happy-agent-client`
 
 A typed client for the Happy agent HTTP API, specified endpoint by endpoint in
-`packages/happy-agent/API.md`.
+`packages/happy-agent/API.md`. It is internal to this repository: private, consumed as
+`workspace:*`, and no longer published to npm.
 
 Surfaces are named instances of predefined shared features. `createSurface()` creates a todo
 list with its own CUID2 ID, name, and optional managed image. `listSurfaces()` returns the catalog with `members`
