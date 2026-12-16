@@ -83,6 +83,7 @@ if (process.argv.includes("--test")) {
             "happy-sandbox-setup",
             "--",
             "acl::tests",
+            "token::tests",
             "tests::unknown_setup_failure",
         ],
         { cwd: cargoRoot, env: { ...process.env, CARGO_PROFILE_DEV_DEBUG: "0" } },

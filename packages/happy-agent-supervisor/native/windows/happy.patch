@@ -3670,3 +3670,148 @@ index 0428f90..c0c4703 100644
          .context("locate the Windows sandbox setup executable")?;
      std::fs::metadata(&setup_executable)
          .with_context(|| format!("find setup helper {}", setup_executable.display()))?;
+diff --git a/codex-rs/windows-sandbox-rs/src/token.rs b/codex-rs/windows-sandbox-rs/src/token.rs
+index 94b2f5d..584ad3f 100644
+--- a/codex-rs/windows-sandbox-rs/src/token.rs
++++ b/codex-rs/windows-sandbox-rs/src/token.rs
+@@ -382,9 +382,7 @@ pub unsafe fn create_workspace_write_token_with_caps_from(
+ }
+
+-/// Create a restricted token that includes all provided capability SIDs, the token user SID, and
+-/// any additional restricting SIDs.
+-///
+-/// This is intended for the elevated sandbox backend, where the token user is the dedicated
+-/// sandbox account rather than the real signed-in user.
++/// Keep the upstream entry point, but only use capabilities and explicit
++/// restrictions for the second write check. The dedicated account remains
++/// the token user for the ordinary access check.
+ ///
+ /// # Safety
+@@ -395,5 +393,5 @@ pub unsafe fn create_workspace_write_token_with_caps_and_user_from(
+     additional_restricting_sids: &[*mut c_void],
+ ) -> Result<HANDLE> {
+-    create_token_with_caps_user_and_additional_restrictions_from(
++    create_token_with_caps_from(
+         base_token,
+         psid_capabilities,
+@@ -413,9 +411,7 @@ pub unsafe fn create_readonly_token_with_caps_from(
+ }
+
+-/// Create a restricted token that includes all provided capability SIDs, the token user SID, and
+-/// any additional restricting SIDs.
+-///
+-/// This is intended for the elevated sandbox backend, where the token user is the dedicated
+-/// sandbox account rather than the real signed-in user.
++/// Keep the upstream entry point, but only use capabilities and explicit
++/// restrictions for the second write check. The dedicated account remains
++/// the token user for the ordinary access check.
+ ///
+ /// # Safety
+@@ -426,5 +422,5 @@ pub unsafe fn create_readonly_token_with_caps_and_user_from(
+     additional_restricting_sids: &[*mut c_void],
+ ) -> Result<HANDLE> {
+-    create_token_with_caps_user_and_additional_restrictions_from(
++    create_token_with_caps_from(
+         base_token,
+         psid_capabilities,
+@@ -433,17 +429,7 @@ pub unsafe fn create_readonly_token_with_caps_and_user_from(
+ }
+
+-unsafe fn create_token_with_caps_user_and_additional_restrictions_from(
+-    base_token: HANDLE,
+-    psid_capabilities: &[*mut c_void],
+-    additional_restricting_sids: &[*mut c_void],
+-) -> Result<HANDLE> {
+-    let mut user_sid_bytes = get_user_sid_bytes(base_token)?;
+-    let psid_user = user_sid_bytes.as_mut_ptr() as *mut c_void;
+-    let mut extra_restricting_sids = Vec::with_capacity(additional_restricting_sids.len() + 1);
+-    extra_restricting_sids.push(psid_user);
+-    extra_restricting_sids.extend_from_slice(additional_restricting_sids);
+-    create_token_with_caps_from(base_token, psid_capabilities, &extra_restricting_sids)
+-}
+-
++// The sandbox account is shared across commands. Including its SID here
++// would let an inherited CREATOR OWNER grant authorize a later write even
++// after the command has lost the workspace capability.
+ unsafe fn create_token_with_caps_from(
+     base_token: HANDLE,
+diff --git a/codex-rs/windows-sandbox-rs/src/token_tests.rs b/codex-rs/windows-sandbox-rs/src/token_tests.rs
+index 6317835..3a632fe 100644
+--- a/codex-rs/windows-sandbox-rs/src/token_tests.rs
++++ b/codex-rs/windows-sandbox-rs/src/token_tests.rs
+@@ -68,2 +68,75 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
+     Ok(())
+ }
++
++#[test]
++fn creator_grant_does_not_survive_a_workspace_capability_change() -> Result<()> {
++    use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
++    use windows_sys::Win32::Security::{
++        DACL_SECURITY_INFORMATION, ImpersonateLoggedOnUser, RevertToSelf, SetFileSecurityW,
++    };
++
++    // Model a file created under an inheritable CREATOR OWNER grant. The account
++    // has write access, as does the original workspace capability. The next
++    // command runs as the same account with only its private scratch capability.
++    let dir = tempfile::tempdir()?;
++    let file = dir.path().join("proof.txt");
++    std::fs::write(&file, "initial")?;
++    let base = unsafe { get_current_token_for_restriction()? };
++    let user = crate::winutil::string_from_sid_bytes(&unsafe { get_user_sid_bytes(base)? })
++        .map_err(anyhow::Error::msg)?;
++    let workspace = "S-1-5-21-10-20-30-40";
++    let acl = to_wide(format!("D:P(A;;FA;;;{user})(A;;FA;;;{workspace})"));
++    let mut descriptor = std::ptr::null_mut();
++    unsafe {
++        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
++            acl.as_ptr(),
++            1,
++            &mut descriptor,
++            std::ptr::null_mut(),
++        ) == 0
++        {
++            return Err(std::io::Error::last_os_error().into());
++        }
++        let ok = SetFileSecurityW(
++            to_wide(&file).as_ptr(),
++            DACL_SECURITY_INFORMATION,
++            descriptor,
++        );
++        let error = std::io::Error::last_os_error();
++        LocalFree(descriptor as HLOCAL);
++        if ok == 0 {
++            return Err(error.into());
++        }
++    }
++    let write = |token: HANDLE, value: &str| {
++        assert_ne!(unsafe { ImpersonateLoggedOnUser(token) }, 0);
++        let result = std::fs::write(&file, value);
++        assert_ne!(unsafe { RevertToSelf() }, 0);
++        unsafe {
++            CloseHandle(token);
++        }
++        result
++    };
++    let workspace = LocalSid::from_string(workspace)?;
++    let scratch = LocalSid::from_string("S-1-5-21-50-60-70-80")?;
++    let writable = unsafe {
++        create_workspace_write_token_with_caps_and_user_from(base, &[workspace.as_ptr()], &[])?
++    };
++    write(writable, "allowed")?;
++    // Happy read-only also has a writable scratch root. Exercise both token modes.
++    for create in [
++        create_workspace_write_token_with_caps_and_user_from,
++        create_readonly_token_with_caps_and_user_from,
++    ] {
++        let restricted = unsafe { create(base, &[scratch.as_ptr()], &[])? };
++        assert_eq!(
++            write(restricted, "forbidden").unwrap_err().kind(),
++            std::io::ErrorKind::PermissionDenied
++        );
++    }
++    unsafe {
++        CloseHandle(base);
++    }
++    assert_eq!(std::fs::read_to_string(file)?, "allowed");
++    Ok(())
++}
