@@ -53,7 +53,7 @@
             "@slopus/happy-agent-supervisor-linux-arm64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-arm64",
             "@slopus/happy-agent-supervisor-linux-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-x64",
             "@slopus/happy-agent-supervisor-win32-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-win32-x64",
-            "@slopus/happy-providers": "0.0.74",
+            "@slopus/happy-providers": "0.0.75",
             "@steve.kite/stdlib": "0.0.12"
         },
         "supportedArchitectures": {
@@ -89,8 +89,7 @@
         "patchedDependencies": {
             "libsql@0.5.29": "patches/libsql@0.5.29.patch",
             "@libsql/client@0.18.0": "patches/@libsql__client@0.18.0.patch",
-            "@parcel/watcher@2.6.0": "patches/@parcel__watcher@2.6.0.patch",
-            "@slopus/happy-providers@0.0.74": "patches/@slopus__happy-providers@0.0.74.patch"
+            "@parcel/watcher@2.6.0": "patches/@parcel__watcher@2.6.0.patch"
         },
         "packageExtensions": {
             "@parcel/watcher@2.6.0": {
