@@ -8577,7 +8577,13 @@ history, send acceptances, pending state, and events all speak it.
 - `userId` — the installation-local Happy CUID2 of the person who wrote a user message: the
   authenticated member who submitted it in team mode, or, in either mode, the guest who wrote it
   to an exported bot. The daemon derives it from authentication or from the export; clients
-  cannot set it.
+  cannot set it. On a Happy Cloud server it may instead be an external user's ID: `ext_` followed
+  by 1 to 64 lowercase ASCII letters and digits, with `external: true`.
+- `external` — `true` when `userId` is an external user's ID: a person of another system, such as
+  a Telegram user writing to the team's bot, whose message a plugin delivered into the task acting
+  for them, as their own words. A client shows that external user as the sender. Absent on every
+  other message. The daemon never emits it. The field is additive and does not increment the
+  protocol version.
 
 Each field is optional, but the object itself is always present. A message without public
 provenance therefore carries `"metadata": {}`. Clients ignore metadata fields they do not

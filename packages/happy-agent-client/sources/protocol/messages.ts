@@ -27,7 +27,7 @@ import { mediaIdSchema } from "./media.js";
 import { genUiPresentationSchema } from "./genUi.js";
 import { mediaPreviewSchema } from "./mediaMetadata.js";
 import type { UsageBreakdown } from "./usage.js";
-import { userIdSchema } from "./users.js";
+import { externalUserIdSchema, userIdSchema } from "./users.js";
 
 /** One read the exploration performed: a listing, a file read, or a search. */
 export const explorationOperationSchema = Type.Union([
@@ -472,9 +472,15 @@ export const messageMetadataSchema = Type.Object({
     senderAgentExplanation: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
     /**
      * The local Happy user ID of the person who wrote a user message: the authenticated team member
-     * who submitted it, or the exported-bot guest who wrote it.
+     * who submitted it, or the exported-bot guest who wrote it. On a Happy Cloud server, an external
+     * user's ID instead, with `external`.
      */
-    userId: Type.Optional(userIdSchema),
+    userId: Type.Optional(Type.Union([userIdSchema, externalUserIdSchema])),
+    /**
+     * `true` when `userId` is an external user's: a person of another system, such as Telegram,
+     * whose message a plugin delivered into the task acting for them. Absent otherwise.
+     */
+    external: Type.Optional(Type.Literal(true)),
 });
 export type MessageMetadata = Static<typeof messageMetadataSchema>;
 
