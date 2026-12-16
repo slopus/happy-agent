@@ -3773,10 +3773,10 @@ index 94b2f5d..2b4ba56 100644
  }
 
 diff --git a/codex-rs/windows-sandbox-rs/src/token_tests.rs b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-index 6317835..9141931 100644
+index 6317835..307bf80 100644
 --- a/codex-rs/windows-sandbox-rs/src/token_tests.rs
 +++ b/codex-rs/windows-sandbox-rs/src/token_tests.rs
-@@ -68,2 +68,158 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
+@@ -68,2 +68,159 @@ fn elevated_token_includes_network_proxy_restricting_sid() -> Result<()> {
      Ok(())
  }
 +
@@ -3902,6 +3902,7 @@ index 6317835..9141931 100644
 +        CloseHandle(restricted);
 +        assert_ne!(server, INVALID_HANDLE_VALUE, "create pipe: {server_error}");
 +        if client == INVALID_HANDLE_VALUE {
++            let mut dacl = null_mut();
 +            let mut descriptor = null_mut();
 +            let mut text = null_mut();
 +            let mut length = 0;
@@ -3911,7 +3912,7 @@ index 6317835..9141931 100644
 +                DACL_SECURITY_INFORMATION,
 +                null_mut(),
 +                null_mut(),
-+                null_mut(),
++                &mut dacl,
 +                null_mut(),
 +                &mut descriptor,
 +            );
