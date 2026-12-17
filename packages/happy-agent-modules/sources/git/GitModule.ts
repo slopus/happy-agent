@@ -276,8 +276,7 @@ export class GitModule implements AgentModule {
     // --- Reading a repository --------------------------------------------------------------
     //
     // What a folder is, and how a worktree is cut from it, is read with the same foreground Git
-    // that then cuts, adopts, or removes the worktree, so a read-only sandbox that cannot start on
-    // this machine never makes a repository look like a plain folder.
+    // that then cuts, adopts, or removes the worktree, with the same Git configuration.
 
     /** What a folder is: present, a repository root, and whether a worktree can be cut from it. */
     async probe(

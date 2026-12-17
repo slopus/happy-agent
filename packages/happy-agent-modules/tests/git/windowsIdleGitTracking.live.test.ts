@@ -10,14 +10,8 @@ import { runScanGit } from "../../sources/git/runScanGit.js";
 import type { GitTrackedEntity } from "../../sources/git/types.js";
 import { cleanupRoots, commitFile, createRepository, setOriginMain } from "./helpers.js";
 
-// On Windows every read-only Git scan is a sandboxed process that logs a sandbox account on
-// through LSASS. Projects left open while nobody works still see their logs, caches, and build
-// output rewritten. If each of those writes launches a scan, LSASS gains handles until the
-// machine freezes (slopus/happy#1950). This drives live tracking through that churn for a minute
-// against the real sandbox and measures both the launches and LSASS.
-
-const sandboxReady =
-    process.platform === "win32" && process.env.HAPPY_WINDOWS_SANDBOX_HOME !== undefined;
+// Repeated sandbox logons for ignored paths used to exhaust LSASS handles (slopus/happy#1950).
+// Track process counts and LSASS growth to catch regressions even with direct Git launches.
 const REPOSITORIES = 4;
 const CHURN_MS = 60_000;
 const WRITE_INTERVAL_MS = 200;
@@ -29,9 +23,9 @@ afterEach(async () => {
     await cleanupRoots();
 });
 
-describe.runIf(sandboxReady)("idle Windows Git tracking", () => {
+describe.runIf(process.platform === "win32")("idle Windows Git tracking", () => {
     it(
-        "does not launch a sandboxed scan for every write to an ignored file",
+        "does not launch a scan for every write to an ignored file",
         async () => {
             let scans = 0;
             const module = GitModule.withRunner({
@@ -78,7 +72,7 @@ describe.runIf(sandboxReady)("idle Windows Git tracking", () => {
                 repositories: REPOSITORIES,
                 churnSeconds: CHURN_MS / 1000,
                 writesPerRepository: write * 2,
-                sandboxedScans: churnScans,
+                scans: churnScans,
                 lsassBefore: before.lsass,
                 lsassAfter: after.lsass,
                 lsassSettled: settled.lsass,

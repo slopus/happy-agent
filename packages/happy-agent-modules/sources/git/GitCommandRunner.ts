@@ -33,8 +33,8 @@ export interface GitCommandRunner {
      */
     readonly paths?: PlatformPath;
     /**
-     * Optional unattended read surface. Foreground hosts expose this separately so scanners never
-     * inherit the write and network authority required by worktree mutations.
+     * Optional unattended read surface. Scans disable optional locks and network fetches and
+     * preserve binary output independently of the foreground command settings.
      */
     readonly scan?: (options: {
         args: readonly string[];

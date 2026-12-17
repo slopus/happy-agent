@@ -1,13 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { promisify } from "node:util";
 
-import { computePermissions, createHostCompute } from "@slopus/happy-agent-compute";
-import { createRootContext } from "@steve.kite/stdlib";
-
+import { execFileHidden } from "../utils/hiddenChildProcess.js";
 import type { GitCommandRunner } from "./GitCommandRunner.js";
-import { createScanGitCommand } from "./createScanGitCommand.js";
 import { resolveGitExecutable } from "./resolveGitExecutable.js";
 
+const execFile = promisify(execFileHidden);
+const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
 const SCAN_TIMEOUT_MS = 10_000;
 const SCAN_OUTPUT_LIMIT = 16 * 1024 * 1024;
 export const STRIPPED_ENVIRONMENT = [
@@ -15,6 +13,7 @@ export const STRIPPED_ENVIRONMENT = [
     "GIT_ASKPASS",
     "GIT_CONFIG",
     "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
     "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_SYSTEM",
     "GIT_COMMON_DIR",
@@ -30,15 +29,21 @@ export const STRIPPED_ENVIRONMENT = [
     "GIT_TEMPLATE_DIR",
     "GIT_WORK_TREE",
 ];
-export const SAFE_CONFIGURATION = [
+const SAFE_CONFIGURATION = [
     "-c",
     "core.fsmonitor=false",
     "-c",
-    process.platform === "win32" ? "core.hooksPath=NUL" : "core.hooksPath=/dev/null",
+    `core.hooksPath=${NULL_DEVICE}`,
     "-c",
     "diff.external=",
     "-c",
     "credential.helper=",
+    "-c",
+    "status.submoduleSummary=false",
+    "-c",
+    "core.untrackedCache=false",
+    "-c",
+    "maintenance.auto=false",
 ];
 
 export interface ScanGitResult {
@@ -67,60 +72,95 @@ export async function runScanGit(options: {
     maximumBytes?: number;
     signal?: AbortSignal;
 }): Promise<ScanGitResult> {
+    const [command, ...args] = options.args;
+    // Only product code supplies these argument lists. Never let an unknown command fall
+    // through to a repository alias or a git-* program on PATH.
+    if (!command || !SCAN_COMMANDS.has(command)) throw new Error("Unsupported Git scan command.");
+    options.signal?.throwIfAborted();
     const git = await resolveGitExecutable();
-    const argv = [
-        git,
-        "-C",
-        options.cwd,
-        "--no-optional-locks",
-        ...SAFE_CONFIGURATION,
-
-        ...options.args,
-    ];
-    const rootContext = createRootContext();
-    const scanContext = rootContext.named("git-read-only-scan");
-    const compute = createHostCompute({
-        ctx: scanContext,
-        cwd: options.cwd,
-        environment: scanEnvironment(options.cwd, options.gitCeilingDirectories),
-    });
+    const env = scanEnvironment(options.gitCeilingDirectories);
+    const prefix = ["-C", options.cwd, "--no-optional-locks", ...SAFE_CONFIGURATION];
+    const timeout = AbortSignal.timeout(SCAN_TIMEOUT_MS);
+    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+    const maximumBytes = options.maximumBytes ?? SCAN_OUTPUT_LIMIT;
+    let scanning = false;
     try {
-        // Happy Agent Compute is the shared host execution boundary in v2. It deliberately accepts
-        // a command string, so every argv element is quoted independently before the read-only
-        // policy is applied. Unlike v1's private command builder, this keeps Git on the same
-        // filesystem and network sandbox as every other provider.
-        const maximumBytes = options.maximumBytes ?? SCAN_OUTPUT_LIMIT;
-        // The shared shell result is UTF-8 text. Base64 keeps `cat-file` and every future binary
-        // reader byte-exact while Git and any helper it starts remain inside the same sandbox.
-        const command = createScanGitCommand(argv);
-        const result = await compute.shell.run({
-            command,
-            maxOutputBytes: Math.ceil(maximumBytes / 3) * 4 + 1024,
-            permissions: computePermissions("read_only"),
-            ...(options.signal === undefined ? {} : { signal: options.signal }),
-            timeoutMs: SCAN_TIMEOUT_MS,
-        });
-        const decoded = Buffer.from(retainedBase64Prefix(result.stdout), "base64");
-        if (result.exitCode !== 0 || result.timedOut) {
-            throw scanGitError(
-                result.timedOut ? "The Git scan timed out." : result.stderr,
-                result.exitCode ?? 1,
-                result.stderr,
-                decoded.toString("utf8"),
+        // Both status and diff may run a clean or long-lived process filter on modified files.
+        // Driver names are repository-specific. Read only the keys and override those drivers.
+        if (command === "status" || command === "diff") {
+            const keys = await execFile(
+                git,
+                [...prefix, "config", "--null", "--name-only", "--list"],
+                {
+                    env,
+                    signal,
+                    maxBuffer: 1024 * 1024,
+                    encoding: "buffer",
+                },
             );
+            for (const key of new Set(keys.stdout.toString("utf8").split("\0"))) {
+                if (!/^filter\..+\.(clean|process|required)$/su.test(key)) continue;
+                if (key.includes("=") || key.includes("\uFFFD"))
+                    throw new Error("Unsupported Git filter name.");
+                prefix.push("-c", `${key}=${key.endsWith(".required") ? "false" : ""}`);
+            }
+            args.unshift("--ignore-submodules=dirty");
         }
-        const stdoutBytes = decoded.subarray(0, maximumBytes);
-        return {
-            stdout: stdoutBytes.toString("utf8"),
-            stdoutBytes,
-            truncated:
-                decoded.byteLength > maximumBytes ||
-                (result.stdoutOmittedBytes ?? 0) > 0 ||
-                (result.stderrOmittedBytes ?? 0) > 0,
-        };
-    } finally {
-        await compute.dispose(scanContext);
+        if (command === "diff" || command === "show")
+            args.unshift("--no-ext-diff", "--no-textconv");
+        // Resolve Git from the daemon's working directory. Only Git itself enters the checkout.
+        scanning = true;
+        const result = await execFile(git, [...prefix, command, ...args], {
+            encoding: "buffer",
+            env,
+            signal,
+            maxBuffer: Math.max(maximumBytes, 64 * 1024),
+        });
+        return scanResult(result.stdout, maximumBytes, false);
+    } catch (error) {
+        options.signal?.throwIfAborted();
+        const failure = error as { code?: number | string; stdout?: Buffer; stderr?: Buffer };
+        if (timeout.aborted) throw scanGitError("The Git scan timed out.", 1, "", "");
+        if (
+            scanning &&
+            failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" &&
+            Buffer.isBuffer(failure.stdout)
+        ) {
+            return scanResult(failure.stdout, maximumBytes, true);
+        }
+        const stderr =
+            failure.stderr?.toString("utf8") ||
+            (error instanceof Error ? error.message : String(error));
+        throw scanGitError(
+            stderr,
+            typeof failure.code === "number" ? failure.code : 1,
+            stderr,
+            failure.stdout?.subarray(0, maximumBytes).toString("utf8") ?? "",
+        );
     }
+}
+
+const SCAN_COMMANDS = new Set([
+    "cat-file",
+    "diff",
+    "for-each-ref",
+    "hash-object",
+    "ls-files",
+    "merge-base",
+    "rev-list",
+    "rev-parse",
+    "show",
+    "status",
+    "symbolic-ref",
+]);
+
+function scanResult(bytes: Buffer, maximumBytes: number, truncated: boolean): ScanGitResult {
+    const stdoutBytes = bytes.subarray(0, maximumBytes);
+    return {
+        stdout: stdoutBytes.toString("utf8"),
+        stdoutBytes,
+        truncated: truncated || bytes.length > maximumBytes,
+    };
 }
 
 /** Adapts an injected host runner without leaving the execution surface the host configured. */
@@ -177,19 +217,14 @@ export function gitCommandRunnerFromScanGitRunner(runGit: ScanGitRunner): GitCom
     };
 }
 
-function scanEnvironment(cwd: string, gitCeilingDirectories?: string): NodeJS.ProcessEnv {
+function scanEnvironment(gitCeilingDirectories?: string): NodeJS.ProcessEnv {
     const environment: NodeJS.ProcessEnv = { ...process.env };
-    for (const name of STRIPPED_ENVIRONMENT) delete environment[name];
-    // The shared sandbox correctly withholds private home-directory files. Tell Git not to probe
-    // those files at all, rather than letting an inaccessible ~/.gitconfig turn a repository read
-    // into a failure. Repository config remains available for the hostile-helper hardening above.
-    // GIT_CONFIG_GLOBAL itself is a sensitive-path variable, so the sandbox intentionally denies
-    // the path it names. Give Git and the login shell a random, absent home instead: their ordinary
-    // config probes receive ENOENT, repository content cannot predict the path, and read-only mode
-    // prevents either process from creating it.
-    const isolatedHome = join(cwd, `.happy-agent-git-home-${randomUUID()}`);
-    environment.HOME = isolatedHome;
-    environment.XDG_CONFIG_HOME = isolatedHome;
+    for (const name of Object.keys(environment)) {
+        if (name.toUpperCase().startsWith("GIT_") && name !== "GIT_CEILING_DIRECTORIES")
+            delete environment[name];
+    }
+    environment.GIT_CONFIG_GLOBAL = NULL_DEVICE;
+    environment.GIT_ALLOW_PROTOCOL = "";
     environment.GIT_CONFIG_NOSYSTEM = "1";
     environment.GIT_ATTR_NOSYSTEM = "1";
     environment.GIT_TERMINAL_PROMPT = "0";
@@ -200,14 +235,7 @@ function scanEnvironment(cwd: string, gitCeilingDirectories?: string): NodeJS.Pr
         environment.GIT_CEILING_DIRECTORIES = gitCeilingDirectories;
     }
     environment.LC_ALL = "C";
-    if (process.platform !== "win32") environment.SHELL = "/bin/bash";
     return environment;
-}
-
-function retainedBase64Prefix(stdout: string): string {
-    const marker = stdout.indexOf("\n... ");
-    if (marker >= 0) return stdout.slice(0, marker);
-    return stdout.startsWith("... ") ? "" : stdout;
 }
 
 export function scanGitError(message: string, code: number, stderr: string, stdout: string): Error {

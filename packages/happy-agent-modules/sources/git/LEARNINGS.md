@@ -1,5 +1,15 @@
 # Git learnings
 
+## Happy runs its own Git scans directly
+
+Starting the command sandbox for each local scan made change tracking depend on a working
+supervisor and caused a Windows logon for each question. Local scans now use Git directly,
+with hidden windows, binary output, explicit arguments, and limits on output and time. They
+accept only the built-in commands used by Happy. Status and diff disable configured clean
+and process filters and skip checks inside submodule working trees. These precautions reduce
+what Git invokes, but the scanner runs with the daemon's permissions. Keep agent-supplied
+shell commands on the ordinary command path, even when the program is Git.
+
 ## What a folder is comes from the Git that acts on it
 
 When the GitHub credential broker was removed, `probe`, `topLevel`, `commonDir`, and the other
@@ -23,7 +33,7 @@ Direct Git operations and clones explicitly hide their background console window
 
 ## Ignored-file churn must not launch a scan per write
 
-On Windows every read-only Git question is a sandboxed process, and every sandboxed process logs a
+On Windows every read-only Git question used to start a sandboxed process, logging a
 sandbox account on through LSASS. Windows watches recursively in the kernel and lists no ignored
 directories (above), so each write to a log, cache, or build file inside a tracked project became
 a scoped `git status` launch. A user with about 15 PHP projects open saw roughly 30,000 launches a
@@ -80,7 +90,7 @@ spends hundreds of watches per checkout instead of tens of thousands. Polling re
 fallback for a tree that cannot be watched, backs off while nothing changes, and proves "nothing
 changed" with a status and a stat of each changed path before it will run a diff.
 
-That was still not cheap enough on Windows, where every Git question is a sandboxed process and a
+That was still not cheap enough on Windows, where every Git question used to mean a sandboxed process and a
 logon through LSASS. A machine with about 40 idle workspaces logged the sandbox account on about
 2,100 times an hour (slopus/happy-agent#195), and archiving every project did not stop the scans
 until the app restarted (slopus/happy#1950). Three causes, each now fixed in the tracker:
