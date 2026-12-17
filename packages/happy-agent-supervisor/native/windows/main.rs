@@ -179,8 +179,9 @@ async fn run() -> Result<i32> {
     read_roots.extend(write_roots.iter().cloned());
     // Commands share one sandbox desktop that a keeper holds for the sign-in session; a new
     // desktop per command leaks state in dwm.exe (see `happy_private_desktop_for_user` in the
-    // patched desktop.rs). A missing keeper only costs that leak, never the command.
-    let _ = codex_windows_sandbox::happy_shared_desktop_keeper_ensure(&state);
+    // patched desktop.rs). Only the keeper may create this desktop.
+    codex_windows_sandbox::happy_shared_desktop_keeper_ensure(&state)
+        .context("Cannot start the private Windows sandbox desktop")?;
     let spawned=spawn_windows_sandbox_session_for_level(WindowsSandboxSessionRequest {
         permission_profile:&profile, workspace_roots:&roots, codex_home:&state,
         command, cwd:&cwd, env_map:env, windows_sandbox_level:WindowsSandboxLevel::Elevated,

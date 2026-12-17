@@ -18,7 +18,7 @@ if (!state || !isAbsolute(state))
 const supervisor =
     process.env.HAPPY_WINDOWS_SUPERVISOR ??
     fileURLToPath(new URL("../native/target/release/happy-agent-supervisor.exe", import.meta.url));
-const SHARED_DESKTOP = "HappySandboxDesktop-1";
+const SHARED_DESKTOP = process.env.HAPPY_EXPECTED_SANDBOX_DESKTOP ?? "HappySandboxDesktop-1";
 const commands = Number(process.env.HAPPY_DESKTOP_COMMANDS ?? 60);
 
 function powershell(command) {
