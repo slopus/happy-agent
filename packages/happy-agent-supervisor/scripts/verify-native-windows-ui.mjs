@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -48,28 +49,30 @@ const supervisor = fileURLToPath(
     new URL("../native/target/release/happy-agent-supervisor.exe", import.meta.url),
 );
 const cwd = await mkdtemp(join(tmpdir(), "happy-ui-"));
-const run = (program, args) => {
-    const result = spawnSync(program, args, {
-        cwd,
-        windowsHide: true,
-        encoding: "utf8",
-        timeout: 60000,
-        stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.error) throw result.error;
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    return result.stdout;
-};
+async function run(program, args) {
+    // ConPTY sends Ctrl+C when the input pipe closes. Hold it through the probe's exit.
+    const child = spawn(program, args, { cwd, windowsHide: true, timeout: 60000, stdio: "pipe" });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) {
+        stream.setEncoding("utf8");
+        stream.on("data", (text) => {
+            output += text;
+        });
+    }
+    const [status] = await once(child, "close");
+    assert.equal(status, 0, output);
+    return output;
+}
 try {
     await writeFile(join(cwd, "probe.cs"), probe);
-    run(join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), [
-        "/nologo",
-        "probe.cs",
-    ]);
+    await run(
+        join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
+        ["/nologo", "probe.cs"],
+    );
     for (const online of [false, true]) {
         for (const tty of [false, true]) {
             const policy = { mode: "auto", network: { egress: online, localBinding: online } };
-            const output = run(supervisor, [
+            const output = await run(supervisor, [
                 "--no-provision",
                 "--state-dir",
                 state,
