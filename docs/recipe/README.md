@@ -91,6 +91,13 @@ stdio or HTTP, and how it signs in. An agent logs in to an HTTP server only when
 `start_mcp_auth` sends the person a sign-in link, and they paste back the address their browser
 landed on. Stdio wrappers log in by themselves, outside Happy.
 
+## Importing skills
+
+Read [Import existing skills](import-skills.md) when the user wants Happy to use skills from Claude
+Code, Codex, another tool, or a shared folder. Check what Happy already finds first. Attach a whole
+folder live with `add_skill_folder`, or copy only the chosen skills into `~/.agents/skills`; leave
+the originals in place, and confirm each skill appears in `list_skills`.
+
 ## Bot settings
 
 Read [Restrict a bot with bot settings](bot-settings.md) when the user wants a bot limited to
