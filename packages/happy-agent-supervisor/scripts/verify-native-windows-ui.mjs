@@ -15,11 +15,19 @@ class CheckDesktop {
     [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint id);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern bool GetUserObjectInformationW(IntPtr obj, int index, System.Text.StringBuilder value, uint bytes, out uint required);
     static int Main() {
         uint flags;
         if (!QueryInformationJobObject(IntPtr.Zero, 4, out flags, 4, IntPtr.Zero) || flags != 255)
             throw new Exception("Missing job UI restrictions: " + flags);
         const string name = "HappySandboxDesktop-2";
+        var actual = new System.Text.StringBuilder(128);
+        uint required;
+        if (!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), 2, actual, 256, out required) || actual.ToString() != name)
+            throw new Exception("Unexpected command desktop: " + actual);
         IntPtr handle = OpenDesktopW(name, 0, false, 1);
         if (handle == IntPtr.Zero) throw new Exception("Cannot open the sandbox desktop for reading");
         CloseDesktop(handle);

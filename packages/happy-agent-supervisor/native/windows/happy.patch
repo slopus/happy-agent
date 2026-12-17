@@ -1444,10 +1444,10 @@ diff --git a/codex-rs/windows-sandbox-rs/src/desktop.rs b/codex-rs/windows-sandb
 +
 +/// Never fall back to creating a desktop for each command.
 +pub(crate) fn happy_private_desktop_for_user(
-+    _sandbox_username: &str,
-+    _policy: &DesktopPolicy,
-+    _logs_base_dir: Option<&Path>,
++    state_dir: &Path,
 +) -> Result<String> {
++    // Both accounts must exist before starting the keeper. Setup has completed here.
++    happy_shared_desktop_keeper_ensure(state_dir)?;
 +    happy_shared_desktop_for_command()
 +}
 +
@@ -1515,7 +1515,7 @@ diff --git a/codex-rs/windows-sandbox-rs/src/desktop.rs b/codex-rs/windows-sandb
 +            )
 +        }
 +    } else {
-+        unsafe { OpenDesktopW(name_wide.as_ptr(), 0, 0, DESKTOP_READ_CONTROL) }
++        unsafe { OpenDesktopW(name_wide.as_ptr(), 0, 0, DESKTOP_PARTICIPANT_ACCESS) }
 +    };
 +    let error = unsafe { GetLastError() };
 +    unsafe {
@@ -1609,7 +1609,7 @@ diff --git a/codex-rs/windows-sandbox-rs/src/desktop.rs b/codex-rs/windows-sandb
 +    }
 +    let desktop_name = to_wide(HAPPY_SHARED_DESKTOP_NAME);
 +    for _ in 0..120 {
-+        let handle = unsafe { OpenDesktopW(desktop_name.as_ptr(), 0, 0, DESKTOP_READ_CONTROL) };
++        let handle = unsafe { OpenDesktopW(desktop_name.as_ptr(), 0, 0, DESKTOP_PARTICIPANT_ACCESS) };
 +        if handle != 0 {
 +            unsafe {
 +                CloseDesktop(handle);
@@ -1768,7 +1768,7 @@ index 697ad33..5af7a78 100644
  ) -> Result<RunnerTransport> {
      spawn_request.private_desktop_name = desktop_policy
 -        .map(|policy| shared_private_desktop_for_user(&sandbox_creds.username, policy, log_dir))
-+        .map(|policy| happy_private_desktop_for_user(&sandbox_creds.username, policy, log_dir))
++        .map(|_| happy_private_desktop_for_user(codex_home))
          .transpose()?;
      let (pipe_in_name, pipe_out_name) = pipe_pair();
      let h_pipe_in =
