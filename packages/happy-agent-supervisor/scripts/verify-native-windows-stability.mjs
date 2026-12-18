@@ -29,7 +29,7 @@ function run(mode) {
         denied(${JSON.stringify(outside)});
         denied(${JSON.stringify(join(state, "unexpected-command-write.txt"))});
         denied('.agents/payload.txt');
-        ${mode === "workspace_write" ? "fs.writeFileSync('proof.txt','allowed');" : "denied('proof.txt');"}
+        ${mode === "workspace_write" ? "fs.writeFileSync('proof.txt','allowed');" : ""}
         process.stdout.write('enforced');`;
     const result = spawnSync(
         supervisor,

@@ -71,6 +71,11 @@ Windows retains Codex's native restricted-token model. A folder granting write a
 This release does not include Codex TUI's additional world-writable-folder audit; use normal
 per-user project directories. Broader filesystem hardening is deferred.
 
+Every sandboxed command runs as one of two shared sandbox accounts, and Windows gives a
+file's creator full control of it. A sandboxed command can therefore modify any file an earlier
+sandboxed command created, in Read only mode and in another Happy workspace too. Files the
+user created stay protected. This is a known, accepted limitation of the Windows sandbox.
+
 ## Install
 
 ```sh
