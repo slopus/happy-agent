@@ -318,7 +318,7 @@ export class SkillsModule implements AgentModule {
     ): Promise<SkillDocument> {
         const compute = await this.#resolveCompute(ctx, agentId);
         if (compute === undefined) throw new Error("This agent has no compute.");
-        const permissions = this.#compute.permissionsForContext(ctx);
+        const permissions = this.#skillPermissions(ctx, compute);
         const entries = await this.#entries(ctx, compute, permissions);
         const entry = entries.find((candidate) => candidate.name === name);
         if (entry === undefined) throw new Error(`Unknown skill "${name}".`);
@@ -346,7 +346,35 @@ export class SkillsModule implements AgentModule {
             this.#resolveCompute(ctx, agentId, true),
         );
         if (compute === undefined) return [];
-        return await this.#entries(ctx, compute, this.#compute.permissionsForContext(ctx));
+        return await this.#entries(ctx, compute, this.#skillPermissions(ctx, compute));
+    }
+
+    /**
+     * The agent's permissions, widened to read the machine-wide skill folders.
+     *
+     * Windows keeps the home directory private from a restricted agent, so without this the
+     * folders `~/.agents/skills` names are refused and discovery returns an empty catalog. Only
+     * the skill roots are added, and only on this daemon's own machine, where they are paths.
+     */
+    #skillPermissions(ctx: Context, compute: HostCompute): ComputePermissions {
+        const permissions = this.#compute.permissionsForContext(ctx);
+        if (
+            permissions.mode === "full_access" ||
+            typeof this.#compute.fileSystemIdentity(compute) !== "string"
+        ) {
+            return permissions;
+        }
+        const roots = [
+            ...(compute.fs.home === undefined
+                ? []
+                : [this.#compute.paths(ctx).join(compute.fs.home, ".agents", "skills")]),
+            ...(this.#config?.globalSkillDirectories ?? []),
+            ...(this.#config === undefined ? [] : [this.#config.configuration.paths.skillsHome]),
+        ];
+        return {
+            ...permissions,
+            allowedReadPaths: [...new Set([...(permissions.allowedReadPaths ?? []), ...roots])],
+        };
     }
 
     /** Share only overlapping scans; every later refresh observes the filesystem anew. */
@@ -580,7 +608,7 @@ export class SkillsModule implements AgentModule {
     ): Promise<readonly SkillEntry[]> {
         const compute = await this.#resolveCompute(ctx, agentId, true);
         if (compute === undefined) return [];
-        const permissions = this.#compute.permissionsForContext(ctx);
+        const permissions = this.#skillPermissions(ctx, compute);
         const paths = this.#compute.paths(ctx);
         const budget: DiscoveryBudget = {
             entries: 0,
