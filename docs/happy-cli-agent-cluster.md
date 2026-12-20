@@ -1,11 +1,16 @@
 # Happy CLI, Happy Agent and Happy Cluster
 
-Happy ships three runtimes for coding agents. They share a name, the mobile app and much of
-their vocabulary, so people and agents mix them up. This page explains what each one is, what it
-is for, and why each is built the way it is.
+Happy Cluster is the most flexible, fastest and safest of Happy's three runtimes for coding
+agents. The Happy CLI wraps other vendors' agents unmodified on one machine and is the least
+secure. Happy Agent replaces them with one harness native to every model, but its agents still
+live and work on a single machine they share with their credentials and every person using it.
+Happy Cluster runs agents in the cloud, where they choose among many repositories and computers
+for each task, scale across a whole fleet instead of one host's CPU and memory, and keep
+credentials, people and machines apart.
 
-The same page lives in happy-cluster (`docs/happy-cli-agent-cluster.md`) and in happy-agent
-(`docs/happy-cli-agent-cluster.md`). Change both together.
+The three share a name, the mobile app and much of their vocabulary, so people and agents mix
+them up. The rest of this page explains what each one is, what it is for, and why each is built
+the way it is.
 
 |                         | Happy CLI                                                            | Happy Agent                                                               | Happy Cluster                                                           |
 | ----------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
