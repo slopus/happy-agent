@@ -1,12 +1,21 @@
 # Happy CLI, Happy Agent and Happy Cluster
 
-Happy Cluster is the most flexible, fastest and safest of Happy's three runtimes for coding
-agents. The Happy CLI wraps other vendors' agents unmodified on one machine and is the least
-secure. Happy Agent replaces them with one harness native to every model, but its agents still
-live and work on a single machine they share with their credentials and every person using it.
-Happy Cluster runs agents in the cloud, where they choose among many repositories and computers
-for each task, scale across a whole fleet instead of one host's CPU and memory, and keep
-credentials, people and machines apart.
+Happy Cluster is the most flexible, fastest and safest of Happy's three generations of coding
+agents. The Happy CLI is v1: it wraps other vendors' agents unmodified on one machine, for one
+person, and is the least secure. Happy Agent is v2: one harness native to every model, but its
+agents still live and work on a single machine they share with their credentials and every
+person using it. Happy Cluster is v3: agents live in the cloud, choose among many repositories
+and computers for each task, scale across a fleet instead of one host, and keep credentials,
+people and machines apart.
+
+v3 is also a different kind of product, not only a better runtime. The CLI and Happy Agent run
+agents; Happy Cluster is a place where a team works with them. Joining takes one invitation link,
+and once in, people and agents share chat channels and direct messages, tasks everyone can see
+and join, a team memory, a handbook, vaults, live documents, todo lists and calendars, Spaces
+(shareable HTML apps), widgets, persistent bots and automations that run while everyone sleeps,
+dozens of plugins, and one balance that pays for every kind of inference. The CLI has none of
+this, and Happy Agent has only a few pieces of it (bots, artifacts), for the people on its one
+machine.
 
 The three share a name, the mobile app and much of their vocabulary, so people and agents mix
 them up. The rest of this page explains what each one is, what it is for, and why each is built
@@ -14,6 +23,7 @@ the way it is.
 
 |                         | Happy CLI                                                            | Happy Agent                                                               | Happy Cluster                                                           |
 | ----------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Generation              | v1                                                                   | v2                                                                        | v3                                                                      |
 | What it is              | A wrapper around other vendors' agents                               | Happy's own agent harness, a headless daemon                              | Happy's hosted control plane for people and teams                       |
 | Who runs the agent loop | Claude Code, Codex, Antigravity, ACP agents, unmodified              | Happy Agent, with each model's native prompts and tools                   | The cluster's workers, in the cloud                                     |
 | How work is organized   | CLI first: a session in the folder your terminal is in               | Repository first: projects are repositories, work runs in their worktrees | Task first: the agent picks the repositories and computers it needs     |
@@ -23,7 +33,7 @@ the way it is.
 | Security                | The least: each vendor tool's own rules, opt-in experimental sandbox | One sandbox and reviewer, but everything shares one machine               | The strongest: credentials, people and machines kept apart by the cloud |
 | Status                  | Legacy, in maintenance                                               | Current, open source (MIT)                                                | Current, Happy Cloud                                                    |
 
-## Happy CLI: the original wrapper
+## Happy CLI (v1): the original wrapper
 
 Repository: `slopus/happy`, package `packages/happy-cli`, the `happy` command on npm.
 
@@ -50,7 +60,7 @@ New work goes to Happy Agent and Happy Cluster.
 
 The `happy` command in a terminal is always the CLI, never Happy Agent.
 
-## Happy Agent: the harness, anywhere you run it
+## Happy Agent (v2): the harness, on one machine
 
 Repository: `slopus/happy-agent`. The runtime the Happy Desktop app is built on.
 
@@ -155,7 +165,7 @@ up and maintain, not a boundary the product can guarantee. Getting real isolatio
 needs a control plane that lives somewhere other than the machine doing the work. That is
 Happy Cluster.
 
-## Happy Cluster: the agent in the cloud, the work on your machines
+## Happy Cluster (v3): the agent in the cloud, the team around it, the work on your machines
 
 Repository: `slopus/happy-cluster` (private). The service behind Happy Cloud.
 
@@ -165,7 +175,7 @@ computers the cluster operates remotely: your laptop, a team's Linux or Mac buil
 sandboxes rented by the minute. It serves the same `/v0` API as Happy Agent, so Happy Desktop,
 mobile and web connect to it unchanged.
 
-It is built this way for four reasons.
+It is built this way for five reasons.
 
 ### 1. Agents keep working when your computer is off
 
@@ -220,10 +230,35 @@ whole team, and every agent can use it without any machine holding the key:
   inbound port.
 - **Workload identity.** Each server is an OIDC issuer: an agent gets a short-lived signed token
   that AWS, Google Cloud, Vault or Cloudflare Access accept in place of a stored key.
-- **Shared knowledge.** A team memory graph, a handbook of how work is done, vaults with every
-  version kept, versioned artifacts, shareable HTML apps, skills and Gen UI cards.
 
-### 4. Teams can work safely together
+### 4. Easy to join, easy to work together
+
+The CLI and Happy Agent have no shared place for a team: the CLI is one person's, and a team on
+Happy Agent shares a daemon, not a workspace. The cluster is built around the team:
+
+- **Joining is one link.** An owner sends an invitation link; it opens a join page, and the person
+  is in, on desktop, phone or the server's own web address. There is nothing to install, no
+  daemon to deploy, no provider to sign in to and no machine to share. A new server sets itself
+  up through an onboarding chat, and a phone that is already signed in can sign in a new device.
+- **Chat with people and agents together.** Channels, public or private, and direct messages
+  between members sit next to the agents' conversations. Voice calls are in testing.
+- **Shared work, visible to everyone.** Tasks are conversations the whole team sees and joins from
+  the sidebar; people watch the same agent work and either of them can steer it. Subtasks show
+  how big work was split and how each part is going, and activities show live what every agent
+  is doing.
+- **Shared knowledge.** A team memory graph of people, customers and decisions, each fact with its
+  evidence; a handbook of how the team works that every agent follows; vaults of files with every
+  version kept; and skills written once for everyone.
+- **Things to make and share.** Versioned artifacts (documents, HTML pages, PDFs, images, video),
+  collaborative documents, todo lists and calendars edited by people and agents at once, Spaces
+  (HTML apps Happy hosts, with drafts, releases and forks, that can read the team's memory), and
+  widgets: live cards an agent keeps up to date and anyone can pin to their sidebar.
+- **Automations.** Bots own ongoing responsibilities and keep running; automata work on goals
+  without ever being put to sleep; agents schedule messages and wait for events. Outside people
+  reach agents too: a Telegram bot gives each person who writes to it their own task, and agents
+  get their own email inboxes and phone numbers.
+
+### 5. Teams can work safely together
 
 A team needs more than shared access: it needs people to have different powers, private things
 to stay private, and actions to be checked. The cluster models this directly:
@@ -295,6 +330,6 @@ treating everything else as untrusted: computers, agents and plugins alike.
 - **Happy CLI**: you want Claude Code or Codex exactly as the vendor ships it, from your phone.
 - **Happy Agent**: you want the best single harness across models on one machine you run, for
   yourself or a small team that trusts each other and the host.
-- **Happy Cluster**: you want agents that live beyond any one machine, connect to everything a
-  team uses, pay for every kind of inference in one place, and keep people, secrets and
-  permissions separate while working together.
+- **Happy Cluster**: you want a place where a team joins with one link and works with agents
+  together: agents that live beyond any one machine, connect to everything a team uses, pay for
+  every kind of inference in one place, and keep people, secrets and permissions separate.
