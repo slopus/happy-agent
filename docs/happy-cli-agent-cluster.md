@@ -1,7 +1,7 @@
 # Happy CLI, Happy Agent and Happy Cluster
 
 Happy Cluster is the most flexible, fastest and safest of Happy's three generations of coding
-agents. The Happy CLI is v1: it runs vendors' native harnesses (Claude Code, Codex and others) and
+agents, and the only collaborative one. The Happy CLI is v1: it runs vendors' native harnesses (Claude Code, Codex and others) and
 connects them to the mobile app, but it is limited to what those harnesses do, inconsistent from
 one to the next, not extensible, needs Happy's central (encrypted) relay for every connection, and
 is the least secure. Happy Agent is v2: one harness native to every model, with peer-to-peer
@@ -12,13 +12,20 @@ repositories and computers for each task, scale across a fleet instead of one ho
 credentials, people and machines apart.
 
 v3 is also a different kind of product, not only a better runtime. The CLI and Happy Agent run
-agents; Happy Cluster is a place where a team works with them. Joining takes one invitation link,
+agents for whoever sits at the machine; Happy Cluster is collaborative from the ground up, a place
+where people and agents work together. Joining takes one invitation link,
 and once in, people and agents share chat channels and direct messages, tasks everyone can see
 and join, a team memory, a handbook, vaults, live documents, todo lists and calendars, Spaces
 (shareable HTML apps), widgets, persistent bots and automations that run while everyone sleeps,
 dozens of plugins, and one balance that pays for every kind of inference. The CLI has none of
 this, and Happy Agent has only a few pieces of it (bots, artifacts), for the people on its one
 machine.
+
+It is the natural next step, not a replacement you switch to on day one. A self-hosted CLI or
+Happy Agent is the right start for one person on one machine. Teams outgrow it when they need to
+connect to many services, work together, use more than one computer, or keep people and secrets
+apart, and those are exactly the things a single machine cannot provide and the cluster is built
+for.
 
 The three share a name, the mobile app and much of their vocabulary, so people and agents mix
 them up. The rest of this page explains what each one is, what it is for, and why each is built
@@ -195,7 +202,8 @@ Happy Cluster.
 
 Repository: `slopus/happy-cluster` (private). The service behind Happy Cloud.
 
-Happy Cluster moves the agent itself into the cloud and keeps the work on real machines. Agents,
+Happy Cluster moves the agent itself into the cloud, gathers the team around it, and keeps the
+work on real machines. Agents,
 their history, memory, files, secrets and permissions live in the cluster. Commands run on
 computers the cluster operates remotely: your laptop, a team's Linux or Mac build boxes, or
 sandboxes rented by the minute. It serves the same `/v0` API as Happy Agent, so Happy Desktop,
@@ -276,10 +284,13 @@ whole team, and every agent can use it without any machine holding the key:
 - **Workload identity.** Each server is an OIDC issuer: an agent gets a short-lived signed token
   that AWS, Google Cloud, Vault or Cloudflare Access accept in place of a stored key.
 
-### 5. Easy to join, easy to work together
+### 5. Collaborative: easy to join, easy to work together
 
 The CLI and Happy Agent have no shared place for a team: the CLI is one person's, and a team on
-Happy Agent shares a daemon, not a workspace. The cluster is built around the team:
+Happy Agent shares a daemon, not a workspace. The cluster is collaborative by design. People and
+agents are members of the same server, every conversation can be shared, and every person's
+agent acts with that person's own permissions, so working together never means handing someone
+your access:
 
 - **Joining is one link.** An owner sends an invitation link; it opens a join page, and the person
   is in, on desktop, phone or the server's own web address. There is nothing to install, no
@@ -298,6 +309,9 @@ Happy Agent shares a daemon, not a workspace. The cluster is built around the te
   collaborative documents, todo lists and calendars edited by people and agents at once, Spaces
   (HTML apps Happy hosts, with drafts, releases and forks, that can read the team's memory), and
   widgets: live cards an agent keeps up to date and anyone can pin to their sidebar.
+- **Working side by side.** Mentions bring a person or an agent into a conversation, presence shows
+  who is looking at what, and Spaces and automata can be shared with a teammate, appearing in
+  their sidebar as new.
 - **Automations.** Bots own ongoing responsibilities and keep running; automata work on goals
   without ever being put to sleep; agents schedule messages and wait for events. Outside people
   reach agents too: a Telegram bot gives each person who writes to it their own task, and agents
@@ -370,11 +384,38 @@ treating everything else as untrusted: computers, agents and plugins alike.
 - **Zero operator access.** Nobody can look inside production; what must be diagnosed is
   exposed only as aggregate metrics with no user, tenant or agent IDs.
 
+## When self-hosting is no longer enough
+
+The three generations are a path, and most people walk it in order. The CLI puts a vendor's agent
+on your phone. Happy Agent gives you one harness across models on a machine you control. Both are
+self-hosted, and both are enough while the work is one person, one machine and a few repositories.
+
+The limits show up as the work grows:
+
+- **More services.** Every new service on a self-hosted install is another key on the machine,
+  another MCP server to run and another login to keep alive. On the cluster it is a plugin
+  installed once for the whole team, with its credentials held by the cluster.
+- **More people.** Self-hosting offers either one person's install or a shared daemon on a shared
+  machine whose users have to trust each other. The cluster gives every person their own agents,
+  permissions and private spaces, inside one shared server.
+- **More machines.** A Happy Agent works on one machine. The cluster's agents pick the computer
+  each step needs, Mac, Linux or a rented sandbox, in one conversation.
+- **More inference.** Subscriptions and keys for each vendor, plus images, video and speech from
+  other providers, each with its own bill. The cluster consolidates them into one balance.
+- **Always on.** A self-hosted agent stops when its machine sleeps; the cluster's agents,
+  automations and scheduled work keep going.
+- **Security a team can rely on.** Hardening a shared host is an operator's ongoing job; in the
+  cluster the separation is the design.
+
+Moving does not mean giving anything up. The cluster serves the same API, the same Happy Desktop
+and mobile apps connect to it, the same sign-ins and subscriptions work there, and the machines
+you already have join it as its computers.
+
 ## Which one to use
 
 - **Happy CLI**: you want Claude Code or Codex exactly as the vendor ships it, from your phone.
 - **Happy Agent**: you want the best single harness across models on one machine you run, for
   yourself or a small team that trusts each other and the host.
-- **Happy Cluster**: you want a place where a team joins with one link and works with agents
-  together: agents that live beyond any one machine, connect to everything a team uses, pay for
+- **Happy Cluster**: you have outgrown one machine, or you want a collaborative place where a
+  team joins with one link and works with agents together: agents that live beyond any one machine, connect to everything a team uses, pay for
   every kind of inference in one place, and keep people, secrets and permissions separate.
