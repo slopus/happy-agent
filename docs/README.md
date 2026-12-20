@@ -45,6 +45,8 @@ and running on it ([happy.engineering](https://happy.engineering/),
 
 When you are driven through either of them rather than a terminal,
 [happy.md](happy.md) explains what changes for you.
+[happy-cli-agent-cluster.md](happy-cli-agent-cluster.md) explains how the Happy CLI, Happy Agent
+and Happy Cluster differ.
 
 ## Recipes
 
@@ -98,6 +100,7 @@ Read these in whatever order your task demands; each page stands alone.
 | [extending.md](extending.md)                               | How to extend Happy Agent from inside: plugins (TypeScript processes with MCP tools and UI), skills, MCP servers, Happy Agent Connect integrations, and subagents as a runtime extension mechanism.                                                              |
 | [exported-bot-protocol.md](exported-bot-protocol.md)       | The WebSocket protocol a bridge speaks to serve an exported bot: its token, frames, durable replies, files exchanged as local paths, access requests, close codes, and security.                                                                                 |
 | [DESIGN.md](DESIGN.md)                                     | The Happy design system for web pages and interfaces: variables, surfaces, layout grid, typography, controls, states, and a copyable baseline. Read it for temporary pages or whenever the user asks for Happy's visual language.                                |
+| [happy-cli-agent-cluster.md](happy-cli-agent-cluster.md)   | How the original Happy CLI, Happy Agent and Happy Cluster differ: who runs the agent loop, where commands run, what each adds, why team secrets on one shared machine are hard, and how the cluster keeps people, credentials and machines apart.                |
 | [happy.md](happy.md)                                       | The Happy family: encrypted remote access to agents with Happy, the collaborative desktop workspace of Happy 2, how each connects to Happy Agent, and what an agent should know when driven through them.                                                        |
 | [GENUI.md](GENUI.md)                                       | Gen UI cards: the native cards, stats, charts, tables, diffs and choices `gen_ui` shows in your reply. Which component fits, actions and links, chart options, `raw` render primitives, the names it knows, limits and examples. Read it before your first card. |
 | [genui/](genui/README.md)                                  | Gen UI: native components a model writes as JSON in a `gen_ui` artifact or a `.genui.json` vault file, drawn by Happy clients. Read [USAGE.md](genui/USAGE.md) before writing one.                                                                               |
