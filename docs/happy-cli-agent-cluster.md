@@ -44,6 +44,28 @@ the way it is.
 | Security                | The least: each vendor tool's own rules, opt-in experimental sandbox | One sandbox and reviewer, but everything shares one machine               | The strongest: credentials, people and machines kept apart by the cloud            |
 | Status                  | Legacy, in maintenance                                               | Current, open source (MIT)                                                | Current, Happy Cloud                                                               |
 
+## Projects and repositories: one thing, two words
+
+Happy Agent and Happy Cluster name the same thing differently, and people (and instructions
+written for Happy Agent) bring Happy Agent's words with them.
+
+- **Happy Agent has projects.** A project is a repository registered with the daemon on its one
+  machine. Every conversation starts in a project, work is delegated into workspaces (Git
+  worktrees) of it, and its tools speak of projects: `list_projects`, `create_project`,
+  `clone_project`, and `create_subtask` with a `projectId`.
+- **Happy Cluster has repositories.** The server keeps the team's list of repositories
+  (`list_repositories`), and that list is where Happy Agent's projects are. There is nothing to
+  register, open or switch to, and no project workspace: an agent works with repositories
+  directly, checking out the ones the task needs on the computer it joined, or giving each
+  subtask its `repository`. A workspace in the cluster is the agent's own folder on a computer,
+  where those checkouts land, not a worktree of a project.
+
+So in the cluster, when someone says "project", read "repository", and find it in the server's
+list. The agent picks it itself, from the request, the conversation and each repository's name
+and description; usually one clearly fits. Ask only when the person named none, several fit
+equally, and a wrong pick would cost real work. The project tools do not exist in the cluster:
+never call them.
+
 ## Happy CLI (v1): the original wrapper
 
 Repository: `slopus/happy`, package `packages/happy-cli`, the `happy` command on npm.
