@@ -7,14 +7,15 @@ is for, and why each is built the way it is.
 The same page lives in happy-cluster (`docs/happy-cli-agent-cluster.md`) and in happy-agent
 (`docs/happy-cli-agent-cluster.md`). Change both together.
 
-|                         | Happy CLI                                               | Happy Agent                                                | Happy Cluster                                              |
-| ----------------------- | ------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
-| What it is              | A wrapper around other vendors' agents                  | Happy's own agent harness, a headless daemon               | Happy's hosted control plane for people and teams          |
-| Who runs the agent loop | Claude Code, Codex, Antigravity, ACP agents, unmodified | Happy Agent, with each model's native prompts and tools    | The cluster's workers, in the cloud                        |
-| Where commands run      | The machine the CLI runs on                             | The machine the daemon runs on, or its runners and remotes | Your own computers and rented sandboxes, driven remotely   |
-| How you use it          | The `happy` command in a terminal                       | Happy Desktop, the mobile apps, or its HTTP API            | Happy Desktop, mobile and web, against one server per team |
-| People                  | One person                                              | One person, or a team on one shared machine                | Teams, with roles, policies and private spaces             |
-| Status                  | Legacy, in maintenance                                  | Current, open source (MIT)                                 | Current, Happy Cloud                                       |
+|                         | Happy CLI                                               | Happy Agent                                                               | Happy Cluster                                                       |
+| ----------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| What it is              | A wrapper around other vendors' agents                  | Happy's own agent harness, a headless daemon                              | Happy's hosted control plane for people and teams                   |
+| Who runs the agent loop | Claude Code, Codex, Antigravity, ACP agents, unmodified | Happy Agent, with each model's native prompts and tools                   | The cluster's workers, in the cloud                                 |
+| How work is organized   | CLI first: a session in the folder your terminal is in  | Repository first: projects are repositories, work runs in their worktrees | Task first: the agent picks the repositories and computers it needs |
+| Where commands run      | The machine the CLI runs on                             | The machine the daemon runs on, or its runners                            | Your own computers and rented sandboxes, driven remotely            |
+| How you use it          | The `happy` command in a terminal                       | Happy Desktop, the mobile apps, or its HTTP API                           | Happy Desktop, mobile and web, against one server per team          |
+| People                  | One person                                              | One person, or a team on one shared machine                               | Teams, with roles, policies and private spaces                      |
+| Status                  | Legacy, in maintenance                                  | Current, open source (MIT)                                                | Current, Happy Cloud                                                |
 
 ## Happy CLI: the original wrapper
 
@@ -30,6 +31,10 @@ control on top:
   session end to end encrypted through Happy's relay server, and lets you read, steer and
   approve from your phone. A small daemon lets the phone start new sessions while the computer
   is online.
+
+It is CLI first. You open a terminal in a folder and start a session there, and that folder is
+the work: one session, one checkout, one machine, chosen by where you typed the command. It can
+put a session in a Git worktree, but the unit is still the terminal session, not the project.
 
 Because it wraps rather than reimplements, the CLI can only do what each wrapped tool exposes.
 Every vendor has its own session model, permission system and quirks, so features that span
@@ -65,6 +70,16 @@ mobile apps, scripts, or anything else that speaks the API.
 - It reuses the sign-ins already on the machine (`claude`, `codex`, `grok login`). There is no
   Happy account and no extra bill. Several accounts of one vendor can be pooled round-robin.
 
+### Repository first
+
+Happy Agent is organized around repositories rather than terminal sessions. A project is a
+repository the daemon knows; every conversation starts in one of its projects, and work is
+delegated into Git worktrees of that project, each on its own branch, which the daemon creates,
+tracks and archives. Projects, their workspaces and the agents in them are listed and managed
+through the API, so the desktop shows them side by side and an agent can start another agent in
+another workspace of the same project. Worktrees are not new (the CLI uses them too); what changes
+is that the repository, not the shell you happened to open, is what the work belongs to.
+
 ### What the shared runtime adds
 
 These are things a wrapper cannot do, because they need one runtime underneath every model:
@@ -79,8 +94,6 @@ These are things a wrapper cannot do, because they need one runtime underneath e
   event or a moment, across restarts.
 - **Goals.** `/goal` keeps an objective running across many turns until it is done, paused or
   cleared. `/review` reviews the working tree without touching it.
-- **Workspaces.** Work can be delegated into isolated Git worktrees, each on its own branch, so
-  parallel agents never step on each other's checkouts.
 - **One permission model for every provider.** Auto runs routine work in a sandbox (Seatbelt on
   macOS, Bubblewrap on Linux) with writes kept to the workspace and no network, and sends risky
   actions to an automatic reviewer that judges the single action against what the user asked.
@@ -92,23 +105,21 @@ These are things a wrapper cannot do, because they need one runtime underneath e
 - **Extensions.** MCP servers (stdio and HTTP, with logins), skills (including those already
   written for Codex and Claude Code), and plugins: TypeScript processes that add MCP tools and their own UI through the
   `happy-plugins` SDK.
-- **More surfaces.** Remote terminals with Ghostty-backed PTYs and scrollback, Docker-backed
+- **More surfaces.** Terminals in the apps, with Ghostty-backed PTYs and scrollback, Docker-backed
   sessions, Gen UI cards, live HTML artifacts, and an end to end encrypted mobile app that sees
   every session live.
 
-### Easy to deploy anywhere, reachable from your machine
+### Easy to deploy anywhere
 
 Happy Agent is one self-contained binary per platform. The same binary runs on a laptop, a Linux
-box, a Mac in a closet or a cloud VM, and the desktop connects to any of them:
+box, a Mac in a closet or a cloud VM:
 
-- **Remotes.** A local Happy Agent keeps connections to remote Happy Agents and proxies their API,
-  so Happy Desktop on your laptop shows and drives agents on any remote machine.
 - **Tailcat built in.** Every release embeds Tailcat, an encrypted, NAT-traversing transport that
   needs no account, VPN or open port. A daemon behind a home router or a corporate NAT gets a
-  stable address that a desktop or phone can reach directly, and Happy Agent's own token still
+  stable address that a phone or a team's members can reach directly, and Happy Agent's own token still
   guards the API behind it.
 - **Peer messaging.** Two Happy Agents talk over one outbound WebSocket, so a desktop with no
-  incoming port exchanges messages with a remote, with health checks and reconnects.
+  incoming port exchanges messages with another Happy Agent, with health checks and reconnects.
 - **Runners.** A deployed node can keep its database, credentials and inference on one machine
   and run every command, checkout and terminal on another, so hostile code lands where no
   secrets are.
@@ -146,7 +157,7 @@ computers the cluster operates remotely: your laptop, a team's Linux or Mac buil
 sandboxes rented by the minute. It serves the same `/v0` API as Happy Agent, so Happy Desktop,
 mobile and web connect to it unchanged.
 
-It is built this way for three reasons.
+It is built this way for four reasons.
 
 ### 1. Agents keep working when your computer is off
 
@@ -165,7 +176,24 @@ Durability is built for this. Postgres is the record, every agent write is fence
 worker can never commit after another took over, and a crash restarts the interrupted inference
 rather than losing it.
 
-### 2. Everything connects from one place
+### 2. The agent finds the repositories and computers the work needs
+
+The CLI starts from a terminal and Happy Agent from a repository. In the cluster the work starts
+from the task, and the agent works out what it needs:
+
+- The server keeps a list of the team's repositories. An agent reads the task, decides which of
+  them it needs, and checks them out itself, several at once, each in its own folder on its own
+  branch. A change that spans a backend, an app and a website is one piece of work, not three
+  sessions.
+- The agent picks the computer that fits each step (a Linux box for a Rust build, a Mac for an
+  iOS build, a rented sandbox when nothing else is free) and can move between computers in one
+  conversation.
+- Bigger work is split into subtasks, each with its own repository and computer, which run in
+  parallel and report back. Each subtask receives its repository's own agent instructions.
+- Nothing about a computer is set up for git: checkouts and pushes go through the cluster, so
+  any computer the agent joins can work on any repository the person may use.
+
+### 3. Everything connects from one place
 
 Because the agent and its credentials live in the cluster, a service is connected once, for the
 whole team, and every agent can use it without any machine holding the key:
@@ -187,7 +215,7 @@ whole team, and every agent can use it without any machine holding the key:
 - **Shared knowledge.** A team memory graph, a handbook of how work is done, vaults with every
   version kept, versioned artifacts, shareable HTML apps, skills and Gen UI cards.
 
-### 3. Teams can work safely together
+### 4. Teams can work safely together
 
 A team needs more than shared access: it needs people to have different powers, private things
 to stay private, and actions to be checked. The cluster models this directly:
