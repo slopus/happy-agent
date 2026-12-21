@@ -60,6 +60,22 @@ it.skipIf(process.platform === "win32")(
 );
 
 it.skipIf(process.platform === "win32")(
+    "a failed start says which error the daemon printed",
+    async () => {
+        const supervisor = spawn("/bin/sh", ["-c", "exit 1"], { detached: true, stdio: "ignore" });
+
+        await expect(
+            superviseSpawnedDaemon(supervisor, new Promise<never>(() => undefined), 30_000, {
+                describeFailure: async () =>
+                    "Error: The Happy agent store is already owned by process 812.",
+            }),
+        ).rejects.toThrow(
+            "The local daemon failed to start (exit code 1). Error: The Happy agent store is already owned by process 812.",
+        );
+    },
+);
+
+it.skipIf(process.platform === "win32")(
     "a supervisor that exits cleanly before readiness leaves readiness to decide",
     async () => {
         const supervisor = spawn("/bin/sh", ["-c", "exit 0"], { detached: true, stdio: "ignore" });

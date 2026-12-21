@@ -53,3 +53,20 @@ it("keeps the short liveness deadline after a daemon has responded during startu
     await vi.advanceTimersByTimeAsync(6_000);
     await assertion;
 });
+
+it("waits out a crash supervisor's restart backoff instead of declaring a supervised start stalled", async () => {
+    vi.useFakeTimers();
+    const began = Date.now();
+    // Starting, then gone through a 12 s restart backoff, then starting again and ready.
+    const getHealth = vi.fn(async (): Promise<HealthResponse> => {
+        const elapsed = Date.now() - began;
+        if (elapsed < 1_000) return { ...ready, ready: false, status: "starting" };
+        if (elapsed < 13_000) throw new Error("pipe disappeared");
+        if (elapsed < 14_000) return { ...ready, ready: false, status: "starting" };
+        return ready;
+    });
+    const result = waitForReady({ getHealth }, 60_000, undefined, { supervised: true });
+    const assertion = expect(result).resolves.toEqual(ready);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
+});

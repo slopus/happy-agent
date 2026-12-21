@@ -182,3 +182,18 @@ token, and a running daemon does not shut itself down when its token file change
 what removed the token, and a healthy daemon ending its own sessions on any token rewrite is a
 worse failure than the one it would prevent. That watcher waits on the
 `worktree/daemon-ownership-watch` branch.
+
+## A supervised start waits for the supervisor and reports the daemon's own error
+
+A customer's Mac showed only "The local daemon stopped responding while it was starting." The daemon
+had bound its socket, answered health as starting, then failed later in startup and exited. Readiness
+treated five seconds without an answer after a starting response as a stall, but the crash
+supervisor's restart backoff (1, 2, 4, 8 s) plus the next start outlasted that on a slower machine,
+so `start` gave up mid-restart and killed the process group. The error the daemon printed, such as
+`Error: The Happy agent store is already owned by process 1.`, reached only `daemon.log`, which
+Desktop never shows. Reproduced on Linux by holding the store lock and starving the CPU.
+
+A spawned daemon now runs under supervision without that stall rule: readiness polls until the
+supervisor exits with a failure (after it gives up) or the start's 60-second timeout, and both
+failures append the last error line the daemon wrote to its log during this start. An in-process
+daemon keeps the short liveness deadline, since nothing restarts it.

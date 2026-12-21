@@ -22,6 +22,7 @@ import { AgentDaemonError } from "./AgentDaemonError.js";
 import { createUnixSocketFetch } from "./createUnixSocketFetch.js";
 import { inspectAgentSocket, type AgentSocketDecision } from "./inspectAgentSocket.js";
 import { stopUnreachableAgentDaemon } from "./stopUnreachableAgentDaemon.js";
+import { daemonLogOffset, readDaemonStartupError } from "./readDaemonStartupError.js";
 import {
     readDaemonToken,
     readDaemonTokenIfPresent,
@@ -159,6 +160,7 @@ async function startAgentDaemonProcess(
     const token =
         configuration.values.api?.token ?? (await readOrCreateDaemonToken(paths.tokenPath));
     let child: ChildProcess | undefined;
+    let logOffset = 0;
     if (options.runInProcess === true) {
         // The runtime import is deferred so lifecycle management never loads the whole agent.
         const { runAgentDaemon } = await import("./runAgentDaemon.js");
@@ -168,6 +170,8 @@ async function startAgentDaemonProcess(
             );
         });
     } else {
+        await rotateDaemonLog(paths.logPath).catch(() => undefined);
+        logOffset = await daemonLogOffset(paths.logPath);
         child = await spawnAgentDaemon(paths, options.entrypoint);
     }
     const client = createDaemonClient(paths, token);
@@ -178,6 +182,7 @@ async function startAgentDaemonProcess(
         client,
         DAEMON_CHILD_STARTUP_TIMEOUT_MS,
         readinessPolling.signal,
+        { supervised: child !== undefined },
     );
     try {
         if (child === undefined) {
@@ -188,6 +193,7 @@ async function startAgentDaemonProcess(
                     describeHappyAgentNewerData(
                         await readHappyAgentDataVersion(happyAgentDataVersionPath(paths.directory)),
                     ),
+                describeFailure: async () => await readDaemonStartupError(paths.logPath, logOffset),
             });
         }
     } finally {
@@ -230,7 +236,6 @@ async function spawnAgentDaemon(
         throw new AgentDaemonError("Cannot locate the Happy agent daemon entrypoint.");
     }
 
-    await rotateDaemonLog(paths.logPath).catch(() => undefined);
     const log = await open(paths.logPath, "a", 0o600);
     try {
         await log.chmod(0o600);
@@ -287,16 +292,23 @@ export async function superviseSpawnedDaemon<Result>(
     options: {
         /** What to tell a person when the daemon refused data a newer release wrote. */
         readonly describeRefusal?: () => Promise<string>;
+        /** The daemon's own error, when it printed one, for a start that failed or timed out. */
+        readonly describeFailure?: () => Promise<string | undefined>;
     } = {},
 ): Promise<Result> {
     let timer: NodeJS.Timeout | undefined;
     let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
     try {
+        const withReason = async (message: string): Promise<string> => {
+            const reason = await options.describeFailure?.().catch(() => undefined);
+            return reason === undefined ? message : `${message} ${reason}`;
+        };
         const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(
-                () => reject(new Error("Timed out while starting the local daemon.")),
-                timeoutMs,
-            );
+            timer = setTimeout(() => {
+                void withReason("Timed out while starting the local daemon.").then((message) => {
+                    reject(new Error(message));
+                });
+            }, timeoutMs);
             timer.unref();
         });
         // A crash supervisor exits with a failure only once it has given up on a daemon that
@@ -329,14 +341,14 @@ export async function superviseSpawnedDaemon<Result>(
                     );
                     return;
                 }
-                reject(
-                    new AgentDaemonError(
-                        `The local daemon failed to start (${signal === null ? `exit code ${String(code)}` : `signal ${signal}`}).`,
-                        {
+                const exit = signal === null ? `exit code ${String(code)}` : `signal ${signal}`;
+                void withReason(`The local daemon failed to start (${exit}).`).then((message) => {
+                    reject(
+                        new AgentDaemonError(message, {
                             hint: "Run 'happy-agent status', and see the daemon log for the reason.",
-                        },
-                    ),
-                );
+                        }),
+                    );
+                });
             };
             if (child.exitCode !== null || child.signalCode !== null) {
                 onExit(child.exitCode, child.signalCode);
@@ -401,8 +413,20 @@ export async function waitForReady(
     client: Pick<HappyAgentClient, "getHealth">,
     initialTimeoutMs = 5_000,
     signal?: AbortSignal,
+    options: {
+        /**
+         * A crash supervisor owns the daemon and restarts it after a failure, so a socket that
+         * stops answering mid-start is a restart in progress, not the end: only the supervisor
+         * giving up, or its timeout, ends the wait, and `signal` stops the polling. Without
+         * this, the backoff between restarts outlasted the short liveness deadline and a daemon
+         * failing during startup was reported as "stopped responding", hiding its error.
+         */
+        readonly supervised?: boolean;
+    } = {},
 ): Promise<HealthResponse> {
-    let deadline = Date.now() + initialTimeoutMs;
+    const supervised = options.supervised === true;
+    // A supervised start is bounded by its supervision, which also reports the daemon's error.
+    let deadline = supervised ? Number.POSITIVE_INFINITY : Date.now() + initialTimeoutMs;
     let observedStarting = false;
     let recoveredAfterStartingFailure = false;
     while (Date.now() < deadline) {
@@ -412,7 +436,7 @@ export async function waitForReady(
             health = await client.getHealth();
         } catch {
             // The socket may not be accepting connections yet.
-            if (observedStarting && !recoveredAfterStartingFailure) {
+            if (observedStarting && !recoveredAfterStartingFailure && !supervised) {
                 recoveredAfterStartingFailure = true;
                 deadline = Date.now() + 5_000;
             }
@@ -422,7 +446,7 @@ export async function waitForReady(
         assertCompatibleProtocol(health);
         if (health.ready) return health;
         observedStarting = true;
-        deadline = Date.now() + 5_000;
+        if (!supervised) deadline = Date.now() + 5_000;
         await delay(50);
     }
 
