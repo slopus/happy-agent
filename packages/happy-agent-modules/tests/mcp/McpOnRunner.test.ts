@@ -11,7 +11,7 @@ import {
     type ComputeProcessStartOptions,
 } from "@slopus/happy-agent-compute";
 import { createRootContext } from "@steve.kite/stdlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ComputeModule } from "../../sources/compute/index.js";
 import { ConfigModule } from "../../sources/config/index.js";
@@ -161,6 +161,37 @@ function agentsIn(
 }
 
 describe("MCP servers on a runner", () => {
+    it.each([
+        ["win32", "C:\\work\\repo", "C:\\work\\repo\\mcp.toml"],
+        ["win32", "\\\\share\\code\\repo", "\\\\share\\code\\repo\\mcp.toml"],
+        ["linux", "/work/repo", "/work/repo/mcp.toml"],
+    ] as const)(
+        "uses %s paths for folder MCP discovery, approval and writes in %s",
+        async (platform, workspace, file) => {
+            const { module, runners } = await runnerWorld();
+            const { fs } = await runners.machine("build-box");
+            vi.spyOn(runners, "platform").mockReturnValue(platform);
+            const read = vi.spyOn(fs, "readFileBuffer").mockResolvedValue(new Uint8Array());
+            const write = vi.spyOn(fs, "writeFile").mockResolvedValue(undefined);
+            const agents = agentOnRunner(workspace);
+            const hooks = await resolveModuleHooks(ctx, module, agents);
+            await created(hooks, agents, "agent");
+
+            await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
+            expect(read.mock.calls[0]?.[1]).toBe(file);
+            expect(module.workspaceMcpConfigLocation("agent")).toBe(
+                file + " on the runner build-box",
+            );
+            await module.configureWorkspaceServer(ctx, "agent", "tools", {
+                transport: "stdio",
+                command: "unused",
+                enabled: false,
+            });
+            expect(write.mock.calls[0]?.[1]).toBe(file);
+            expect(read.mock.calls.every((call) => call[1] === file)).toBe(true);
+        },
+    );
+
     it("starts a runner workspace's own stdio servers on that runner", async () => {
         const { home, module, started } = await runnerWorld();
         const workspace = join(home, "workspace");
