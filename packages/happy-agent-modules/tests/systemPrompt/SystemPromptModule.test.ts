@@ -23,6 +23,8 @@ import {
     systemPromptAvailableModelsSchema,
 } from "../../sources/systemPrompt/SystemPromptAvailableModel.js";
 import { systemPromptForModel } from "../../sources/systemPrompt/impl/systemPromptForModel.js";
+import { claude_opus_5_6_system_prompt } from "../../sources/systemPrompt/prompts/claude/claude_opus_5_6_system_prompt.js";
+import { claude_sonnet_5_6_system_prompt } from "../../sources/systemPrompt/prompts/claude/claude_sonnet_5_6_system_prompt.js";
 import { FakeCompute } from "../compute/support/FakeCompute.js";
 import { resolveModuleHooks } from "../support/moduleHooks.js";
 import { catalogModel, systemPromptWorld } from "./support/systemPromptWorld.js";
@@ -174,6 +176,35 @@ describe("SystemPromptModule", () => {
         expect(codexPrompt).toContain("As Happy Agent,");
     });
 
+    it.each(["opus", "sonnet"])(
+        "uses the dedicated %s 5.6 prompt on Claude and Bedrock with Happy's identity",
+        async (family) => {
+            const model = `anthropic/${family}-5-6`;
+            const { instructions } = await moduleWithCatalog();
+            const template = systemPromptForModel({ model });
+            const expected =
+                family === "opus" ? claude_opus_5_6_system_prompt : claude_sonnet_5_6_system_prompt;
+            expect(template).toBe(expected);
+            expect(template.startsWith("{{identity}}\n")).toBe(true);
+            expect(template === systemPromptForModel({ providerKind: "claude" })).toBe(false);
+            expect(template === systemPromptForModel({ model: `anthropic/${family}-5-5` })).toBe(
+                false,
+            );
+            expect(template).not.toMatch(
+                /# (?:Session-specific guidance|Memory|Environment)|Memory, notes and feedback|\/fast|games|token count|You are Claude Code/iu,
+            );
+            for (const provider of ["claude", "bedrock"] as const) {
+                const rendered = await instructions(ctx, scopeOf(model, provider));
+                expect(
+                    rendered.startsWith(
+                        template.replace("{{identity}}", "You are Happy Agent, built by Happy"),
+                    ),
+                ).toBe(true);
+                expect(rendered).not.toContain("{{identity}}");
+            }
+        },
+    );
+
     it("mentions no vendor feature Happy Agent does not have", () => {
         const selections = [
             ...[
@@ -181,8 +212,10 @@ describe("SystemPromptModule", () => {
                 "anthropic/fable-5-1",
                 "anthropic/fable-5",
                 "anthropic/opus-4-8",
+                "anthropic/opus-5-6",
                 "anthropic/opus-5-5",
                 "anthropic/opus-5",
+                "anthropic/sonnet-5-6",
                 "anthropic/sonnet-5-5",
                 "anthropic/sonnet-5",
                 "openai/gpt-6.2-sol",
