@@ -2,7 +2,10 @@ import { open, stat } from "node:fs/promises";
 
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_ERROR_LENGTH = 500;
-const ERROR_LINE = /^[A-Za-z]*Error\b[^:\n]*:\s*\S/;
+// `Error: …`, `LibsqlError: SQLITE_NOTADB: …`, Bun's `error: …`, a `panic: …`, and the
+// supervisor's own failure to launch the daemon.
+const ERROR_LINE =
+    /^(?:[A-Za-z]*(?:Error|error)\b[^:\n]*|panic[^:\n]*|supervisor: could not start the daemon):\s*\S/;
 
 /** The daemon log's current size, where the output of a start about to begin will be appended. */
 export async function daemonLogOffset(logPath: string): Promise<number> {
@@ -28,7 +31,7 @@ export async function readDaemonStartupError(
         try {
             const size = (await file.stat()).size;
             // A rotation during the start leaves a shorter file; read it whole.
-            const start = size < offset ? 0 : Math.max(offset, size - MAX_READ_BYTES);
+            const start = Math.max(size < offset ? 0 : offset, size - MAX_READ_BYTES);
             const buffer = Buffer.alloc(size - start);
             await file.read(buffer, 0, buffer.length, start);
             text = buffer.toString("utf8");
@@ -44,7 +47,8 @@ export async function readDaemonStartupError(
         .find((candidate) => ERROR_LINE.test(candidate));
     if (line === undefined) return undefined;
     const trimmed = line.trim();
-    return trimmed.length > MAX_ERROR_LENGTH
-        ? `${trimmed.slice(0, MAX_ERROR_LENGTH - 1)}…`
+    const characters = Array.from(trimmed);
+    return characters.length > MAX_ERROR_LENGTH
+        ? `${characters.slice(0, MAX_ERROR_LENGTH - 1).join("")}…`
         : trimmed;
 }

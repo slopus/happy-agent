@@ -70,8 +70,48 @@ it.skipIf(process.platform === "win32")(
                     "Error: The Happy agent store is already owned by process 812.",
             }),
         ).rejects.toThrow(
-            "The local daemon failed to start (exit code 1). Error: The Happy agent store is already owned by process 812.",
+            "The local daemon failed to start (exit code 1). Last error in the daemon log: Error: The Happy agent store is already owned by process 812.",
         );
+    },
+);
+
+it.skipIf(process.platform === "win32")(
+    "a start stops waiting once the crash supervisor reports repeated quick failures",
+    async () => {
+        const supervisor = spawn("/bin/sh", ["-c", "sleep 60"], {
+            detached: true,
+            stdio: "ignore",
+        });
+        const started = Date.now();
+        let polls = 0;
+
+        await expect(
+            superviseSpawnedDaemon(supervisor, new Promise<never>(() => undefined), 30_000, {
+                describeCrashLoop: async () => (++polls >= 2 ? "exit code 1" : undefined),
+                describeFailure: async () => "Error: store is locked.",
+            }),
+        ).rejects.toThrow(
+            "The local daemon failed to start (exit code 1, repeatedly). Last error in the daemon log: Error: store is locked.",
+        );
+        expect(Date.now() - started).toBeLessThan(5_000);
+        await expect
+            .poll(() => supervisor.exitCode !== null || supervisor.signalCode !== null)
+            .toBe(true);
+    },
+);
+
+it.skipIf(process.platform === "win32")(
+    "a failure that cannot name its reason still fails the start promptly",
+    async () => {
+        const supervisor = spawn("/bin/sh", ["-c", "exit 1"], { detached: true, stdio: "ignore" });
+        const started = Date.now();
+
+        await expect(
+            superviseSpawnedDaemon(supervisor, new Promise<never>(() => undefined), 30_000, {
+                describeFailure: () => new Promise<never>(() => undefined),
+            }),
+        ).rejects.toThrow("The local daemon failed to start (exit code 1).");
+        expect(Date.now() - started).toBeLessThan(5_000);
     },
 );
 

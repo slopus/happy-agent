@@ -65,8 +65,24 @@ it("waits out a crash supervisor's restart backoff instead of declaring a superv
         if (elapsed < 14_000) return { ...ready, ready: false, status: "starting" };
         return ready;
     });
-    const result = waitForReady({ getHealth }, 60_000, undefined, { supervised: true });
+    const result = waitForReady({ getHealth }, 60_000, undefined, { supervised: () => true });
     const assertion = expect(result).resolves.toEqual(ready);
     await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
+});
+
+it("returns to the short liveness deadline once the crash supervisor has exited", async () => {
+    vi.useFakeTimers();
+    const began = Date.now();
+    // The supervisor stood aside at 1 s, and nothing answers after that.
+    const getHealth = vi.fn(async (): Promise<HealthResponse> => {
+        if (Date.now() - began >= 1_000) throw new Error("pipe disappeared");
+        return { ...ready, ready: false, status: "starting" };
+    });
+    const supervised = () => Date.now() - began < 1_000;
+    const assertion = expect(
+        waitForReady({ getHealth }, 60_000, undefined, { supervised }),
+    ).rejects.toThrow("The local daemon stopped responding while it was starting.");
+    await vi.advanceTimersByTimeAsync(7_000);
     await assertion;
 });
