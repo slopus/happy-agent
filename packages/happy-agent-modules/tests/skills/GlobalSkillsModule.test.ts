@@ -1,3 +1,4 @@
+import * as fs from "node:fs/promises";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,8 @@ import { ConfigModule } from "../../sources/config/index.js";
 import type { DurableFunctionsModule } from "../../sources/durableFunctions/index.js";
 import { GlobalSkillsModule } from "../../sources/skills/GlobalSkillsModule.js";
 import { moduleDatabase } from "../support/moduleDatabase.js";
+
+vi.mock(import("node:fs/promises"), async (original) => ({ ...(await original()) }));
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -111,6 +114,28 @@ describe("global skill management", () => {
         expect((await f.skills.files(f.ctx, parent.id)).files.map((file) => file.path)).toContain(
             ".hidden/SKILL.md",
         );
+    });
+
+    it("rejects a stale file page when an in-place edit preserves all file metadata", async () => {
+        const f = await fixture();
+        await f.install("review");
+        const support = join(f.root, "review", "support");
+        await writeFile(support, "one");
+        // Model two writes in one filesystem clock tick, regardless of the test machine's speed.
+        const lstat = fs.lstat;
+        const original = await lstat(support);
+        const spy = vi
+            .spyOn(fs, "lstat")
+            .mockImplementation(async (path) => (path === support ? original : lstat(path)));
+        cleanup.push(async () => spy.mockRestore());
+        const skill = (await f.skills.list(f.ctx)).skills[0]!;
+        const first = await f.skills.files(f.ctx, skill.id, { limit: 1 });
+        const query = { pageCursor: first.nextPageCursor! };
+        expect((await f.skills.files(f.ctx, skill.id, query)).version).toBe(first.version);
+        f.events.length = 0;
+        await writeFile(support, "two");
+        await expect(f.skills.files(f.ctx, skill.id, query)).rejects.toMatchObject({ status: 409 });
+        expect(f.events).toEqual([{ skillIds: [skill.id], paths: ["review/support"] }]);
     });
 
     it("bounds documents and binary reads and refuses a failed root scan", async () => {

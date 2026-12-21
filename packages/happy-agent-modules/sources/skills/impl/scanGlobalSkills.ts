@@ -32,6 +32,8 @@ export interface GlobalSkillScan {
 const MAX_ENTRIES = 1_000_000;
 const MAX_DIRECTORIES = 200_000;
 const MAX_SKILLS = 100_000;
+const MAX_SUPPORT_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_SUPPORT_SCAN_BYTES = 256 * 1024 * 1024;
 
 /** Bounded recursive discovery. Directory aliases are distinct identities; ancestor cycles are skipped. */
 export async function scanGlobalSkills(root: string): Promise<GlobalSkillScan> {
@@ -231,14 +233,6 @@ export async function scanGlobalSkills(root: string): Promise<GlobalSkillScan> {
         }
         return undefined;
     };
-    const stamps = new Map<string, [string, string][]>();
-    for (const [path, stamp] of result.paths) {
-        const owner = ownerOf(path);
-        if (owner === undefined) continue;
-        const owned = stamps.get(owner.path) ?? [];
-        owned.push([path, stamp]);
-        stamps.set(owner.path, owned);
-    }
     for (const file of files) {
         const owner = ownerOf(file.path);
         if (
@@ -249,6 +243,43 @@ export async function scanGlobalSkills(root: string): Promise<GlobalSkillScan> {
             owner.files.push({ ...file.file, path: file.path.slice(owner.path.length + 1) });
         }
     }
+    // Same-size writes can share even nanosecond timestamps. Fingerprint owned regular files
+    // in stable order so the scan budget never depends on directory enumeration order.
+    let remaining = MAX_SUPPORT_SCAN_BYTES;
+    for (const skill of result.skills) {
+        skill.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        for (const file of skill.files) {
+            if (
+                file.path === "SKILL.md" ||
+                file.size === 0 ||
+                file.size > MAX_SUPPORT_FILE_BYTES ||
+                file.size > remaining
+            )
+                continue;
+            if (Date.now() > deadline)
+                throw new GlobalSkillsError(
+                    503,
+                    "internal",
+                    "The global skills directory exceeds the scan limit.",
+                );
+            remaining -= file.size;
+            const path = `${skill.path}/${file.path}`;
+            try {
+                const bytes = await readGlobalSkillFile(skill.canonical, file.path, file.size);
+                result.paths.set(path, `${result.paths.get(path)}:${hash(bytes)}`);
+            } catch {
+                skill.filesError = true;
+            }
+        }
+    }
+    const stamps = new Map<string, [string, string][]>();
+    for (const [path, stamp] of result.paths) {
+        const owner = ownerOf(path);
+        if (owner === undefined) continue;
+        const owned = stamps.get(owner.path) ?? [];
+        owned.push([path, stamp]);
+        stamps.set(owner.path, owned);
+    }
     for (const path of unreadable) {
         for (const parent of [path, ...ancestorsOf(path)]) {
             const skill = byPath.get(parent);
@@ -256,7 +287,6 @@ export async function scanGlobalSkills(root: string): Promise<GlobalSkillScan> {
         }
     }
     for (const skill of result.skills) {
-        skill.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         const ownedPaths = stamps.get(skill.path) ?? [];
         skill.stamp = hash(
             JSON.stringify([
@@ -284,7 +314,7 @@ export async function scanGlobalSkills(root: string): Promise<GlobalSkillScan> {
     );
     return result;
 }
-function hash(value: string): string {
+function hash(value: string | Buffer): string {
     return createHash("sha256").update(value).digest("hex");
 }
 
