@@ -84,6 +84,25 @@ describe("Claude session recreation cache", () => {
         15_000,
     );
 
+    it.each(["opus", "sonnet"])(
+        "sends %s 5.6 and preserves signed thinking after a rebuild",
+        async (family) => {
+            await withServer(`anthropic/${family}-5-6`, async (harness) => {
+                const live = harness.session();
+                const first = await harness.run(live, [user("Refactor the parser.")]);
+                expect(first.request.model).toBe(`claude-${family}-5-6`);
+                const messages = [...replayContext(first.events), user("Now update the tests.")];
+                const continued = await harness.run(live, messages);
+                live.destroy();
+                const rebuilt = await harness.run(harness.session(), messages);
+                expect(rebuilt.request.model).toBe(`claude-${family}-5-6`);
+                expect(reasoningBlocks(rebuilt.request)).toHaveLength(1);
+                expect(cachePrefix(rebuilt.request)).toEqual(cachePrefix(continued.request));
+            });
+        },
+        15_000,
+    );
+
     it("names a million-token model without its context suffix, as the CLI does", async () => {
         await withServer("anthropic/haiku-5-5", async (harness) => {
             const liveSession = harness.session();
@@ -119,6 +138,7 @@ function replayContext(events: readonly SessionEvent[]): SessionMessage[] {
 }
 
 interface CapturedRequest {
+    model: string;
     messages: Array<{ role: string; content: unknown }>;
     system: unknown;
     tools: unknown;

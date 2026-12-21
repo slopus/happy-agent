@@ -13,6 +13,8 @@ export function resolveAnthropicBedrockModelId(
             "fable-5-2",
             "fable-5-1",
             "fable-5",
+            "opus-5-6",
+            "sonnet-5-6",
             "opus-5-5",
             "opus-5",
             "opus-4-8",
@@ -25,8 +27,12 @@ export function resolveAnthropicBedrockModelId(
         );
     }
     if (transport === "mantle") return base;
-    // AWS offers Fable 5.2 and Fable 5.1 through only the US geo profile and the global one.
-    if (modelName === "fable-5-2" || modelName === "fable-5-1") {
+    if (modelName === "sonnet-5-6") {
+        if (region === "ap-south-1" || region === "ap-south-2") return `in.${base}`;
+        return region.startsWith("us-") ? `us.${base}` : `global.${base}`;
+    }
+    // AWS offers these models through only the US geo profile and the global one.
+    if (modelName === "opus-5-6" || modelName === "fable-5-2" || modelName === "fable-5-1") {
         return region.startsWith("us-") ? `us.${base}` : `global.${base}`;
     }
     // AWS documents only the global profile for Sonnet 5.5; it has no geo profiles.

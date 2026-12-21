@@ -443,7 +443,21 @@ class ClaudeAgentConnection implements AcpAgentConnection {
     }
 
     async #configOptions(thread: ClaudeThread): Promise<acp.SessionConfigOption[]> {
-        const models = await thread.models;
+        const models = [...(await thread.models)];
+        // The SDK accepts explicit IDs, but its menu can contain only family aliases. ACP
+        // silently keeps the current model if the exact choice isn't advertised here.
+        for (const [value, displayName] of [
+            ["claude-opus-5-6", "Opus 5.6"],
+            ["claude-sonnet-5-6", "Sonnet 5.6"],
+        ] as const) {
+            if (models.some((model) => model.value === value)) continue;
+            models.push({
+                value,
+                displayName,
+                description: `Claude ${displayName}`,
+                supportedEffortLevels: [...EFFORTS],
+            });
+        }
         return [
             {
                 id: "model",

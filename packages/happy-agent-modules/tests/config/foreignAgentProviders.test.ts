@@ -99,6 +99,60 @@ describe("harnesses", () => {
         }
     });
 
+    it.each(["opus", "sonnet"])(
+        "offers %s 5.6 through native Claude, Claude Code and Bedrock Runtime",
+        async (family) => {
+            const id = `anthropic/${family}-5-6`;
+            const harnessId = `claude-code/claude-${family}-5-6`;
+            const config = await testConfigRootedAt(
+                await root(),
+                [
+                    ...ACCOUNTS,
+                    "[harnesses.claude_code]",
+                    "[providers.bedrock]",
+                    "enabled = true",
+                    "[providers.forced_mantle]",
+                    'type = "bedrock"',
+                    "enabled = true",
+                    `[providers.forced_mantle.model_overrides."${id}"]`,
+                    'transport = "mantle"',
+                    "[defaults]",
+                    'provider = "claude"',
+                    `model = "${id}"`,
+                ].join("\n"),
+            );
+            expect(config.models[0]).toMatchObject({
+                id,
+                providerId: "claude",
+                defaultEffort: "medium",
+            });
+            for (const [providerId, modelId] of [
+                ["claude", id],
+                ["bedrock", id],
+                ["claude", harnessId],
+            ] as const) {
+                expect(
+                    config.offeredModels.find(
+                        (m) => m.providerId === providerId && m.id === modelId,
+                    ),
+                ).toMatchObject({
+                    defaultEffort: "medium",
+                    effortLevels: ["low", "medium", "high", "xhigh", "max"],
+                    contextWindow: 1_000_000,
+                });
+            }
+            expect(config.anthropicBedrockTransport("bedrock", id)).toBe("runtime");
+            expect(
+                config.catalog.some((m) => m.providerId === "forced_mantle" && m.id === id),
+            ).toBe(false);
+            const harness = await config.resolveProviderUnchecked("claude_alex_acme", harnessId);
+            expect(harness).toBeInstanceOf(AcpProvider);
+            expect(
+                (harness as AcpProvider).options.profile?.modelOptions?.(harnessId, "medium"),
+            ).toContainEqual({ configId: "model", value: `claude-${family}-5-6` });
+        },
+    );
+
     it("runs Claude Code and Codex CLI on the accounts they accept, beside Happy's own models", async () => {
         const config = await testConfigRootedAt(
             await root(),

@@ -155,6 +155,8 @@ describe("Bedrock replay of thinking whose prefix changed", () => {
             "fable-5-2",
             "mythos-5-2",
             "fable-5-1",
+            "opus-5-6",
+            "sonnet-5-6",
             "opus-5-5",
             "sonnet-5-5",
             "haiku-5-5",

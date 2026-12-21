@@ -43,6 +43,22 @@ async function fakeMessagesApi(cached: () => number) {
                 return;
             }
             requests.push({ body, headers: request.headers });
+            // Claude Code validates an explicit model ID with a non-streaming request first.
+            const input = JSON.parse(body);
+            if (!input.stream) {
+                response.writeHead(200, { "content-type": "application/json" }).end(
+                    JSON.stringify({
+                        id: "msg_validation",
+                        type: "message",
+                        role: "assistant",
+                        model: input.model,
+                        content: [{ type: "text", text: "ok" }],
+                        stop_reason: "end_turn",
+                        usage: { input_tokens: 1, output_tokens: 1 },
+                    }),
+                );
+                return;
+            }
             const summarizing = body.includes("Your task is to create a detailed summary");
             const prompt = summarizing || body.includes(SUMMARY) ? 5_000 : cached();
             if (prompt > 200_000) {
@@ -103,6 +119,38 @@ async function fakeMessagesApi(cached: () => number) {
         summaries: () => summaries,
     };
 }
+
+it("selects both explicit 5.6 models in Claude Code even with an alias-only SDK menu", async () => {
+    const api = await fakeMessagesApi(() => 1_000);
+    const directory = mkdtempSync(join(tmpdir(), "claude-agent-models-"));
+    const connection = await claudeAgentConnect({
+        ANTHROPIC_BASE_URL: api.url,
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        CLAUDE_CONFIG_DIR: join(directory, "config"),
+    })(directory, {
+        requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+        sessionUpdate: async () => {},
+    } as acp.Client);
+    connections.push(connection);
+    const { sessionId, configOptions } = await connection.conn.newSession({
+        cwd: directory,
+        mcpServers: [],
+    });
+    for (const value of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+        expect(configOptions?.find((option) => option.id === "model")).toMatchObject({
+            options: expect.arrayContaining([expect.objectContaining({ value })]),
+        });
+        await connection.conn.setSessionConfigOption({ sessionId, configId: "model", value });
+        await connection.conn.prompt({
+            sessionId,
+            prompt: [{ type: "text", text: `hello ${value}` }],
+        });
+        expect(JSON.parse(api.requests().at(-1)!.body)).toMatchObject({
+            model: value,
+            stream: true,
+        });
+    }
+}, 15_000);
 
 it("identifies Happy on Claude Code harness requests over inherited host env", async () => {
     vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-ts");

@@ -177,6 +177,21 @@ describe("AnthropicBedrockProvider", () => {
         expect(resolveAnthropicBedrockModelId("anthropic/opus-4-8", "ap-southeast-2")).toBe(
             "au.anthropic.claude-opus-4-8",
         );
+        expect(resolveAnthropicBedrockModelId("anthropic/sonnet-5-6", "us-east-1")).toBe(
+            "us.anthropic.claude-sonnet-5-6",
+        );
+        expect(resolveAnthropicBedrockModelId("anthropic/sonnet-5-6", "ap-south-1")).toBe(
+            "in.anthropic.claude-sonnet-5-6",
+        );
+        expect(resolveAnthropicBedrockModelId("anthropic/sonnet-5-6", "eu-west-1")).toBe(
+            "global.anthropic.claude-sonnet-5-6",
+        );
+        expect(resolveAnthropicBedrockModelId("anthropic/opus-5-6", "us-east-1")).toBe(
+            "us.anthropic.claude-opus-5-6",
+        );
+        expect(resolveAnthropicBedrockModelId("anthropic/opus-5-6", "eu-west-1")).toBe(
+            "global.anthropic.claude-opus-5-6",
+        );
         expect(resolveAnthropicBedrockModelId("anthropic/opus-5-5", "us-east-1")).toBe(
             "us.anthropic.claude-opus-5-5",
         );

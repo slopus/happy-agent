@@ -116,6 +116,10 @@ export function claudeModelIdentity(model: string): {
     marketingName: string | null;
     knowledgeCutoff: string | null;
 } {
+    // Claude Code 2.1.321 does not yet name Opus or Sonnet 5.6. It retains the suffix in its transcript.
+    if (model === "claude-opus-5-6[1m]" || model === "claude-sonnet-5-6[1m]") {
+        return { modelId: model, marketingName: null, knowledgeCutoff: null };
+    }
     const base = model.replace(/\[1m\]$/i, "");
     const known = CLAUDE_MODEL_IDENTITIES[base];
     if (known === undefined) return { modelId: base, marketingName: null, knowledgeCutoff: null };
