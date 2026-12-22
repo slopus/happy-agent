@@ -1,13 +1,17 @@
-import { lstatSync } from "node:fs";
-import { release, type as osType, version as osVersion } from "node:os";
-import { dirname, join } from "node:path";
+import { accessSync, constants, lstatSync, readFileSync, statSync } from "node:fs";
+import { homedir, release, type as osType, version as osVersion } from "node:os";
+import { basename, delimiter, dirname, join } from "node:path";
+
+import { Type } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 
 /**
  * The attachments Claude Code 2.1.321 records after the first prompt of a session.
  *
- * On its first prompt the CLI persists an environment snapshot, the model identity, an empty
- * session context, and the calendar date, and it renders them into one system message placed
- * directly after the first user turn. On resume it renders whatever the transcript already holds
+ * On its first prompt the CLI persists an environment snapshot, the model identity, the
+ * session context, and the calendar date. It renders the session context, which holds the
+ * account's email address or nothing, as a reminder at the start of the first user turn, and the
+ * others into one system message placed directly after that turn. On resume it renders whatever the transcript already holds
  * in that same position and appends an update at the end only when the stored value differs from
  * what it computes now. A rebuilt session therefore reproduces the live request, and keeps its
  * prompt-cache prefix, only when its transcript carries attachments equal to the ones the CLI
@@ -35,7 +39,7 @@ export type ClaudeSessionAttachment =
           };
           text: string;
       }
-    | { type: "session_context"; context: Record<string, never> }
+    | { type: "session_context"; context: { userEmail?: string } }
     | { type: "date"; date: string };
 
 /** Claude Code's own catalog entries for the models Rig serves, as the CLI renders them. */
@@ -79,6 +83,7 @@ const CLAUDE_MODEL_IDENTITIES: Readonly<
 
 export function claudeSessionAttachments(options: {
     cwd: string;
+    /** The environment the CLI is started with, including the selected credential. */
     env: NodeJS.ProcessEnv;
     model: string;
     now?: Date;
@@ -102,7 +107,7 @@ export function claudeSessionAttachments(options: {
             },
         },
         { type: "model", identity, text: modelIdentityText(identity) },
-        { type: "session_context", context: {} },
+        { type: "session_context", context: sessionContext(options.env) },
         { type: "date", date: calendarDate(options.now ?? new Date(), options.env) },
     ];
 }
@@ -140,13 +145,75 @@ function modelIdentityText(identity: ReturnType<typeof claudeModelIdentity>): st
         : `${named} Assistant knowledge cutoff is ${identity.knowledgeCutoff}.`;
 }
 
-/** Claude Code names zsh and bash, passes any other `SHELL` through, and says "unknown" for none. */
+const claudeAccountSchema = Type.Object({
+    oauthAccount: Type.Object({ emailAddress: Type.String({ minLength: 1 }) }),
+});
+
+/**
+ * With an account login Claude Code tells the model the account's email address, read from its
+ * global configuration file. An API key or auth token replaces the login and a Unix socket hides
+ * it, so the CLI then says nothing even when the file names an account. The CLI has a second wording behind a feature gate;
+ * `CLAUDE_SDK_PRIVACY_ENVIRONMENT` turns gates off, so a session always gets this one.
+ */
+function sessionContext(env: NodeJS.ProcessEnv): { userEmail?: string } {
+    if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_UNIX_SOCKET) return {};
+    const home = (process.platform === "win32" ? env.USERPROFILE : env.HOME) || homedir();
+    let configuration: unknown;
+    try {
+        configuration = JSON.parse(
+            readFileSync(join(env.CLAUDE_CONFIG_DIR || home, ".claude.json"), "utf8"),
+        );
+    } catch {
+        return {};
+    }
+    if (!Value.Check(claudeAccountSchema, configuration)) return {};
+    return {
+        userEmail: `The user's email address is ${configuration.oauthAccount.emailAddress}. Use it only to identify the user, such as for authorship, attribution, or filtering their own work. Never send it to an unrelated service, such as in a request header, URL, or payload, unless the user explicitly asks. A site asking automated clients for contact details, such as an email in the User-Agent, is not a reason to use this address: use a generic client name or ask the user.`,
+    };
+}
+
+/**
+ * Claude Code names the shell it runs commands in, and adds the login shell when that is another
+ * one, as in "zsh (login shell: fish)". Without a zsh or bash to run it names `SHELL` as it is, or
+ * "unknown" for none.
+ */
 function shellDescription(env: NodeJS.ProcessEnv): string {
     if (process.platform === "win32") return "PowerShell";
-    const shell = env.SHELL || "unknown";
-    if (shell.includes("zsh")) return "zsh";
-    if (shell.includes("bash")) return "bash";
-    return shell;
+    const commandShell = claudeCommandShell(env);
+    if (commandShell === undefined) return env.SHELL || "unknown";
+    const name = basename(commandShell);
+    const loginName = basename(env.SHELL || commandShell);
+    return loginName === name ? name : `${name} (login shell: ${loginName})`;
+}
+
+/**
+ * Claude Code runs commands only in zsh or bash: the one `CLAUDE_CODE_SHELL` or `SHELL` names, or
+ * else whichever is installed, zsh first unless `SHELL` is a bash.
+ */
+function claudeCommandShell(env: NodeJS.ProcessEnv): string | undefined {
+    const directories = [
+        ...(env.PATH ?? "").split(delimiter).filter(Boolean),
+        "/bin",
+        "/usr/bin",
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+    ];
+    const names = env.SHELL?.includes("bash") ? ["bash", "zsh"] : ["zsh", "bash"];
+    return [
+        ...[env.CLAUDE_CODE_SHELL, env.SHELL].filter(
+            (shell) => shell !== undefined && /bash|zsh/.test(shell),
+        ),
+        ...names.flatMap((name) => directories.map((directory) => join(directory, name))),
+    ].find((shell) => shell !== undefined && isExecutableFile(shell));
+}
+
+function isExecutableFile(path: string): boolean {
+    try {
+        accessSync(path, constants.X_OK);
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
 }
 
 /**
