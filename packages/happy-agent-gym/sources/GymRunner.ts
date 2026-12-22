@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawnHidden as spawn } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 
@@ -13,7 +14,7 @@ export interface GymRunnerOptions {
 }
 
 /**
- * One real `happy-agent runner` process dialing a gym's daemon over its Unix socket.
+ * One real `happy-agent runner` process dialing a gym's daemon over authenticated loopback TCP.
  *
  * Unlike the agent's emulated machine, a runner is the product's own process on this computer: it
  * serves real files, real Git and real processes from its home, because that is what a runner is.
@@ -34,18 +35,22 @@ export class GymRunner {
         child.stderr?.on("data", (chunk: Buffer) => this.#record(chunk));
     }
 
-    /** Start a runner against the daemon listening on `socketPath`. */
-    static async start(socketPath: string, options: GymRunnerOptions): Promise<GymRunner> {
+    /** Start a runner against the daemon listening on `httpUrl`. */
+    static async start(httpUrl: string, options: GymRunnerOptions): Promise<GymRunner> {
         await mkdir(options.home, { recursive: true });
         const cli = createRequire(import.meta.url).resolve("@slopus/happy-agent/cli");
+        const scratch = process.env["HAPPY_TEST_SCRATCH"] ?? options.home;
         const child = spawn(
             process.execPath,
-            [cli, "runner", "--endpoint", `unix:${socketPath}`, "--home", options.home],
+            [cli, "runner", "--endpoint", httpUrl, "--home", options.home],
             {
                 env: {
                     PATH: process.env["PATH"] ?? "/usr/bin:/bin",
                     // The runner's own state directory lives under its HOME, inside the gym.
                     HOME: options.home,
+                    TMPDIR: scratch,
+                    TEMP: scratch,
+                    TMP: scratch,
                     HAPPY_RUNNER_TOKEN: options.token,
                     ...(options.debug === true ? { HAPPY_RUNNER_DEBUG: "1" } : {}),
                 },

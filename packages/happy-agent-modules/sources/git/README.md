@@ -15,6 +15,16 @@ and the structural reads that decide them (`probe`, `topLevel`, `commonDir`, and
 foreground boundary. Cache lifetime, cache size, the snapshot file cap and the watch batch cap are
 internal constants, and the module reads the clock and mints its own identity.
 
+Happy launches local scans directly through the hidden-window helper. Git receives a fixed
+product command as separate arguments and returns raw bytes. No shell or supervisor is involved.
+Runner folders stay on their runner. Agent shell commands keep their usual permissions.
+
+```text
+Happy local scan  -> Git on this machine
+Happy runner scan -> runner -> Git on that machine
+Agent command     -> command permissions -> shell
+```
+
 `GitModule.withRunner(runner)` is the one alternate construction, and it exists for tests: it
 replaces the whole execution boundary with a supplied one so a test can watch which commands were
 issued or make one fail. Production never uses it.

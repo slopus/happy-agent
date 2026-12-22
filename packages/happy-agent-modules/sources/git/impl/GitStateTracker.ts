@@ -121,7 +121,7 @@ interface RepositoryTracker {
     readonly holds: RepositoryHolds;
     /**
      * Paths Git reported ignored, a directory with a trailing `/`. Their events are dropped without
-     * asking Git again, because every question is a sandboxed process.
+     * asking Git again, because every question is a Git process.
      */
     readonly ignoredPaths: Set<string>;
     ignoredPathsSince: number;
@@ -404,10 +404,9 @@ export class GitStateTracker {
         }
         // The dedicated index/config/ref watchers already cover Git metadata. A recursive
         // Windows worktree watch also sees pack files, locks and reflogs; classifying those
-        // with another sandboxed Git process creates work for changes outside the worktree.
+        // with another Git process creates work for changes outside the worktree.
         if (normalized.toLowerCase().startsWith(".git/")) return;
-        // Asking Git about a path costs a sandboxed process; on Windows that is a logon through
-        // LSASS. A log, cache, or build file rewritten every second must not ask each time.
+        // A log, cache, or build file rewritten every second must not launch Git each time.
         if (normalized.split("/").at(-1) === ".gitignore") forgetIgnoredPaths(tracker);
         else if (isKnownIgnored(tracker, normalized)) return;
         if (!tracker.unclassifiedDirty) {

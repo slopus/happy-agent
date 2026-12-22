@@ -17,7 +17,18 @@ struct Boundary {
 
 impl Boundary {
     fn new(parent: &Path) -> Self {
-        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        // The shipped supervisor still binds its controller privately. Keep that path within
+        // the kernel's sockaddr limit even when the workspace-local TMPDIR is deeply nested.
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../.local");
+        fs::create_dir_all(&scratch).unwrap_or_else(|error| panic!("{error}"));
+        let directory = tempfile::Builder::new()
+            .prefix("")
+            .tempdir_in(
+                scratch
+                    .canonicalize()
+                    .unwrap_or_else(|error| panic!("{error}")),
+            )
+            .unwrap_or_else(|error| panic!("{error}"));
         let root = directory
             .path()
             .canonicalize()
@@ -43,7 +54,7 @@ impl Boundary {
                 "inputs": [{ "source": root.join("input"), "destination": "input" }], "scratch": ["output"],
                 "cgroupParent": parent, "executionId": identity,
                 "controllerPid": std::process::id(),
-                "bridgeSocket": root.join("bridge"), "bridgeToken": "a".repeat(64),
+                "bridgeSocket": root.join("b"), "bridgeToken": "a".repeat(64),
                 "port": 4187, "memoryMiB": 128, "processes": 8, "outbound": []
             }
         });
@@ -152,7 +163,7 @@ fn an_orphaned_start_creates_no_runtime_resources() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(!boundary.directory.path().join("process.json").exists());
-    assert!(!boundary.directory.path().join("bridge").exists());
+    assert!(!boundary.directory.path().join("b").exists());
     assert!(!boundary.cgroup.exists());
 }
 
@@ -167,12 +178,13 @@ fn service_filesystem_and_environment_are_private() {
         test -z "${AMBIENT_SERVICE_SECRET-}"
         test ! -e /etc/passwd
         test ! -e /workspace/private
-        if cat /proc/1/environ > /tmp/parent-environment; then exit 92; fi
+        if cat /proc/1/environ > /workspace/output/parent-environment; then exit 92; fi
         if /usr/bin/unshare -Ur /bin/true; then exit 93; fi
         test "$(cat /workspace/input)" = selected-input
         if printf poison > /workspace/input; then exit 91; fi
         printf scratch > /workspace/output/result
-        printf private > /tmp/result
+        test -w /tmp
+        printf private > "$HOME/result"
         printf sandbox-ready
     "#,
     );
@@ -262,24 +274,29 @@ finally:
 #[test]
 #[ignore = "requires delegated cgroups; mandatory in the native release gate"]
 fn input_pathname_sockets_cannot_reach_host_processes() {
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::ffi::OsStrExt;
     let mut boundary = Boundary::new(&delegated_parent());
     let socket_path = boundary.directory.path().join("host-socket");
-    let listener = UnixListener::bind(&socket_path).unwrap_or_else(|error| panic!("{error}"));
-    listener
-        .set_nonblocking(true)
+    // Bind-mount a socket inode without creating a reachable host listener.
+    let name = std::ffi::CString::new(socket_path.as_os_str().as_bytes())
         .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        unsafe { libc::mknod(name.as_ptr(), libc::S_IFSOCK | 0o600, 0) },
+        0
+    );
     boundary.policy["service"]["inputs"]
         .as_array_mut()
         .unwrap_or_else(|| panic!("inputs"))
         .push(json!({ "source": socket_path, "destination": "host-socket" }));
     let output = boundary.run(
         r#"/usr/bin/python3 -c '
-import socket, errno
-for create in [lambda: socket.socket(socket.AF_UNIX), lambda: socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)[0]]:
+import socket, errno, stat, os
+assert stat.S_ISSOCK(os.stat("/workspace/host-socket").st_mode)
+# Both syscalls must be refused before a connection is even possible. The invalid
+# pair type would return EINVAL if the filter allowed socketpair through.
+for create in [lambda: socket.socket(socket.AF_UNIX), lambda: socket.socketpair(socket.AF_UNIX, 0)]:
     try:
-        client = create()
-        client.connect("/workspace/host-socket")
+        create()
     except OSError as error:
         assert error.errno == errno.EPERM
         print("host-socket-blocked")
@@ -293,7 +310,6 @@ for create in [lambda: socket.socket(socket.AF_UNIX), lambda: socket.socketpair(
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, b"host-socket-blocked\nhost-socket-blocked\n");
-    assert!(listener.accept().is_err());
     assert!(!boundary.cgroup.exists());
 }
 
@@ -313,13 +329,20 @@ fn symlinked_input_sources_are_refused_before_execution() {
     assert!(!boundary.cgroup.exists());
 }
 
+// Inspect the kernel registration without opening a connection or trusting a stale inode.
+fn bridge_registered(path: &Path) -> bool {
+    let table = fs::read_to_string("/proc/net/unix").unwrap_or_else(|error| panic!("{error}"));
+    assert!(table.starts_with("Num"));
+    let suffix = format!(" {}", path.display());
+    table.lines().any(|line| line.ends_with(&suffix))
+}
+
 #[test]
 #[ignore = "requires delegated cgroups; mandatory in the native release gate"]
-fn only_authenticated_bridges_reach_the_private_endpoint() {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::os::unix::net::UnixStream;
+fn controller_is_private_and_workload_serves_only_inside_its_namespace() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
     use std::process::Stdio;
-    use std::time::Duration;
     let boundary = Boundary::new(&delegated_parent());
     let child = Command::new(SUPERVISOR)
         .arg("--policy-file")
@@ -330,16 +353,20 @@ fn only_authenticated_bridges_reach_the_private_endpoint() {
             "-u",
             "-c",
             r#"
-import socket
+import socket, time
 server = socket.socket()
-server.bind(("127.0.0.1", 4187))
+server.bind(("127.0.0.1", 0))
 server.listen()
+client = socket.create_connection(server.getsockname(), 5)
+request = b"GET / HTTP/1.1\r\nHost: service\r\n\r\n"
+client.sendall(request)
+peer, _ = server.accept()
+assert peer.recv(len(request), socket.MSG_WAITALL) == request
+reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+peer.sendall(reply)
+assert client.recv(len(reply), socket.MSG_WAITALL) == reply
 print("endpoint-ready")
-while True:
-    client, address = server.accept()
-    client.recv(4096)
-    client.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-    client.close()
+time.sleep(60)
 "#,
         ])
         .stdout(Stdio::piped())
@@ -371,36 +398,13 @@ while True:
         .and_then(|(_, fields)| fields.split_whitespace().nth(19))
         .unwrap_or_else(|| panic!("kernel process start time"));
     assert_eq!(children[0]["startTime"], start_time);
-    let socket = boundary.directory.path().join("bridge");
-    let mut wrong = UnixStream::connect(&socket).unwrap_or_else(|error| panic!("{error}"));
-    wrong
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap_or_else(|error| panic!("{error}"));
-    wrong
-        .write_all(&[b'b'; 64])
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert!(!matches!(wrong.read(&mut [0]), Ok(1)));
-    let mut connection = UnixStream::connect(&socket).unwrap_or_else(|error| panic!("{error}"));
-    connection
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap_or_else(|error| panic!("{error}"));
-    connection
-        .write_all(&[b'a'; 64])
-        .unwrap_or_else(|error| panic!("{error}"));
-    let mut acknowledgement = [0];
-    connection
-        .read_exact(&mut acknowledgement)
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(acknowledgement, [1]);
-    connection
-        .write_all(b"GET / HTTP/1.1\r\nHost: service\r\n\r\n")
-        .unwrap_or_else(|error| panic!("{error}"));
-    let mut response = String::new();
-    connection
-        .read_to_string(&mut response)
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
-    assert!(response.ends_with("\r\n\r\nok"));
+    let socket = boundary.directory.path().join("b");
+    // The production relay is tested separately in service_relay.rs using two TCP peers.
+    let metadata = fs::symlink_metadata(&socket).unwrap_or_else(|error| panic!("{error}"));
+    assert!(metadata.file_type().is_socket());
+    assert_eq!(metadata.mode() & 0o777, 0o600);
+    assert_eq!(metadata.uid(), unsafe { libc::geteuid() });
+    assert!(bridge_registered(&socket));
     // A normal service stop waits for the supervisor to confirm the whole cgroup is empty.
     unsafe {
         libc::kill(running.0.id() as libc::pid_t, libc::SIGTERM);
@@ -413,7 +417,6 @@ while True:
 #[ignore = "requires delegated cgroups; mandatory in the native release gate"]
 fn abrupt_supervisor_death_releases_recorded_native_owners() {
     use std::io::{BufRead, BufReader};
-    use std::os::unix::net::UnixStream;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
     let mut boundary = Boundary::new(&delegated_parent());
@@ -441,6 +444,7 @@ fn abrupt_supervisor_death_releases_recorded_native_owners() {
         .read_line(&mut ready)
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(ready, "child-ready\n");
+    assert!(bridge_registered(&boundary.directory.path().join("b")));
     let identity: serde_json::Value = serde_json::from_slice(
         &fs::read(boundary.directory.path().join("process.json"))
             .unwrap_or_else(|error| panic!("{error}")),
@@ -486,7 +490,7 @@ fn abrupt_supervisor_death_releases_recorded_native_owners() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(UnixStream::connect(boundary.directory.path().join("bridge")).is_err());
+    assert!(!bridge_registered(&boundary.directory.path().join("b")));
     fs::remove_dir(&boundary.cgroup).unwrap_or_else(|error| panic!("{error}"));
 }
 

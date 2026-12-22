@@ -1,4 +1,4 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { execFileHidden as execFileCallback } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { createHash } from "node:crypto";
 import {
     mkdir,
@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import {
     createAgentGym,
     createPublicStateBarrier,
-    createUnixSocketFetch,
+    createGymFetch,
     generateChaosSchedule,
     namedChaosSeeds,
     runChaosSchedule,
@@ -964,6 +964,12 @@ async function assertInvariants(
     expect(linkedStat.isSymbolicLink()).toBe(true);
 
     const events = await gym.client.getEvents({ limit: 10_000 });
+    for (const event of events.events) {
+        if (event.type !== "files.updated") continue;
+        for (const path of event.payload.paths ?? []) {
+            expect(path).not.toMatch(/\.[a-f0-9-]{36}\.tmp$/u);
+        }
+    }
     const cursors = events.events.map((event) => event.cursor);
     expect(new Set(cursors).size).toBe(cursors.length);
     expect(cursors.every((cursor) => typeof cursor === "string" && cursor.length > 0)).toBe(true);
@@ -999,6 +1005,29 @@ async function waitForFileUpdate(
         type: "files.updated",
         payload: { workspaceId },
     });
+
+    // A successful write and a later native watcher callback can each report the same
+    // committed file. Reconcile its parent and require a quiet journal across two watcher
+    // debounce intervals before the next action takes its exact no-change snapshot.
+    const parent = dirname(path);
+    await gym.client.getFileTree(workspaceId, {
+        limit: 1,
+        ...(parent === "." ? {} : { path: parent }),
+    });
+    let cursor = event.cursor;
+    let stableSince = performance.now();
+    await gym.waitUntil(
+        async () => {
+            const response = await gym.client.getEvents({ limit: 10_000 });
+            if (response.cursor !== cursor) {
+                cursor = response.cursor;
+                stableSince = performance.now();
+            }
+            return performance.now() - stableSince >= 150 ? true : undefined;
+        },
+        `file journal to settle after writing ${path}`,
+        2_000,
+    );
 }
 
 async function journal(client: ClientLike): Promise<JournalSnapshot> {
@@ -1054,7 +1083,7 @@ function makeSecondClient(gym: AgentGym): ClientLike {
     const constructor = gym.client.constructor as unknown as Constructor;
     return new constructor({
         endpoint: gym.client.endpoint,
-        fetch: createUnixSocketFetch(gym.socketPath),
+        fetch: createGymFetch(gym.httpUrl),
         token: gym.token,
     });
 }

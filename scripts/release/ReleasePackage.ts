@@ -1,6 +1,5 @@
 export type ReleasePackageKey =
     | "happy-agent-base"
-    | "happy-agent-client"
     | "happy-agent-compute"
     | "happy-plugins"
     | "happy-providers";

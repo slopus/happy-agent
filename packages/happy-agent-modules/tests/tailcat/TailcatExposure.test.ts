@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../../sources/utils/hiddenChildProcess.js";
+import { once } from "node:events";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -139,9 +140,14 @@ describe("Tailcat exposure ports", () => {
 });
 
 describe("Tailcat connection pipe", () => {
-    it("carries HTTP, streamed as it arrives, to a Unix-socket daemon and exits after", async () => {
-        const root = await temporaryRoot();
-        const socketPath = join(root, "server.sock");
+    it("encodes standalone path targets for the connection process", () => {
+        const pipe = tailcatPipeCommand({ socketPath: "/private/daemon.sock" });
+        expect(Object.values(pipe.environment)).toContain(
+            JSON.stringify({ path: "/private/daemon.sock" }),
+        );
+    });
+
+    it("carries HTTP, streamed as it arrives, to a loopback daemon and exits after", async () => {
         let finishStream: (() => void) | undefined;
         const server = createServer((request, response) => {
             if (request.url === "/stream") {
@@ -152,15 +158,15 @@ describe("Tailcat connection pipe", () => {
             }
             response.end("through socket");
         });
-        await listenOn(server, socketPath);
+        const destination = await listenOnLoopback(server);
         try {
-            const plain = pipeConnection(tailcatPipeCommand({ socketPath }));
+            const plain = pipeConnection(tailcatPipeCommand(destination));
             plain.write("GET /test HTTP/1.1\r\nhost: tailcat\r\nconnection: close\r\n\r\n");
             await expect(plain.exited).resolves.toBe(0);
             expect(plain.output()).toMatch(/^HTTP\/1\.1 200 OK\r\n[\s\S]*\r\n\r\nthrough socket$/u);
 
             // The first event reaches the peer while the response is still open.
-            const stream = pipeConnection(tailcatPipeCommand({ socketPath }));
+            const stream = pipeConnection(tailcatPipeCommand(destination));
             stream.write("GET /stream HTTP/1.1\r\nhost: tailcat\r\n\r\n");
             await waitFor(async () => stream.output().includes("data: first"));
             expect(stream.output()).not.toContain("data: last");
@@ -174,16 +180,14 @@ describe("Tailcat connection pipe", () => {
     });
 
     it("delivers a whole response to a peer that half-closed after its request", async () => {
-        const root = await temporaryRoot();
-        const socketPath = join(root, "server.sock");
         const body = "x".repeat(4 * 1024 * 1024);
         const server = createServer((_request, response) => {
             response.writeHead(200, { "content-length": String(body.length) });
             response.end(body);
         });
-        await listenOn(server, socketPath);
+        const destination = await listenOnLoopback(server);
         try {
-            const pipe = pipeConnection(tailcatPipeCommand({ socketPath }));
+            const pipe = pipeConnection(tailcatPipeCommand(destination));
             pipe.write("GET /large HTTP/1.1\r\nhost: tailcat\r\nconnection: close\r\n\r\n");
             // The peer has nothing more to send, so it half-closes at once, as TCP allows.
             pipe.end();
@@ -194,11 +198,9 @@ describe("Tailcat connection pipe", () => {
         }
     });
 
-    it("reaches a TCP daemon listening on every address, and exits when the peer leaves", async () => {
+    it("routes an all-interface target to loopback, and exits when the peer leaves", async () => {
         const server = createServer((_request, response) => response.end("through tcp"));
-        await listenOn(server, { host: "0.0.0.0", port: 0 });
-        const address = server.address();
-        if (address === null || typeof address === "string") throw new Error("No TCP port.");
+        const address = await listenOnLoopback(server);
         try {
             const pipe = tailcatPipeCommand({ host: "0.0.0.0", port: address.port });
             const answered = pipeConnection(pipe);
@@ -214,8 +216,10 @@ describe("Tailcat connection pipe", () => {
     });
 
     it("exits at once when nothing listens at the target", async () => {
-        const root = await temporaryRoot();
-        const pipe = pipeConnection(tailcatPipeCommand({ socketPath: join(root, "none") }));
+        const server = createServer();
+        const destination = await listenOnLoopback(server);
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        const pipe = pipeConnection(tailcatPipeCommand(destination));
         await expect(pipe.exited).resolves.toBe(0);
         expect(pipe.output()).toBe("");
     });
@@ -251,15 +255,13 @@ function pipeConnection(pipe: ReturnType<typeof tailcatPipeCommand>): PipeConnec
     };
 }
 
-async function listenOn(
-    server: ReturnType<typeof createServer>,
-    at: string | { host: string; port: number },
-): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        if (typeof at === "string") server.listen(at, resolve);
-        else server.listen(at.port, at.host, resolve);
-    });
+async function listenOnLoopback(server: ReturnType<typeof createServer>) {
+    const host = "127.0.0.1";
+    server.listen(0, host);
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("No TCP port.");
+    return { host, port: address.port };
 }
 
 async function temporaryRoot(): Promise<string> {

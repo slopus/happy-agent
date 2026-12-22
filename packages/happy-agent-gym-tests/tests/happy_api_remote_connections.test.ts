@@ -61,7 +61,7 @@ describe("remote roster through the public Happy Agent API", () => {
             status: 404,
             code: "not_found",
         });
-        const unauthorized = new GymHttpClient({ socketPath: gym.socketPath, token: "wrong" });
+        const unauthorized = new GymHttpClient({ httpUrl: gym.httpUrl, token: "wrong" });
         expect(await unauthorized.get("/v0/connections")).toMatchObject({ status: 401 });
         expect(await unauthorized.get("/v0/connections/builder/api/v0/health")).toMatchObject({
             status: 401,

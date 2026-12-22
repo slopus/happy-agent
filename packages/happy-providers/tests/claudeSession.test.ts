@@ -2001,22 +2001,13 @@ describe("ClaudeSession", () => {
             },
             context: {
                 instructions: "Rig system instructions.",
-                messages: [
-                    {
-                        role: "system",
-                        content: [{ type: "text", text: "Project instructions." }],
-                    },
-                    {
-                        role: "system",
-                        content: [{ type: "text", text: "Golden skill description." }],
-                    },
-                    { role: "user", content: [{ type: "text", text: "SUMMARY" }] },
-                ],
+                messages: [{ role: "user", content: [{ type: "text", text: "SUMMARY" }] }],
             },
         });
         expect(customCompacted).toMatchObject({
             status: "completed",
             summary: "CUSTOM SUMMARY",
+            preservedMessages: [],
         });
         expect(compactionPrompts).toEqual(["/compact", "/compact Keep CUSTOM_MARKER."]);
         expect(calls).toHaveLength(4);
@@ -2144,7 +2135,7 @@ describe("ClaudeSession", () => {
         });
     });
 
-    it("replaces restored conversation history after compaction", async () => {
+    it("replaces restored history without accumulating notices across compactions", async () => {
         const credential = await ClaudeAuthTokenCredential.tryLoad({ authToken: "test-token" });
         if (credential === null) throw new Error("Expected test credential.");
         const replayEntries: unknown[] = [];
@@ -2159,8 +2150,12 @@ describe("ClaudeSession", () => {
                     projectKey: "test",
                     sessionId: parameters.options.resume ?? "restored-session",
                 });
-                if (index === 0) {
-                    yield* fakeNativeCompactQuery(parameters, "SUMMARY", compactionPrompts);
+                if (index < 2) {
+                    yield* fakeNativeCompactQuery(
+                        parameters,
+                        `SUMMARY ${index}`,
+                        compactionPrompts,
+                    );
                     return;
                 }
                 if (typeof parameters.prompt !== "string") {
@@ -2198,48 +2193,35 @@ describe("ClaudeSession", () => {
             tools: [],
         });
 
-        const compacted = await session.compact(testContext, {
-            context: {
-                instructions: "Rig system instructions.",
-                messages: compactedPrefix,
-            },
-        });
+        const instructions = "Rig system instructions.";
+        let messages: readonly SessionMessage[] = compactedPrefix;
+        for (let index = 0; index < 2; index++) {
+            const compacted = await session.compact(testContext, {
+                context: { instructions, messages },
+            });
+            if (compacted.status !== "completed") throw new Error("Expected compaction.");
+            expect(compacted.preservedMessages).toEqual([]);
+            expect(compacted.context).toEqual({
+                instructions,
+                messages: [{ role: "user", content: [{ type: "text", text: `SUMMARY ${index}` }] }],
+            });
+            // The caller sends the current notice again after each compaction.
+            messages = [...compacted.context.messages, systemMessage];
+        }
         await collectSessionEvents(
             session.run(testContext, {
-                context: {
-                    instructions: "Rig system instructions.",
-                    messages: [
-                        systemMessage,
-                        {
-                            role: "user",
-                            content: [
-                                {
-                                    type: "text" as const,
-                                    text: "<conversation_summary>\nSUMMARY\n</conversation_summary>",
-                                },
-                            ],
-                        },
-                        retainedMessage,
-                    ],
-                },
+                context: { instructions, messages: [...messages, retainedMessage] },
             }),
         );
 
-        expect(compacted).toMatchObject({
-            status: "completed",
-            preservedMessages: [systemMessage],
-            context: {
-                instructions: "Rig system instructions.",
-                messages: [
-                    systemMessage,
-                    { role: "user", content: [{ type: "text", text: "SUMMARY" }] },
-                ],
-            },
-        });
-        expect(JSON.stringify(replayEntries[0])).not.toContain(retainedMessage.content);
-        expect(JSON.stringify(replayEntries[1])).not.toContain("OLD QUESTION");
-        expect(JSON.stringify(replayEntries[1])).not.toContain("OLD ANSWER");
-        expect(JSON.stringify(replayEntries[1])).toContain("SUMMARY");
+        expect(JSON.stringify(replayEntries[0])).toContain("Project instructions.");
+        expect(JSON.stringify(replayEntries[0])).not.toContain("RETAIN THIS LATEST TURN");
+        const replay = JSON.stringify(replayEntries[2]);
+        expect(replay).not.toContain("OLD QUESTION");
+        expect(replay).not.toContain("OLD ANSWER");
+        expect(replay).not.toContain("SUMMARY 0");
+        expect(replay).toContain("SUMMARY 1");
+        expect(replay.match(/Project instructions\./g)).toHaveLength(1);
         expect(postCompactionPrompt).toMatchObject({
             type: "user",
             message: { content: "RETAIN THIS LATEST TURN" },

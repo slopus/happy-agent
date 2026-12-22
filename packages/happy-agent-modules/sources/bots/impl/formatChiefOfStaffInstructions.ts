@@ -12,7 +12,8 @@ const FIRST_ONBOARDING_CARD = {
             options: [
                 {
                     label: "Find what I'm working on",
-                    description: "I'll read your last 12 Claude Code and Codex conversations on this computer",
+                    description:
+                        "I'll read your last 12 Claude Code and Codex conversations on this computer",
                     icon: "search",
                     action: {
                         type: "message",

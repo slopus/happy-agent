@@ -19,15 +19,15 @@
         "prepare": "husky",
         "release": "TMPDIR=\"$PWD/.local\" tsx scripts/release.ts",
         "release:happy-agent-base:patch": "pnpm release happy-agent-base patch",
-        "release:happy-agent-client:patch": "pnpm release happy-agent-client patch",
         "release:happy-agent-compute:patch": "pnpm release happy-agent-compute patch",
         "release:happy-providers:patch": "pnpm release happy-providers patch",
         "release:happy-plugins:patch": "pnpm release happy-plugins patch",
-        "test": "pnpm --filter @slopus/happy-agent build:native:monty && pnpm --filter @slopus/happy-agent-modules build && pnpm --filter @slopus/happy-agent-compute build && pnpm run test:scripts && pnpm --recursive --filter './packages/**' run test",
+        "test": "node --import tsx scripts/runWithTestScratch.ts pnpm run test:workspace",
+        "test:workspace": "pnpm --filter @slopus/happy-agent build:native:monty && pnpm --filter @slopus/happy-agent-modules build && pnpm --filter @slopus/happy-agent-compute build && pnpm run test:scripts && pnpm --recursive --filter './packages/**' run test",
         "test:gym": "pnpm --filter @slopus/happy-agent-gym-tests test:gym",
         "test:gym:api": "pnpm --filter @slopus/happy-agent-gym-tests test:gym:api",
         "test:gym:node": "pnpm --filter @slopus/happy-agent-gym-tests test:gym:node",
-        "test:scripts": "TMPDIR=\"$PWD/.local\" tsx --test scripts/release/*.test.ts scripts/recipes/*.test.ts scripts/genui/*.test.ts scripts/windows/*.test.ts"
+        "test:scripts": "node --import tsx scripts/runWithTestScratch.ts node --import tsx --test scripts/release/*.test.ts scripts/recipes/*.test.ts scripts/genui/*.test.ts scripts/windows/*.test.ts"
     },
     "devDependencies": {
         "@sinclair/typebox": "^0.34.49",
@@ -52,7 +52,7 @@
             "@slopus/happy-agent-supervisor-linux-arm64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-arm64",
             "@slopus/happy-agent-supervisor-linux-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-linux-x64",
             "@slopus/happy-agent-supervisor-win32-x64": "npm:@slopus/happy-agent-supervisor@0.0.21-win32-x64",
-            "@slopus/happy-providers": "0.0.74",
+            "@slopus/happy-providers": "0.0.75",
             "@steve.kite/stdlib": "0.0.12"
         },
         "supportedArchitectures": {
@@ -89,7 +89,7 @@
             "libsql@0.5.29": "patches/libsql@0.5.29.patch",
             "@libsql/client@0.18.0": "patches/@libsql__client@0.18.0.patch",
             "@parcel/watcher@2.6.0": "patches/@parcel__watcher@2.6.0.patch",
-            "@slopus/happy-providers@0.0.74": "patches/@slopus__happy-providers@0.0.74.patch"
+            "@slopus/happy-providers@0.0.75": "patches/@slopus__happy-providers@0.0.75.patch"
         },
         "packageExtensions": {
             "@parcel/watcher@2.6.0": {

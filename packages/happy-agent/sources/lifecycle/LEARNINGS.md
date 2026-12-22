@@ -182,3 +182,29 @@ token, and a running daemon does not shut itself down when its token file change
 what removed the token, and a healthy daemon ending its own sessions on any token rewrite is a
 worse failure than the one it would prevent. That watcher waits on the
 `worktree/daemon-ownership-watch` branch.
+
+## A supervised start waits for the supervisor and reports the daemon's own error
+
+A customer's Mac showed only "The local daemon stopped responding while it was starting." The daemon
+had bound its socket, answered health as starting, then failed later in startup and exited. Readiness
+treated five seconds without an answer after a starting response as a stall, but the crash
+supervisor's restart backoff (1, 2, 4, 8 s) plus the next start outlasted that on a slower machine,
+so `start` gave up mid-restart and killed the process group. The error the daemon printed, such as
+`Error: The Happy agent store is already owned by process 1.`, reached only `daemon.log`, which
+Desktop never shows. Reproduced on Linux by holding the store lock and starving the CPU.
+
+While its crash supervisor is alive, a spawned daemon's start no longer applies that stall rule.
+Instead it reads `supervisor.json` every 500 ms and fails once the supervisor records two quick
+failures in a row: one failure may be transient, but a second is almost always deterministic.
+Waiting for the supervisor's own give-up (five failures plus 15 s of backoff) could reach 70 s on
+a starved machine, too close to Desktop's 75-second limit on `happy-agent start`, after which
+Desktop kills `start` and orphans the supervisor. Once the supervisor exits (it was stood down by
+`stop`, or stood aside for another daemon), the five-second liveness window applies again from
+that moment; without that, `stop` during a failing start left `start` waiting the full 60 s.
+Windows has no supervisor and keeps the old rules. Every failure message appends "Last error in
+the daemon log:" with the last error-looking line the daemon wrote during this start, read with a
+one-second limit so it never delays the failure. The line is a hint, not proof of the cause: it
+can be an earlier attempt's error, and a hung daemon's timeout may name an unrelated one.
+
+Measured on Linux from source: a healthy start is unchanged (about 3.8 s). A held store lock fails
+in about 7 s unloaded and 18 s under heavy CPU starvation (previously 25 s and 41 to 48 s).

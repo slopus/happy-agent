@@ -60,11 +60,11 @@ async function media(
 ): Promise<MediaResponse> {
     return await new Promise((resolve, reject) => {
         const call = httpRequest(
+            gym.httpUrl,
             {
                 headers: { authorization: `Bearer ${gym.http.token}`, ...headers },
                 method: "GET",
                 path,
-                socketPath: gym.http.socketPath,
             },
             (response) => {
                 const chunks: Buffer[] = [];
@@ -424,7 +424,7 @@ describe("tool calls present media and artifacts in the chat", () => {
             title: "Q3 report",
             files: [{ fromPath: "out/chart.png" }],
         });
-        expect(created.result.text).toContain("as a card that opens it");
+        expect(created.result.text).toContain("as a card with its title, which opens it");
         const { artifacts } = await gym.client.listArtifacts();
         const artifactId = artifacts[0]!.id;
         expect(created.block).toMatchObject({

@@ -114,7 +114,7 @@ describe("connection reordering through the public API", () => {
             code: "conflict",
             body: { currentVersion: initial.version, connections: initial.connections },
         });
-        const unauthorized = new GymHttpClient({ socketPath: gym.socketPath, token: "wrong" });
+        const unauthorized = new GymHttpClient({ httpUrl: gym.httpUrl, token: "wrong" });
         expect(
             await unauthorized.post("/v0/connections/alpha/reorder", { afterId: null }),
         ).toMatchObject({ status: 401 });

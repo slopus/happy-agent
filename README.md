@@ -95,7 +95,7 @@ their own CLI, then enable them as [harnesses](#other-agents-as-harnesses).
 
 ### Step 3: Connect a client
 
-Open the Happy desktop app, or build your own client on `@slopus/happy-agent-client`. Every
+Open the Happy desktop app, or build your own client against the API. Every
 client speaks the same [Happy Agent API](packages/happy-agent/API.md) over the daemon's private
 socket.
 

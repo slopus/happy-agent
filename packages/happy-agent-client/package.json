@@ -1,7 +1,8 @@
 {
     "name": "@slopus/happy-agent-client",
-    "version": "0.0.193",
-    "description": "Typed client for the Happy agent HTTP API.",
+    "version": "0.0.194",
+    "private": true,
+    "description": "Typed client for the Happy agent HTTP API, internal to this repository.",
     "license": "MIT",
     "repository": {
         "type": "git",
@@ -22,13 +23,10 @@
         },
         "./searchFusion.fixtures.json": "./fixtures/searchFusion.fixtures.json"
     },
-    "publishConfig": {
-        "access": "public"
-    },
     "scripts": {
         "build": "node --eval \"import('node:fs/promises').then(({ rm }) => rm('dist', { force: true, recursive: true }))\" && tsc -p tsconfig.build.json",
         "check": "tsc --noEmit",
-        "test": "vitest run --passWithNoTests"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --passWithNoTests"
     },
     "dependencies": {
         "@noble/hashes": "1.8.0",

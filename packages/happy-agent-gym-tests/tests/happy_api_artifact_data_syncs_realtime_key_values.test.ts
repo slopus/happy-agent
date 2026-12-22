@@ -49,8 +49,8 @@ async function call(
         options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
     return await new Promise((resolve, reject) => {
         const sent = httpRequest(
+            gym.httpUrl,
             {
-                socketPath: gym.socketPath,
                 path,
                 method,
                 headers: {
@@ -101,7 +101,7 @@ function entryPath(artifactId: string, key: string): string {
 function events(gym: AgentGym, artifactId: string, query = "", lastEventId?: string) {
     const stream = new GymEventStream({
         path: api(artifactId, `kv/events${query}`),
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
         timeoutMs: 20_000,
         ...(lastEventId === undefined ? {} : { lastEventId }),

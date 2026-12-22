@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { HappyAgentApiError, type HappyAgentClient } from "@slopus/happy-agent-client";
+import type { HappyAgentClient } from "@slopus/happy-agent-client";
 import { isDaemonProcessRunning } from "../sources/lifecycle/daemonPid.js";
 
 const mocks = vi.hoisted(() => ({
@@ -237,6 +237,8 @@ describe("stopLocalProtocolServer", () => {
         vi.resetModules();
         const { stopLocalProtocolServer } =
             await import("../sources/lifecycle/stopLocalProtocolServer.js");
+        // The workspace client is reloaded with the module, so its error class comes from there.
+        const { HappyAgentApiError } = await import("@slopus/happy-agent-client");
         mocks.waitForSocketRemoval.mockResolvedValue(true);
         const shutdown = vi.fn().mockResolvedValue({
             pid: 2_147_483_647,

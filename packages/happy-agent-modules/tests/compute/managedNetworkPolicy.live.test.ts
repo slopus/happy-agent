@@ -11,7 +11,7 @@ import {
     type AgentToolCall,
 } from "@slopus/happy-agent-base";
 import { createRootContext, type Context } from "@steve.kite/stdlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ComputeModule } from "../../sources/compute/index.js";
 import { ConfigModule } from "../../sources/config/index.js";
@@ -43,6 +43,10 @@ describe.skipIf(process.platform === "win32")("managed network policy for shell 
     let bash: (ctx: Context, command: string) => Promise<string>;
 
     beforeAll(async () => {
+        // An inherited proxy variable says nothing about whether the supervisor granted egress.
+        for (const name of Object.keys(process.env)) {
+            if (/^(https?|all|no)_proxy$/iu.test(name)) vi.stubEnv(name, undefined);
+        }
         directory = await mkdtemp(join(tmpdir(), "managed-network-"));
         const home = join(directory, "private");
         globalConfigPath = (await ConfigModule.load(home)).configuration.paths.globalConfigPath;
@@ -79,6 +83,7 @@ describe.skipIf(process.platform === "win32")("managed network policy for shell 
     });
 
     afterAll(async () => {
+        vi.unstubAllEnvs();
         await module?.dispose(agentCtx);
         await rm(directory, { force: true, recursive: true });
     });
@@ -95,11 +100,15 @@ describe.skipIf(process.platform === "win32")("managed network policy for shell 
         expect(await bash(auto, tunnel("http://api.github.com"))).toBe("403");
     });
 
-    it("applies the same policy in Workspace write and none in Read only", async () => {
-        expect(await bash(inMode("workspace_write"), tunnel("https://api.github.com"))).toBe("200");
-        expect(await bash(inMode("workspace_write"), tunnel("https://example.com"))).toBe("403");
-        expect(await bash(inMode("read_only"), tunnel("https://api.github.com"))).toBe("000");
-    });
+    it.each(["workspace_write", "read_only"] as const)(
+        "keeps shell networking closed in %s",
+        async (mode) => {
+            const ctx = inMode(mode);
+            expect(await bash(ctx, "env | grep -c '^HTTPS_PROXY=' || true")).toBe("0");
+            expect(await bash(ctx, tunnel("https://api.github.com"))).toBe("000");
+            expect(await bash(ctx, tunnel("https://example.com"))).toBe("000");
+        },
+    );
 
     it("rereads the policy before every command", async () => {
         await writeFile(globalConfigPath, '[network]\nallowed_domains = ["example.com"]\n', "utf8");

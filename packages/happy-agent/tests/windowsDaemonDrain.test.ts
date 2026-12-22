@@ -3,18 +3,17 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { HappyAgentClient } from "@slopus/happy-agent-client";
 import { describe, expect, it } from "vitest";
-import { createUnixSocketFetch } from "../sources/lifecycle/createUnixSocketFetch.js";
 import { drainLocalProtocolServer } from "../sources/lifecycle/stopLocalProtocolServer.js";
 
-describe.runIf(process.platform === "win32")("Windows authenticated daemon drain", () => {
+describe("Windows authenticated daemon drain", () => {
     it.each([200, 401, 404])(
         "keeps the daemon running and handles HTTP %s truthfully",
         async (status) => {
-            const socketPath = `\\\\.\\pipe\\happy-drain-api-${randomUUID()}`;
+            const token = randomUUID();
             const seen: string[] = [];
             let draining = false;
             const server = createServer((request, response) => {
-                expect(request.headers.authorization).toBe("Bearer drain-test-token");
+                expect(request.headers.authorization).toBe(`Bearer ${token}`);
                 seen.push(`${request.method} ${request.url}`);
                 response.setHeader("content-type", "application/json");
                 if (request.url === "/v0/drain") {
@@ -41,12 +40,14 @@ describe.runIf(process.platform === "win32")("Windows authenticated daemon drain
                     }),
                 );
             });
-            server.listen(socketPath);
+            server.listen(0, "127.0.0.1");
             await once(server, "listening");
+            const address = server.address();
+            if (address === null || typeof address === "string")
+                throw new Error("Missing drain listener");
             const client = new HappyAgentClient({
-                endpoint: "http://happy-agent/",
-                token: "drain-test-token",
-                fetch: createUnixSocketFetch(socketPath),
+                endpoint: `http://127.0.0.1:${address.port}`,
+                token,
             });
             const progress: string[] = [];
             try {

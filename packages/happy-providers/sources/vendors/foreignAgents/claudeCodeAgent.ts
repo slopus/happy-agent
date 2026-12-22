@@ -10,6 +10,8 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const models: readonly ForeignAgentModel[] = [
     model("opus", "Claude Code · Opus"),
+    { ...model("claude-opus-5-6", "Claude Code · Opus 5.6"), defaultEffort: "medium" },
+    { ...model("claude-sonnet-5-6", "Claude Code · Sonnet 5.6"), defaultEffort: "medium" },
     model("sonnet", "Claude Code · Sonnet"),
     model("haiku", "Claude Code · Haiku"),
 ];

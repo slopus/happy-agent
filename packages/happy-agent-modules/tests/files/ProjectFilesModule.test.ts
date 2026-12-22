@@ -79,6 +79,23 @@ describe("ProjectFilesModule writes", () => {
         });
     });
 
+    it("reports only the committed name of an atomic write and keeps unrelated .tmp files visible", async () => {
+        const reported: string[] = [];
+        files.onEvent((_ctx, event) => {
+            reported.push(...(event.paths ?? []));
+        });
+        await files.tree(root, { path: "" });
+        await files.write(root, write("committed", null));
+        await vi.waitFor(() => expect(reported).toContain("note.txt"));
+        // Force the same watched-folder comparison that can follow a delayed rename event.
+        await files.tree(root, { path: "" });
+        const outside = "note.txt.00000000-0000-4000-8000-000000000000.tmp";
+        await writeFile(join(directory, outside), "ordinary file");
+        await files.tree(root, { path: "" });
+        await vi.waitFor(() => expect(reported).toContain(outside));
+        expect([...new Set(reported)].sort()).toEqual(["note.txt", outside]);
+    });
+
     it("emits a validated, frozen file-change event after a successful write", async () => {
         const events: ProjectFilesEvent[] = [];
         const unsubscribe = files.onEvent((_ctx, event) => {

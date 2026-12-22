@@ -164,6 +164,7 @@ describe("artifact versions and tombstones over the API", () => {
                 background: null,
                 display: null,
                 cover: null,
+                image: null,
                 summary: null,
                 live: null,
                 updatedBy: second.updatedBy,

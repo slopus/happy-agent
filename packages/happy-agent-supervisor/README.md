@@ -58,19 +58,23 @@ setup fails closed with exit 125 and a stderr JSON error with code
 also respects the environment guard. It must be removed only from the separately
 launched, user-requested setup process.
 
-Sandboxed commands run on one private desktop, `WinSta0\HappySandboxDesktop-1`, shared by every
-command of the sign-in session. Windows' dwm.exe never frees the state it builds for a desktop, even
-after the desktop is destroyed, so a desktop per command made window dragging lag after a few
-thousand commands. The first command starts a detached keeper (a copy of the supervisor under
-`<state>/.desktop-keeper`, run with `--hold-desktop`) that holds the desktop until sign-out. Commands
-can see each other's windows there; the person's own desktop stays separate, and files and network
-are still decided by each command's own token and account. Without a keeper a command falls back to
-a desktop of its own.
+Sandboxed commands share a private desktop, `WinSta0\HappySandboxDesktop-2`, held by a detached
+keeper for the sign-in session. Creating a desktop per command leaves state in `dwm.exe` until
+sign-out. If the keeper cannot provide the private desktop, the command fails before launch.
+The sandbox accounts cannot switch desktops, create windows or menus, or install desktop hooks.
+Each command and its children also run in a Windows job that restricts UI handles, clipboard,
+display and system settings. In Auto, an operation needing the interactive desktop must explicitly
+request host access and pass review. A sandbox failure never grants that access.
 
 Windows retains Codex's native restricted-token model. A folder granting write access to
 `Everyone` can satisfy that token's write check even outside the selected writable roots.
 This release does not include Codex TUI's additional world-writable-folder audit; use normal
 per-user project directories. Broader filesystem hardening is deferred.
+
+Every sandboxed command runs as one of two shared sandbox accounts, and Windows gives a
+file's creator full control of it. A sandboxed command can therefore modify any file an earlier
+sandboxed command created, in Read only mode and in another Happy workspace too. Files the
+user created stay protected. This is a known, accepted limitation of the Windows sandbox.
 
 ## Install
 

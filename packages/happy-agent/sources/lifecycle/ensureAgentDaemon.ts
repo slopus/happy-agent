@@ -22,6 +22,12 @@ import { AgentDaemonError } from "./AgentDaemonError.js";
 import { createUnixSocketFetch } from "./createUnixSocketFetch.js";
 import { inspectAgentSocket, type AgentSocketDecision } from "./inspectAgentSocket.js";
 import { stopUnreachableAgentDaemon } from "./stopUnreachableAgentDaemon.js";
+import { daemonLogOffset, readDaemonStartupError } from "./readDaemonStartupError.js";
+import {
+    daemonSupervisorStatePath,
+    describeDaemonExit,
+    readDaemonSupervisorState,
+} from "./daemonSupervisorState.js";
 import {
     readDaemonToken,
     readDaemonTokenIfPresent,
@@ -37,6 +43,13 @@ import { stopLocalProtocolServer } from "./stopLocalProtocolServer.js";
 const DAEMON_CHILD_STARTUP_TIMEOUT_MS = 60_000;
 const DAEMON_CHILD_TERMINATION_TIMEOUT_MS = 2_000;
 const DAEMON_RESTART_ATTEMPTS = 20;
+/**
+ * Quick failures after which a start stops waiting for its crash supervisor. One failure may be
+ * transient and the restart may succeed; a second in a row is almost always deterministic, and
+ * waiting out the supervisor's full give-up cycle could outlast Desktop's 75-second start limit.
+ */
+const DAEMON_START_QUICK_FAILURE_LIMIT = 2;
+const DAEMON_START_SUPERVISOR_POLL_MS = 500;
 
 export interface AgentDaemonConnection {
     client: HappyAgentClient;
@@ -159,6 +172,7 @@ async function startAgentDaemonProcess(
     const token =
         configuration.values.api?.token ?? (await readOrCreateDaemonToken(paths.tokenPath));
     let child: ChildProcess | undefined;
+    let logOffset = 0;
     if (options.runInProcess === true) {
         // The runtime import is deferred so lifecycle management never loads the whole agent.
         const { runAgentDaemon } = await import("./runAgentDaemon.js");
@@ -168,6 +182,8 @@ async function startAgentDaemonProcess(
             );
         });
     } else {
+        await rotateDaemonLog(paths.logPath).catch(() => undefined);
+        logOffset = await daemonLogOffset(paths.logPath);
         child = await spawnAgentDaemon(paths, options.entrypoint);
     }
     const client = createDaemonClient(paths, token);
@@ -178,6 +194,15 @@ async function startAgentDaemonProcess(
         client,
         DAEMON_CHILD_STARTUP_TIMEOUT_MS,
         readinessPolling.signal,
+        {
+            // Only while a crash supervisor is alive to restart the daemon. Windows runs the
+            // daemon unsupervised, and a supervisor that stood aside has exited.
+            supervised: () =>
+                process.platform !== "win32" &&
+                child !== undefined &&
+                child.exitCode === null &&
+                child.signalCode === null,
+        },
     );
     try {
         if (child === undefined) {
@@ -188,6 +213,22 @@ async function startAgentDaemonProcess(
                     describeHappyAgentNewerData(
                         await readHappyAgentDataVersion(happyAgentDataVersionPath(paths.directory)),
                     ),
+                describeFailure: async () => await readDaemonStartupError(paths.logPath, logOffset),
+                describeCrashLoop: async () => {
+                    if (process.platform === "win32" || child.pid === undefined) return undefined;
+                    const state = await readDaemonSupervisorState(
+                        daemonSupervisorStatePath(paths.directory),
+                    );
+                    if (
+                        state === undefined ||
+                        state.supervisorPid !== child.pid ||
+                        state.quickFailures < DAEMON_START_QUICK_FAILURE_LIMIT ||
+                        state.lastExit === undefined
+                    ) {
+                        return undefined;
+                    }
+                    return describeDaemonExit(state.lastExit);
+                },
             });
         }
     } finally {
@@ -230,7 +271,6 @@ async function spawnAgentDaemon(
         throw new AgentDaemonError("Cannot locate the Happy agent daemon entrypoint.");
     }
 
-    await rotateDaemonLog(paths.logPath).catch(() => undefined);
     const log = await open(paths.logPath, "a", 0o600);
     try {
         await log.chmod(0o600);
@@ -287,17 +327,71 @@ export async function superviseSpawnedDaemon<Result>(
     options: {
         /** What to tell a person when the daemon refused data a newer release wrote. */
         readonly describeRefusal?: () => Promise<string>;
+        /** The daemon's own error, when it printed one, for a start that failed or timed out. */
+        readonly describeFailure?: () => Promise<string | undefined>;
+        /**
+         * Polled while starting: how the daemon last exited once its crash supervisor has seen it
+         * fail repeatedly, so the start reports that instead of waiting for the supervisor to give up.
+         */
+        readonly describeCrashLoop?: () => Promise<string | undefined>;
     } = {},
 ): Promise<Result> {
     let timer: NodeJS.Timeout | undefined;
+    let poll: NodeJS.Timeout | undefined;
     let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
     try {
+        // Naming the reason is best effort: it never delays a failure by more than a second, and
+        // a failure to read it still fails the start with the plain message.
+        const withReason = async (message: string): Promise<string> => {
+            let reason: string | undefined;
+            try {
+                reason = await Promise.race([
+                    options.describeFailure?.() ?? Promise.resolve(undefined),
+                    new Promise<undefined>((resolve) => {
+                        setTimeout(() => resolve(undefined), 1_000).unref();
+                    }),
+                ]);
+            } catch {
+                reason = undefined;
+            }
+            return reason === undefined
+                ? message
+                : `${message} Last error in the daemon log: ${reason}`;
+        };
         const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(
-                () => reject(new Error("Timed out while starting the local daemon.")),
-                timeoutMs,
-            );
+            timer = setTimeout(() => {
+                void withReason("Timed out while starting the local daemon.").then((message) => {
+                    reject(new Error(message));
+                });
+            }, timeoutMs);
             timer.unref();
+        });
+        const crashLoop = new Promise<never>((_, reject) => {
+            const describeCrashLoop = options.describeCrashLoop;
+            if (describeCrashLoop === undefined) return;
+            let checking = false;
+            poll = setInterval(() => {
+                if (checking) return;
+                checking = true;
+                void describeCrashLoop()
+                    .catch(() => undefined)
+                    .then(async (exit) => {
+                        if (exit === undefined) return;
+                        if (poll !== undefined) clearInterval(poll);
+                        const message = await withReason(
+                            `The local daemon failed to start (${exit}, repeatedly).`,
+                        );
+                        reject(
+                            new AgentDaemonError(message, {
+                                hint: "Run 'happy-agent status', and see the daemon log for the reason.",
+                            }),
+                        );
+                    })
+                    .finally(() => {
+                        checking = false;
+                    });
+            }, DAEMON_START_SUPERVISOR_POLL_MS);
+            poll.unref();
         });
         // A crash supervisor exits with a failure only once it has given up on a daemon that
         // keeps failing during startup; waiting out the full timeout after that tells nobody
@@ -329,14 +423,14 @@ export async function superviseSpawnedDaemon<Result>(
                     );
                     return;
                 }
-                reject(
-                    new AgentDaemonError(
-                        `The local daemon failed to start (${signal === null ? `exit code ${String(code)}` : `signal ${signal}`}).`,
-                        {
+                const exit = signal === null ? `exit code ${String(code)}` : `signal ${signal}`;
+                void withReason(`The local daemon failed to start (${exit}).`).then((message) => {
+                    reject(
+                        new AgentDaemonError(message, {
                             hint: "Run 'happy-agent status', and see the daemon log for the reason.",
-                        },
-                    ),
-                );
+                        }),
+                    );
+                });
             };
             if (child.exitCode !== null || child.signalCode !== null) {
                 onExit(child.exitCode, child.signalCode);
@@ -344,7 +438,7 @@ export async function superviseSpawnedDaemon<Result>(
                 child.once("exit", onExit);
             }
         });
-        const result = await Promise.race([readiness, timeout, failed]);
+        const result = await Promise.race([readiness, timeout, failed, crashLoop]);
         child.unref();
         return result;
     } catch (error) {
@@ -352,6 +446,7 @@ export async function superviseSpawnedDaemon<Result>(
         throw error;
     } finally {
         if (timer !== undefined) clearTimeout(timer);
+        if (poll !== undefined) clearInterval(poll);
         if (onExit !== undefined) child.removeListener("exit", onExit);
     }
 }
@@ -401,11 +496,33 @@ export async function waitForReady(
     client: Pick<HappyAgentClient, "getHealth">,
     initialTimeoutMs = 5_000,
     signal?: AbortSignal,
+    options: {
+        /**
+         * Whether a crash supervisor is alive to restart the daemon. While it is, a socket that
+         * stops answering mid-start is a restart in progress, not the end: the caller's
+         * supervision ends the wait, and `signal` stops the polling. Without this, the backoff
+         * between restarts outlasted the short liveness deadline and a daemon failing during
+         * startup was reported as "stopped responding", hiding its error. Once it returns false
+         * the ordinary deadlines apply again.
+         */
+        readonly supervised?: () => boolean;
+    } = {},
 ): Promise<HealthResponse> {
+    const supervised = options.supervised ?? (() => false);
     let deadline = Date.now() + initialTimeoutMs;
     let observedStarting = false;
     let recoveredAfterStartingFailure = false;
-    while (Date.now() < deadline) {
+    let wasSupervised = false;
+    for (;;) {
+        if (supervised()) {
+            wasSupervised = true;
+        } else {
+            // Supervision just ended: nothing will restart this daemon, so whatever serves the
+            // socket now, perhaps a daemon another start launched, gets the short liveness window.
+            if (wasSupervised) deadline = Date.now() + 5_000;
+            wasSupervised = false;
+            if (Date.now() >= deadline) break;
+        }
         if (signal?.aborted === true) throw new Error("Stopped waiting for the local daemon.");
         let health: HealthResponse;
         try {

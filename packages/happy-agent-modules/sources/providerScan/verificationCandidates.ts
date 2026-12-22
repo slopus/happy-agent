@@ -11,16 +11,16 @@ const RELATIVE_COST_RANKS: readonly (readonly [RegExp, number])[] = [
     [/^anthropic\/haiku-/u, 1],
     [/^openai\/gpt-[\d.]+-luna$/u, 1],
     [/^xai\/grok-composer-/u, 1],
-    [/^anthropic\/sonnet-/u, 2],
+    [/^(?:anthropic\/|claude-code\/claude-)sonnet-/u, 2],
     [/^openai\/gpt-[\d.]+-terra$/u, 2],
     [/^xai\/grok-/u, 2],
-    [/^anthropic\/opus-/u, 3],
+    [/^(?:anthropic\/|claude-code\/claude-)opus-/u, 3],
     [/^openai\/gpt-[\d.]+-sol$/u, 3],
     [/^openai\/gpt-[\d.]+-astra$/u, 4],
 ];
 
 /** Fable is the most expensive Anthropic family and is never used to verify a provider. */
-const FABLE_MODEL = /^anthropic\/fable(?:-|$)/u;
+const FABLE_MODEL = /^(?:anthropic\/|claude-code\/claude-)fable(?:-|$)/u;
 
 /** The least reasoning a probe needs, in preference order. "off" is avoided on purpose. */
 const VERIFICATION_EFFORTS: readonly SessionReasoningEffort[] = ["low", "minimal", "medium"];

@@ -47,9 +47,9 @@ describe("Happy Agent platform API", () => {
 
     it("rejects missing and wrong authorization and keeps unknown routes absent", async () => {
         const gym = await start();
-        const missing = new GymHttpClient({ socketPath: gym.socketPath, token: "" });
+        const missing = new GymHttpClient({ httpUrl: gym.httpUrl, token: "" });
         const wrong = new GymHttpClient({
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: "wrong-token".padEnd(43, "x"),
         });
 
@@ -68,12 +68,13 @@ describe("Happy Agent platform API", () => {
         await expect(gym.client.getHealth()).resolves.toMatchObject({ ready: true });
     });
 
-    it("protects the agent home, token, and socket with private permissions", async () => {
+    it("protects the agent home and token and listens only on loopback", async () => {
         const gym = await start();
 
         expect(permissions((await stat(join(gym.happyHome, "agent"))).mode)).toBe(0o700);
         expect(permissions((await stat(join(gym.happyHome, "agent", "token"))).mode)).toBe(0o600);
-        expect(permissions((await stat(gym.socketPath)).mode)).toBe(0o600);
+        expect(gym.httpUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+        await expect(stat(gym.daemon.socketPath)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
     it("returns sanitized configuration and rejects unsupported runtime changes", async () => {

@@ -147,8 +147,7 @@ function attachPath(
     token = gym.token,
 ): Promise<{ status: number; code?: string }> {
     return new Promise((resolve, reject) => {
-        const call = request({
-            socketPath: gym.socketPath,
+        const call = request(gym.httpUrl, {
             method: "CONNECT",
             path,
             headers: { authorization: `Bearer ${token}` },
@@ -265,8 +264,7 @@ async function site(body: string): Promise<number> {
 
 function attach(gym: AgentGym, artifactId: string): Promise<{ status: number; socket: Socket }> {
     return new Promise((resolve, reject) => {
-        const call = request({
-            socketPath: gym.socketPath,
+        const call = request(gym.httpUrl, {
             method: "CONNECT",
             path: new URL(gym.client.artifactProxyUrl(artifactId)).pathname,
             headers: { authorization: `Bearer ${gym.token}` },

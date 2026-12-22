@@ -256,44 +256,39 @@ release tag instead of reusing or moving the failed tag.
 
 ## Published SDK dependencies
 
-`@slopus/happy-providers`, `@slopus/happy-agent-base`, `@slopus/happy-agent-client`, and
-`@slopus/happy-agent-compute` are always consumed from their published npm versions, even though
-their sources live in this repository. Every package that depends on one of them pins the published
-version. Never change such a dependency to `workspace:*`, and never add a new one as a workspace
-link.
+`@slopus/happy-providers`, `@slopus/happy-agent-base` and `@slopus/happy-agent-compute` are always
+consumed from their published npm versions, even though their sources live in this repository.
+Every package that depends on one of them pins the published version. Never change such a
+dependency to `workspace:*`, and never add a new one as a workspace link.
+
+`@slopus/happy-agent-client` is the exception (Steve, 2026-12-16): it is an internal, private
+workspace package, consumed as `workspace:*` and never built for or published to npm again. Happy
+Desktop and Happy Cloud keep their own copies of what they need; nothing outside this repository
+depends on it.
 
 More generally, whether a dependency comes from npm or from this workspace is an explicit human
 decision. Never change a dependency from a published version to `workspace:*`, or from `workspace:*`
 to a published version, without direct human input in the current task.
 
-Every package must resolve the same published version of each of these, because pnpm gives a
+Every package must resolve the same published version of each published SDK, because pnpm gives a
 `workspace:*` link and a version pin two separate copies of the same package. Two copies mean two
 copies of every class, so `instanceof` fails across the seam and errors thrown by one copy are not
 recognized by the other. When a dependency must be upgraded, upgrade it in every package that
 declares it, in the same change.
 
-## Happy Agent API release flow
+## Happy Agent API change flow
 
 When changing the Happy Agent API, use this sequence:
 
 1. Update `packages/happy-agent/API.md` first. The specification is the source of truth for the
    entire change and must describe the complete intended contract before implementation begins.
 2. Implement the matching public types, runtime schemas, and client behavior in
-   `@slopus/happy-agent-client`. Test those changes, sync them to `main`, and release the client
-   through trusted publishing.
-3. Only after the client is published, update every package that depends on
-   `@slopus/happy-agent-client` to the newly published exact version and update the lockfile in the
-   same change.
-4. Implement all remaining daemon, module, protocol, product, and test changes against that
-   published client version. The implementation must not extend or reinterpret the API beyond the
-   approved specification.
-5. Run the relevant tests and typechecks, then sync the remaining implementation and dependency
-   changes to `main`.
+   `packages/happy-agent-client`.
+3. Implement the daemon, module, protocol, product, and test changes against it. The
+   implementation must not extend or reinterpret the API beyond the approved specification.
+4. Run the relevant tests and typechecks, then sync the change to `main`.
 
-Do not begin the client implementation before the specification is updated. Do not begin the
-remaining implementation before the client is published. Do not point consumers at an unpublished
-client version or combine the client release sync with the post-release dependency and
-implementation sync.
+Do not begin the client implementation before the specification is updated.
 
 ## Runtime validation
 
@@ -339,9 +334,21 @@ Keep provider discovery and runtime construction on one shared path, so every mo
 
 For bug fixes, first add the smallest deterministic test that reproduces the failure at the layer where the broken contract is observable. Preserve that test unchanged while fixing production code, then add lower-level tests only where they clarify an invariant. Keep each commit coherent and green; avoid follow-up commits whose only purpose is repairing timing assumptions, lint, or incomplete coverage that could have shipped with the original change.
 
+## Test storage and networking
+
+Keep temporary files out of `/tmp`. It is often memory-backed, and a large test run can exhaust
+memory for everyone on the machine. Give each run a private disk-backed directory under the
+checkout's ignored `.local/`, pass it through `TMPDIR`, `TEMP` and `TMP` to child processes, and
+clean it up on exit. Use `scripts/runWithTestScratch.ts` for new test commands.
+
+Use loopback TCP for local test connections, including test helpers, gyms and benchmarks. Bind
+`127.0.0.1` on port `0` where possible, wait for the actual listener to be ready, and dispose of
+listeners and clients even on failure. Avoid Unix-domain connections and TCP-to-Unix bridges in
+tests. Preserve production transport, authentication and security defaults.
+
 ## Gym end-to-end tests
 
-The gym starts the real Happy Agent daemon on a throwaway installation and drives it over its own socket with `@slopus/happy-agent-client`. Only model inference is scripted and the machine is emulated; the daemon, routes, agent loop, tools, permissions, persistence, and event journal remain real.
+The gym starts the real Happy Agent daemon on a throwaway installation and drives it over loopback TCP with `@slopus/happy-agent-client`. Only model inference is scripted and the machine is emulated; the daemon, routes, agent loop, tools, permissions, persistence, and event journal remain real.
 
 Use gym tests for behavior spanning the API, inference, tools, processes, filesystem effects, interruption, or concurrency. Put them in `packages/happy-agent-gym-tests/tests` with descriptive behavior-based file names. Always use `createAgentGym`, interact at the API boundary, wait for observable state instead of sleeping, dispose every instance, and keep scenarios isolated. When fixing a bug, reproduce it in the gym before changing production code, then make the same test pass unchanged.
 

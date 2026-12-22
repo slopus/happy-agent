@@ -342,7 +342,9 @@ Happy Agent searches these roots, in this order:
    write there. They are offered only to agents running on the daemon's own
    machine. To ship a new one with Happy Agent, add its folder with a
    `SKILL.md` under the repository's root `skills/` directory.
-2. **User** — `~/.codex/skills` and `~/.agents/skills`.
+2. **User** — `~/.agents/skills`. Skills in `~/.claude/skills` or
+   `~/.codex/skills` are not scanned; see
+   [Import existing skills](recipe/import-skills.md).
 3. **Project** — `.agents/skills` in every directory from the project root down
    to the working directory.
 4. **Configured** — extra folders listed under `[skills] directories` in the
@@ -352,7 +354,7 @@ Happy Agent searches these roots, in this order:
    folder never outranks a standard root for a same-named skill.
 
 Within each root, discovery walks directories recursively looking for a
-`SKILL.md`; finding one stops descent into that subtree. Entries starting with
+`SKILL.md`, including below another skill's folder. Entries starting with
 `.` and `node_modules` are skipped. Later roots win on name collision, so a
 project skill overrides a user skill of the same name, which overrides a builtin.
 
@@ -386,11 +388,11 @@ counts; a quoted `"true"` is a string and does not set the flag.
 
 Validation, when a skill file is loaded:
 
-- `name` defaults to the containing folder's name when frontmatter omits it, and
-  must match `^[a-z0-9-]+$`, be at most 64 characters, and not start or end with
-  `-` or contain `--`.
-- `description` is required (there is no fallback), is trimmed, and must be
-  1–1024 characters.
+- `name` defaults to the containing folder's name when frontmatter omits it,
+  starts with a letter or digit, contains only letters, digits, `.`, `_`, and
+  `-`, and is at most 128 characters.
+- `description` is required (there is no fallback) and must be 1–1024
+  characters.
 - A file failing either check is silently skipped, so a skill that does not
   appear almost always has an invalid name or a missing description.
 
@@ -524,7 +526,8 @@ behavior stay shared.
 
 ## Happy Agent client and integrations
 
-External applications drive the daemon through `@slopus/happy-agent-client`.
+External applications drive the daemon over the Happy Agent API. Inside this repository,
+`@slopus/happy-agent-client` is the internal, unpublished typed client for it.
 The host supplies a Fetch implementation and bearer token; the client exposes
 the typed `/v0` request and SSE contracts without reading credentials or daemon
 state directly. Installed releases include the complete public contract as `API.md` beside this

@@ -200,17 +200,14 @@ export class AnthropicBedrockSession extends BaseSession {
                 content: native.block.content,
                 encryptedContent: native.block.encrypted_content,
             };
-            const preservedMessages = original.messages.filter(
-                (message) => message.role === "system",
-            );
             this.context = {
                 instructions: original.instructions,
-                messages: [...preservedMessages, compaction],
+                messages: [compaction],
             };
             return {
                 status: "completed",
                 compaction,
-                preservedMessages,
+                preservedMessages: [],
                 usage: native.usage,
                 context: this.context,
             };

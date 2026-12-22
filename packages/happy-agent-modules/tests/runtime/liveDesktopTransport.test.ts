@@ -16,7 +16,7 @@ import {
     type SessionRunRequest,
 } from "@slopus/happy-providers";
 import WebSocket, { WebSocketServer } from "ws";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFailed, vi } from "vitest";
 import { ConfigModule } from "../../sources/config/index.js";
 import { startHappyAgentRuntime } from "../../sources/runtime/startHappyAgentRuntime.js";
 import * as liveProvider from "../../sources/live/impl/liveProviderTransport.js";
@@ -33,6 +33,45 @@ afterEach(async () => {
     vi.restoreAllMocks();
 });
 
+/**
+ * Waits on frames that arrive only after a scripted inference, which takes longer than a default
+ * one-second poll on a loaded machine. `arrived` is called for every frame; the test's own
+ * deadline bounds each wait, and a failed test names what it was still waiting for.
+ */
+function frameArrivals() {
+    const waiting = new Map<() => void, string>();
+    onTestFailed(() => {
+        for (const what of waiting.values()) console.error(`Still waiting for ${what}.`);
+    });
+    return {
+        arrived(): void {
+            for (const check of waiting.keys()) check();
+        },
+        async until<T>(what: string, read: () => T | undefined): Promise<T> {
+            return await new Promise<T>((resolve) => {
+                const check = () => {
+                    const value = read();
+                    if (value === undefined) return;
+                    waiting.delete(check);
+                    resolve(value);
+                };
+                waiting.set(check, what);
+                check();
+            });
+        },
+    };
+}
+
+/** Whether `matcher` holds now, for readiness checks; the assertion itself is made after. */
+function holds(matcher: () => void): true | undefined {
+    try {
+        matcher();
+        return true;
+    } catch {
+        return undefined;
+    }
+}
+
 it.each([
     [false, false, false, false],
     [true, false, false, false],
@@ -44,10 +83,12 @@ it.each([
     "runs authenticated Live HTTP, real provider/control WebSockets, sequential actions and staged results through the complete runtime (native: %s, lost controller: %s, smart default: %s, recover controller: %s)",
     async (native, lostController, smartDefault, recoverController) => {
         const snapshots: SessionRunRequest[] = [];
+        const runArrivals = frameArrivals();
         const actualRun = ScriptedSession.prototype.run;
         vi.spyOn(ScriptedSession.prototype, "run").mockImplementation(
             function (this: ScriptedSession, ctx, request) {
                 snapshots.push(structuredClone(request));
+                runArrivals.arrived();
                 return actualRun.call(this, ctx, request);
             },
         );
@@ -151,6 +192,7 @@ it.each([
             "codex",
         );
         const providerFrames: unknown[] = [];
+        const providerArrivals = frameArrivals();
         const providerRequests: unknown[] = [];
         const providerSockets: WebSocket[] = [];
         const upstream = createServer(async (request, response) => {
@@ -179,6 +221,7 @@ it.each([
             socket.on("message", (data) => {
                 const frame = JSON.parse(data.toString());
                 providerFrames.push(frame);
+                providerArrivals.arrived();
                 if (!native && frame.type === "session.close")
                     socket.send(
                         JSON.stringify({
@@ -330,7 +373,16 @@ it.each([
             { headers: { authorization: `Bearer ${token}` } },
         );
         cleanups.push(() => socket.terminate());
-        socket.on("message", (data) => frames.push(JSON.parse(data.toString())));
+        const controlArrivals = frameArrivals();
+        socket.on("message", (data) => {
+            frames.push(JSON.parse(data.toString()));
+            controlArrivals.arrived();
+        });
+        const actions = () => frames.filter((frame) => frame.type === "actionRequested");
+        const untilActions = async (count: number) =>
+            await controlArrivals.until(`${count} action requests`, () =>
+                actions().length >= count ? true : undefined,
+            );
         await expect
             .poll(() => frames[0])
             .toMatchObject({
@@ -346,7 +398,9 @@ it.each([
             .poll(async () => (await client.getLiveSession("livefixture")).session.status)
             .toBe("active");
         // Voice's opening turn takes the first script; a request must not race into that turn.
-        await expect.poll(() => snapshots.length).toBeGreaterThanOrEqual(1);
+        await runArrivals.until("Voice's opening turn", () =>
+            snapshots.length >= 1 ? true : undefined,
+        );
         if (recoverController) {
             providerSockets[0]!.send(
                 JSON.stringify(
@@ -370,29 +424,29 @@ it.each([
                           },
                 ),
             );
-            await expect
-                .poll(() => providerFrames)
-                .toContainEqual(
-                    expect.objectContaining(
-                        native
-                            ? {
-                                  type: "delegation.context.append",
-                                  delegation_item_id: "failed_delegation",
-                                  channel: "speakable",
-                                  content: [
-                                      {
-                                          type: "input_text",
-                                          text: expect.stringContaining("could not complete"),
-                                      },
-                                  ],
-                              }
-                            : {
-                                  type: "session.commentary.append",
-                                  delegation_id: "failed_delegation",
-                                  content: expect.stringContaining("could not complete"),
+            const failureFrame = expect.objectContaining(
+                native
+                    ? {
+                          type: "delegation.context.append",
+                          delegation_item_id: "failed_delegation",
+                          channel: "speakable",
+                          content: [
+                              {
+                                  type: "input_text",
+                                  text: expect.stringContaining("could not complete"),
                               },
-                    ),
-                );
+                          ],
+                      }
+                    : {
+                          type: "session.commentary.append",
+                          delegation_id: "failed_delegation",
+                          content: expect.stringContaining("could not complete"),
+                      },
+            );
+            await providerArrivals.until("the failed request's explanation", () =>
+                holds(() => expect(providerFrames).toContainEqual(failureFrame)),
+            );
+            expect(providerFrames).toContainEqual(failureFrame);
             expect((await client.getLiveSession("livefixture")).session).toMatchObject({
                 status: "active",
                 error: null,
@@ -465,12 +519,11 @@ it.each([
                       },
             ),
         );
-        await expect
-            .poll(() => frames.find((frame) => frame.type === "actionRequested"))
-            .toMatchObject({
-                action: { type: "desktopState" },
-                contextRevision: 1,
-            });
+        await untilActions(1);
+        expect(frames.find((frame) => frame.type === "actionRequested")).toMatchObject({
+            action: { type: "desktopState" },
+            contextRevision: 1,
+        });
         const state = frames.find((frame) => frame.type === "actionRequested");
         if (state?.type !== "actionRequested") throw new Error("Missing state action.");
         if (native) {
@@ -493,9 +546,8 @@ it.each([
                 result: { status: "succeeded", output: { type: "context", context: body.context } },
             }),
         );
-        await expect
-            .poll(() => frames.filter((frame) => frame.type === "actionRequested"))
-            .toHaveLength(2);
+        await untilActions(2);
+        expect(actions()).toHaveLength(2);
         const open = frames.filter((frame) => frame.type === "actionRequested")[1]!;
         expect(open).toMatchObject({ contextRevision: 1, action: { type: "desktopOpen" } });
         // Navigation advances the revision; the batch's next action carries the accepted one.
@@ -507,9 +559,8 @@ it.each([
                 result: { status: "succeeded", output: { type: "ack" } },
             }),
         );
-        await expect
-            .poll(() => frames.filter((frame) => frame.type === "actionRequested"))
-            .toHaveLength(3);
+        await untilActions(3);
+        expect(actions()).toHaveLength(3);
         const action = frames.filter((frame) => frame.type === "actionRequested")[2];
         if (action?.type !== "actionRequested") throw new Error("Missing desktop action.");
         expect(action).toMatchObject({
@@ -536,42 +587,42 @@ it.each([
         const staged = expect.stringMatching(
             /^Staged the message in .+\. It has not been sent; the person must review it and press Send\.$/u,
         );
-        await expect
-            .poll(() => providerFrames)
-            .toContainEqual(
-                expect.objectContaining(
-                    native
-                        ? {
-                              type: "delegation.context.append",
-                              delegation_item_id: "delegation_fixture",
-                              channel: "speakable",
-                              content: [{ type: "input_text", text: staged }],
-                          }
-                        : {
-                              type: "session.commentary.append",
-                              delegation_id: "delegation_fixture",
-                              content: staged,
-                          },
-                ),
-            );
+        const stagedFrame = expect.objectContaining(
+            native
+                ? {
+                      type: "delegation.context.append",
+                      delegation_item_id: "delegation_fixture",
+                      channel: "speakable",
+                      content: [{ type: "input_text", text: staged }],
+                  }
+                : {
+                      type: "session.commentary.append",
+                      delegation_id: "delegation_fixture",
+                      content: staged,
+                  },
+        );
+        await providerArrivals.until("the staged confirmation", () =>
+            holds(() => expect(providerFrames).toContainEqual(stagedFrame)),
+        );
+        expect(providerFrames).toContainEqual(stagedFrame);
         const voiceWords = `The exact message is staged. Review it and press Send.\n\n${
             native ? LIVE_QUEUED_REQUEST_INSTRUCTIONS : LIVE_LATER_REQUEST_INSTRUCTIONS
         }`;
-        await expect
-            .poll(() => providerFrames)
-            .toContainEqual(
-                native
-                    ? {
-                          type: "delegation.context.append",
-                          delegation_item_id: "delegation_fixture",
-                          content: [{ type: "input_text", text: voiceWords }],
-                      }
-                    : expect.objectContaining({
-                          type: "session.thinking.append",
-                          delegation_id: "delegation_fixture",
-                          content: voiceWords,
-                      }),
-            );
+        const voiceFrame = native
+            ? {
+                  type: "delegation.context.append",
+                  delegation_item_id: "delegation_fixture",
+                  content: [{ type: "input_text", text: voiceWords }],
+              }
+            : expect.objectContaining({
+                  type: "session.thinking.append",
+                  delegation_id: "delegation_fixture",
+                  content: voiceWords,
+              });
+        await providerArrivals.until("Voice's own words", () =>
+            holds(() => expect(providerFrames).toContainEqual(voiceFrame)),
+        );
+        expect(providerFrames).toContainEqual(voiceFrame);
         if (native) {
             const delivery = (delegation: string) =>
                 providerFrames.findIndex(
@@ -579,7 +630,9 @@ it.each([
                         (frame as { delegation_item_id?: string }).delegation_item_id ===
                         delegation,
                 );
-            await expect.poll(() => delivery("overlap")).toBeGreaterThan(-1);
+            await providerArrivals.until("the overlap answer", () =>
+                delivery("overlap") > -1 ? true : undefined,
+            );
             expect(providerFrames[delivery("overlap")]).toMatchObject({
                 type: "delegation.context.append",
                 channel: "speakable",
@@ -836,6 +889,7 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
         "codex",
     );
     const providerFrames: unknown[] = [];
+    const providerArrivals = frameArrivals();
     const providerSockets: WebSocket[] = [];
     const upstream = createServer((request, response) => {
         request.resume();
@@ -850,7 +904,10 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
     const upstreamWs = new WebSocketServer({ server: upstream });
     upstreamWs.on("connection", (socket) => {
         providerSockets.push(socket);
-        socket.on("message", (data) => providerFrames.push(JSON.parse(data.toString())));
+        socket.on("message", (data) => {
+            providerFrames.push(JSON.parse(data.toString()));
+            providerArrivals.arrived();
+        });
     });
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     const address = upstream.address();
@@ -953,7 +1010,11 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
         { headers: { authorization: `Bearer ${token}` } },
     );
     cleanups.push(() => socket.terminate());
-    socket.on("message", (data) => frames.push(JSON.parse(data.toString())));
+    const controlArrivals = frameArrivals();
+    socket.on("message", (data) => {
+        frames.push(JSON.parse(data.toString()));
+        controlArrivals.arrived();
+    });
     await expect.poll(() => frames[0]).toMatchObject({ type: "hello", sessionId: "livefifo" });
     const provider = (value: unknown) => providerSockets[0]!.send(JSON.stringify(value));
     const speech = (id: string, value: string) =>
@@ -987,7 +1048,10 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
 
     speech("first-speech", "Open the first conversation please");
     delegate("first_request", "Open the first conversation");
-    await expect.poll(() => actions()).toHaveLength(1);
+    await controlArrivals.until("the first action request", () =>
+        actions().length >= 1 ? true : undefined,
+    );
+    expect(actions()).toHaveLength(1);
     expect(actions()[0]).toMatchObject({ contextRevision: 1, action: { type: "desktopOpen" } });
 
     speech("second-speech", "Then read the desktop");
@@ -1011,7 +1075,10 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
             result: { status: "succeeded", output: { type: "ack" } },
         }),
     );
-    await expect.poll(() => actions()).toHaveLength(2);
+    await controlArrivals.until("the second action request", () =>
+        actions().length >= 2 ? true : undefined,
+    );
+    expect(actions()).toHaveLength(2);
     const second = actions()[1]!;
     expect(second).toMatchObject({ contextRevision: 2, action: { type: "desktopState" } });
     expect(second.actionId).not.toBe(actions()[0]!.actionId);
@@ -1030,20 +1097,20 @@ it("queues a follow-up voice request behind the active desktop action and keeps 
             delegation_item_id: delegation,
             content: [{ type: "input_text", text: `${value}\n\n${instructions}` }],
         });
-    await expect
-        .poll(() => providerFrames)
-        .toEqual(
-            expect.arrayContaining([
-                // The open is said as soon as it is confirmed, named from the newest context.
-                expect.objectContaining({
-                    type: "delegation.context.append",
-                    delegation_item_id: "first_request",
-                    channel: "speakable",
-                    content: [{ type: "input_text", text: "Opened Fresh session title." }],
-                }),
-                delivered("second_request", "Second outcome.", LIVE_LATER_REQUEST_INSTRUCTIONS),
-            ]),
-        );
+    const answers = expect.arrayContaining([
+        // The open is said as soon as it is confirmed, named from the newest context.
+        expect.objectContaining({
+            type: "delegation.context.append",
+            delegation_item_id: "first_request",
+            channel: "speakable",
+            content: [{ type: "input_text", text: "Opened Fresh session title." }],
+        }),
+        delivered("second_request", "Second outcome.", LIVE_LATER_REQUEST_INSTRUCTIONS),
+    ]);
+    await providerArrivals.until("both answers", () =>
+        holds(() => expect(providerFrames).toEqual(answers)),
+    );
+    expect(providerFrames).toEqual(answers);
     expect(actions()).toHaveLength(2);
 
     // One Voice conversation, pinned to GPT-6.2 Sol at low effort.

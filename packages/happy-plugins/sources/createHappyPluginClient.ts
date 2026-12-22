@@ -1,3 +1,4 @@
+import { pluginHttpTarget } from "./pluginHttpTarget.js";
 import { request as requestHttp } from "node:http";
 
 import { type Static, type TSchema, Type } from "@sinclair/typebox";
@@ -507,7 +508,7 @@ function requestJson<TSchema_ extends TSchema>(options: {
                 },
                 method: options.method,
                 path: options.path,
-                socketPath: options.socketPath,
+                ...pluginHttpTarget(options),
             },
             (response) => {
                 const chunks: Buffer[] = [];

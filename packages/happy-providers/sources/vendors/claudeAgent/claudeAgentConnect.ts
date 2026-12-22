@@ -25,6 +25,7 @@ import {
 } from "@/protocol/acp/AcpConnection.js";
 import { ACP_BRIDGE_NAME } from "@/protocol/acp/impl/acpResponseEvents.js";
 import { processTreeGroups, terminateProcessTree } from "@/protocol/acp/impl/processTree.js";
+import { CLAUDE_SDK_CLIENT_IDENTITY_ENVIRONMENT } from "@/vendors/claude/claudeSdkClientIdentity.js";
 import { CLAUDE_SDK_PRIVACY_ENVIRONMENT } from "@/vendors/claude/claudeSdkPrivacyEnvironment.js";
 import { claudeUsageFromRateLimitInfo } from "@/vendors/claude/claudeUsageFromRateLimitInfo.js";
 import {
@@ -239,6 +240,7 @@ class ClaudeAgentConnection implements AcpAgentConnection {
                 pathToClaudeCodeExecutable: resolveClaudeCodeExecutablePath(),
                 env: {
                     ...process.env,
+                    ...CLAUDE_SDK_CLIENT_IDENTITY_ENVIRONMENT,
                     ...this.#environment,
                     ...CLAUDE_CODE_PRIVACY_ENVIRONMENT,
                 },
@@ -441,7 +443,21 @@ class ClaudeAgentConnection implements AcpAgentConnection {
     }
 
     async #configOptions(thread: ClaudeThread): Promise<acp.SessionConfigOption[]> {
-        const models = await thread.models;
+        const models = [...(await thread.models)];
+        // The SDK accepts explicit IDs, but its menu can contain only family aliases. ACP
+        // silently keeps the current model if the exact choice isn't advertised here.
+        for (const [value, displayName] of [
+            ["claude-opus-5-6", "Opus 5.6"],
+            ["claude-sonnet-5-6", "Sonnet 5.6"],
+        ] as const) {
+            if (models.some((model) => model.value === value)) continue;
+            models.push({
+                value,
+                displayName,
+                description: `Claude ${displayName}`,
+                supportedEffortLevels: [...EFFORTS],
+            });
+        }
         return [
             {
                 id: "model",

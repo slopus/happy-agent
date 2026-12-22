@@ -33,24 +33,11 @@ export interface GymHome {
     remove(): Promise<void>;
 }
 
-/**
- * A Unix socket path may not exceed roughly this many bytes, and the daemon's socket lives several
- * folders below the root. A gym would rather explain that up front than fail inside `listen`.
- */
-const MAX_SOCKET_PATH = 100;
-
-/**
- * Make one throwaway Happy installation.
- *
- * It lives under the repository's scratch folder rather than the system temporary directory
- * because the daemon's socket path is bounded, and macOS temporary paths are long enough on their
- * own to exhaust that bound.
- */
+/** Make one throwaway installation under the checkout's ignored scratch folder. */
 export async function createGymHome(options: GymHomeOptions = {}): Promise<GymHome> {
-    const scratch =
-        process.env.HAPPY_AGENT_GYM_SCRATCH_DIRECTORY === undefined
-            ? resolve(import.meta.dirname, "../../../.local")
-            : resolve(process.env.HAPPY_AGENT_GYM_SCRATCH_DIRECTORY);
+    const configured =
+        process.env.HAPPY_AGENT_GYM_SCRATCH_DIRECTORY ?? process.env.HAPPY_TEST_SCRATCH;
+    const scratch = resolve(configured ?? join(import.meta.dirname, "../../../.local"));
     await mkdir(scratch, { recursive: true });
     const runRoot = await mkdtemp(join(scratch, "r"));
     const root = await mkdtemp(join(runRoot, "i"));
@@ -58,18 +45,6 @@ export async function createGymHome(options: GymHomeOptions = {}): Promise<GymHo
     const publicHome = join(root, process.platform === "darwin" ? "Happy" : "happy");
     const configHome = join(publicHome, process.platform === "darwin" ? "Config" : "config");
     const workspacePath = join(root, "workspace");
-    const socketPath = join(happyHome, "agent", "server.sock");
-    if (Buffer.byteLength(socketPath) > MAX_SOCKET_PATH) {
-        await rm(root, { force: true, recursive: true });
-        await rm(runRoot, { force: true, recursive: true });
-        throw new Error(
-            `A gym cannot start here: its socket path would be ${String(
-                Buffer.byteLength(socketPath),
-            )} bytes, and a Unix socket allows about ${String(MAX_SOCKET_PATH)}. ` +
-                "Check the repository out somewhere shorter.",
-        );
-    }
-
     await mkdir(workspacePath, { recursive: true });
     await mkdir(configHome, { recursive: true });
     const config = [

@@ -1,3 +1,4 @@
+import { pluginHttpTarget } from "./pluginHttpTarget.js";
 import { request as requestHttp } from "node:http";
 
 import type { Static, TSchema } from "@sinclair/typebox";
@@ -30,7 +31,7 @@ export function openHappyPluginEventStream<TEventSchema extends TSchema>(options
                 },
                 method: "GET",
                 path: options.path,
-                socketPath: options.socketPath,
+                ...pluginHttpTarget(options),
             },
             (response) => {
                 if ((response.statusCode ?? 500) !== 200) {

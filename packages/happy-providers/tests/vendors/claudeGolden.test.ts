@@ -360,6 +360,13 @@ describe("Claude provider golden", () => {
                     },
                 ];
             }
+            // Happy identifies itself on Claude Agent SDK requests with entrypoint `happy`.
+            if (typeof expectedBody.system?.[0]?.text === "string") {
+                expectedBody.system[0].text = expectedBody.system[0].text.replace(
+                    "cc_entrypoint=sdk-ts;",
+                    "cc_entrypoint=happy;",
+                );
+            }
             // Claude Code ignores its date override for the generated current-date
             // reminder. Its recovery pass can also attach post-tool assistant text
             // either side of the tool-result message; normalize that equivalent

@@ -26,8 +26,7 @@ const USE_WINDOWS_WATCHER = process.platform === "win32";
 /**
  * Whether ignored directories are listed so the native watch can skip them. Only per-directory
  * watches (inotify) pay for ignored trees; Windows watches recursively in the kernel, and there a
- * Git process running in the folder — slow to start through the sandbox — also keeps a folder
- * that is being deleted locked.
+ * Git process running in the folder also keeps a folder that is being deleted locked.
  */
 const LISTS_IGNORED = process.platform !== "win32";
 const RETRY_LIMIT_MS = 30 * 60 * 1000;

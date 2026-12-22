@@ -3,32 +3,41 @@ import { connect, type AddressInfo, type Socket } from "node:net";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { bindBunAgentSocket } from "../sources/socket/bindBunAgentSocket.ts";
+import { bindBunAgentHttpServer } from "../sources/socket/bindBunAgentHttpServer.ts";
+import { bindNodeAgentHttpServer } from "../sources/socket/AgentSocket.ts";
+import { randomBytes } from "node:crypto";
+import { testEnvironment } from "../../../scripts/testScratch.ts";
 import { checkBinaryKeepAlive } from "./check-binary-keepalive.mjs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { localAgentSocketPath } from "@slopus/happy-agent-compute";
 import { WorkspaceProxy } from "@slopus/happy-agent-modules";
 
 const modulesRequire = createRequire(
     new URL("../../happy-agent-modules/package.json", import.meta.url),
 );
-// Bun's built-in ws shim ignores custom named-pipe connections; exercise the installed Node client.
+// Exercise the installed Node client, including its upgrade error handling.
 const WebSocket = modulesRequire(
     join(dirname(modulesRequire.resolve("ws/package.json")), "lib/websocket.js"),
 );
-if (process.platform !== "win32") throw new Error("This transport check requires Windows.");
-const token = "windows-transport-verifier";
+type Target = { host: string; port: number };
+const token = randomBytes(32).toString("hex");
 /** Admitted, but naming no network: the bridge must refuse its tunnels, never connect natively. */
-const routeless = "windows-transport-routeless";
-const home = await mkdtemp(join(tmpdir(), "happy-socket-proof-"));
-const internalAgentSocketPath = (root: string, name: string) => join(root, name + ".sock");
+const routeless = randomBytes(32).toString("hex");
+const home = await mkdtemp(join(testEnvironment().TMPDIR!, "happy-transport-proof-"));
 await writeFile(`${home}/unrelated.txt`, "PRESERVE");
 
-function get(socketPath: string, path = "/v0/health") {
+function get(endpoint: Target, path = "/v0/health", proxyAuthorization?: string) {
     return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
         const req = request(
-            { socketPath, path, headers: { authorization: `Bearer ${token}` } },
+            {
+                ...endpoint,
+                path,
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    ...(proxyAuthorization === undefined
+                        ? {}
+                        : { "proxy-authorization": proxyAuthorization }),
+                },
+            },
             (res) => {
                 const chunks: Buffer[] = [];
                 res.on("data", (b) => chunks.push(b));
@@ -44,13 +53,15 @@ function get(socketPath: string, path = "/v0/health") {
     });
 }
 
-async function checkWebSocket(socketPath: string, credential: string, expectedStatus: number) {
-    const socket = new WebSocket("ws://localhost/v0/workspaces/project/terminals/terminal/attach", {
-        createConnection: () => connect(socketPath),
-        headers: { authorization: `Bearer ${credential}` },
-        handshakeTimeout: 5000,
-        perMessageDeflate: false,
-    });
+async function checkWebSocket(endpoint: Target, credential: string, expectedStatus: number) {
+    const socket = new WebSocket(
+        `ws://${endpoint.host}:${endpoint.port}/v0/workspaces/project/terminals/terminal/attach`,
+        {
+            headers: { authorization: `Bearer ${credential}` },
+            handshakeTimeout: 5000,
+            perMessageDeflate: false,
+        },
+    );
     const payload = Buffer.from([0, 255, 1, 128, 13, 10, 42]);
     try {
         await new Promise<void>((resolve, reject) => {
@@ -92,9 +103,9 @@ async function checkWebSocket(socketPath: string, credential: string, expectedSt
     }
 }
 
-function openTunnel(socketPath: string, credential: string): Promise<Socket> {
+function openTunnel(endpoint: Target, credential: string): Promise<Socket> {
     return new Promise((resolve, reject) => {
-        const socket = connect(socketPath);
+        const socket = connect(endpoint);
         let received = Buffer.alloc(0);
         const timer = setTimeout(() => finish(Error("CONNECT timed out")), 5000);
         const finish = (error?: Error, head?: Buffer) => {
@@ -214,7 +225,7 @@ for (let round = 0; round < 2; round++) {
             handleConnect: async () => false,
             // The private socket is never the public transport, so nothing is refused here.
             publicSocketRejection: async () => undefined,
-            listenWorkspaceProxyHttp: async (path: string) => await workspaceProxy.listen(path),
+            listenWorkspaceProxyTcp: () => workspaceProxy.listenTcp(),
             prepareWorkspaceProxySocket: async (
                 _ctx: unknown,
                 _path: string,
@@ -248,32 +259,35 @@ for (let round = 0; round < 2; round++) {
             },
         },
     };
-    const socketPath = localAgentSocketPath(home);
-    let bound;
+    let bound, direct;
     try {
-        bound = await bindBunAgentSocket(prepared as any, {
-            agentHome: home,
-            socketPath,
-            tokenPath: `${home}/token`,
-        });
-        assert.equal((await get(socketPath)).body, "HTTP_OK");
-        assert.equal((await get(internalAgentSocketPath(home, "h"))).body, "HTTP_OK");
-        // The internal proxy listener answers over AF_UNIX, and refuses a request with no route.
+        bound = await bindBunAgentHttpServer(prepared as any, "127.0.0.1", 0);
+        const endpoint = { host: bound.host, port: bound.port };
+        assert.equal((await get(endpoint)).body, "HTTP_OK");
+        direct = await bindNodeAgentHttpServer(prepared as any, "127.0.0.1", 0);
+        assert.equal((await get(direct)).body, "HTTP_OK");
+        // Reaching the private hop with valid hop auth still requires a workspace route.
+        const hop = await workspaceProxy.listenTcp();
         assert.equal(
-            (await get(internalAgentSocketPath(home, "p"), "http://example.test/")).status,
+            (
+                await get(
+                    { host: "127.0.0.1", port: hop.port },
+                    "http://example.test/",
+                    hop.authorization,
+                )
+            ).status,
             502,
         );
-        assert.equal((await get(internalAgentSocketPath(home, "w"))).body, "HTTP_OK");
-        await checkBinaryKeepAlive(socketPath, token);
-        await checkWebSocket(socketPath, "invalid", 401);
-        await checkWebSocket(socketPath, token, 101);
-        await checkWebSocket(socketPath, token, 101);
-        await assert.rejects(openTunnel(socketPath, "invalid"), /401/);
+        await checkBinaryKeepAlive(endpoint, token);
+        await checkWebSocket(endpoint, "invalid", 401);
+        await checkWebSocket(endpoint, token, 101);
+        await checkWebSocket(endpoint, token, 101);
+        await assert.rejects(openTunnel(endpoint, "invalid"), /401/);
         for (const first of [
             "GET http://example.test/ HTTP/1.1\r\nHost: example.test\r\n\r\n",
             `CONNECT 127.0.0.1:${targetAddress.port} HTTP/1.1\r\nHost: 127.0.0.1:${targetAddress.port}\r\n\r\n`,
         ]) {
-            const tunnel = await openTunnel(socketPath, routeless);
+            const tunnel = await openTunnel(endpoint, routeless);
             try {
                 await exchange(tunnel, first, "HTTP/1.1 502 ");
                 await closes(tunnel);
@@ -283,7 +297,7 @@ for (let round = 0; round < 2; round++) {
         }
         assert.deepEqual(dialed, []);
         for (const nested of [false, true]) {
-            const tunnel = await openTunnel(socketPath, token);
+            const tunnel = await openTunnel(endpoint, token);
             try {
                 if (nested)
                     await exchange(
@@ -308,9 +322,10 @@ for (let round = 0; round < 2; round++) {
             `127.0.0.1:${targetAddress.port}`,
         ]);
         console.log(
-            `PASS round ${round + 1}: public named-pipe HTTP keep-alive, internal AF_UNIX HTTP/proxy, authenticated binary WebSocket/reconnect, CONNECT/inner HTTP keep-alive/nested TCP through the attachment's route, route-less tunnels refused`,
+            `PASS round ${round + 1}: loopback HTTP keep-alive, internal authenticated HTTP/proxy, authenticated binary WebSocket/reconnect, CONNECT/inner HTTP keep-alive/nested TCP through the attachment's route, route-less tunnels refused`,
         );
     } finally {
+        await direct?.close();
         await bound?.close();
         await workspaceProxy.close();
         site.closeAllConnections();
@@ -323,5 +338,5 @@ for (let round = 0; round < 2; round++) {
     }
 }
 assert.equal(await readFile(`${home}/unrelated.txt`, "utf8"), "PRESERVE");
-console.log("PASS restart with stale proxy socket and unrelated file preserved");
+console.log("PASS restart with unrelated file preserved");
 process.exit(0);

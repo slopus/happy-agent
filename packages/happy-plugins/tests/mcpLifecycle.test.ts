@@ -1,7 +1,5 @@
+import { listenForPluginTests, testHostToken } from "../sources/pluginHttpTarget.js";
 import { createServer, type Server, type ServerResponse } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -15,9 +13,7 @@ afterEach(async () => {
 
 describe("Happy MCP server lifecycle", () => {
     it("unregisters a registration whose event stream fails to open", async () => {
-        const directory = await mkdtemp(join(tmpdir(), "happy-plugin-mcp-"));
-        cleanup.push(() => rm(directory, { force: true, recursive: true }));
-        const socketPath = join(directory, "s");
+        const token = testHostToken();
         const requests: string[] = [];
         const server = createServer((request, response) => {
             const path = request.url ?? "/";
@@ -37,10 +33,10 @@ describe("Happy MCP server lifecycle", () => {
             sendJson(response, 404, { error: "Unexpected test request." });
         });
         cleanup.push(() => closeServer(server));
-        await listen(server, socketPath);
+        const socketPath = await listenForPluginTests(server);
 
         await expect(
-            createHappyPluginClient({ socketPath, token: "plugin-token" }).mcp.startServer(
+            createHappyPluginClient({ socketPath, token }).mcp.startServer(
                 testServer("Open failure"),
             ),
         ).rejects.toThrow("HTTP 503");
@@ -53,9 +49,7 @@ describe("Happy MCP server lifecycle", () => {
     });
 
     it("closes its event stream without retaining finite request connections", async () => {
-        const directory = await mkdtemp(join(tmpdir(), "happy-plugin-mcp-"));
-        cleanup.push(() => rm(directory, { force: true, recursive: true }));
-        const socketPath = join(directory, "s");
+        const token = testHostToken();
         const activeConnections = new Set<object>();
         let connectionCount = 0;
         const requests: string[] = [];
@@ -90,8 +84,8 @@ describe("Happy MCP server lifecycle", () => {
             socket.once("close", () => activeConnections.delete(socket));
         });
         cleanup.push(() => closeServer(server));
-        await listen(server, socketPath);
-        const client = createHappyPluginClient({ socketPath, token: "plugin-token" });
+        const socketPath = await listenForPluginTests(server);
+        const client = createHappyPluginClient({ socketPath, token });
 
         const contribution = await client.mcp.startServer(testServer("Connection ownership"));
         await expect(client.projects.list()).resolves.toEqual([]);
@@ -108,9 +102,7 @@ describe("Happy MCP server lifecycle", () => {
     });
 
     it("does not register a late replacement after its declared stream closes", async () => {
-        const directory = await mkdtemp(join(tmpdir(), "happy-plugin-mcp-"));
-        cleanup.push(() => rm(directory, { force: true, recursive: true }));
-        const socketPath = join(directory, "s");
+        const token = testHostToken();
         let firstStream: ServerResponse | undefined;
         const requests: string[] = [];
         const server = createServer((request, response) => {
@@ -132,11 +124,11 @@ describe("Happy MCP server lifecycle", () => {
             sendJson(response, 404, { error: "Unexpected test request." });
         });
         cleanup.push(() => closeServer(server));
-        await listen(server, socketPath);
+        const socketPath = await listenForPluginTests(server);
 
         const contribution = await createHappyPluginClient({
             socketPath,
-            token: "plugin-token",
+            token,
         }).mcp.startServer(testServer("Synchronous registration"));
         firstStream!.end();
         await expect.poll(() => contribution.status).toBe("closed");
@@ -158,16 +150,6 @@ function testServer(name: string) {
             }),
         ],
     };
-}
-
-function listen(server: Server, socketPath: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(socketPath, () => {
-            server.off("error", reject);
-            resolve();
-        });
-    });
 }
 
 function closeServer(server: Server): Promise<void> {

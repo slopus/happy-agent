@@ -7,6 +7,13 @@ import { join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 if (process.platform !== "win32") throw new Error("Native Windows verification requires Windows.");
+// The source SDK suite starts here. Run desktop verification before any other command
+// starts its keeper. The Agent suite separately exercises the currently pinned SDK.
+if (process.env.GITHUB_JOB === "windows" && !process.env.HAPPY_AGENT_RELEASE_VERSION) {
+    process.env.HAPPY_EXPECTED_SANDBOX_DESKTOP = "HappySandboxDesktop-2";
+    await import("./verify-native-windows-desktop.mjs");
+    await import("./verify-native-windows-ui.mjs");
+}
 const cwd = await mkdtemp(join(tmpdir(), "happy-network-"));
 const bin = fileURLToPath(
     new URL("../native/target/release/happy-agent-supervisor.exe", import.meta.url),

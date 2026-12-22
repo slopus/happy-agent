@@ -4,7 +4,7 @@ import { Nullable, resourceVersionSchema, timestampSchema } from "./common.js";
 import { profilePhotoSchema } from "./profile.js";
 import { userIdSchema } from "./userId.js";
 
-export { userIdSchema } from "./userId.js";
+export { externalUserIdSchema, userIdSchema } from "./userId.js";
 
 /** The bounded batch accepted by the team-user lookup, in caller order. */
 export const userIdsSchema = Type.Array(userIdSchema, { maxItems: 100 });

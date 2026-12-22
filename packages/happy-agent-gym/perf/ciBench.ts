@@ -10,10 +10,11 @@
  * PERF_SENDS (messages each heavy session is sent, 3), PERF_LIGHT (sessions with no history, 300),
  * PERF_RESTARTS (3), PERF_REPEATS (warm reads per measurement, 7).
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawnHidden } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
+import { readEndpoint } from "./endpoint.js";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const out = required("PERF_OUT");
@@ -34,12 +35,14 @@ const START_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const root = await mkdtemp(join(tmpdir(), "happy-ci-bench-"));
+const parent = join(import.meta.dirname, "../../../.local");
+await mkdir(parent, { recursive: true });
+const root = await mkdtemp(join(parent, "happy-ci-bench-"));
 const happyHome = join(root, "home");
 const scratch = join(root, "scratch");
 const projectPath = join(root, "project");
 let child: ChildProcess | undefined;
-let daemon: { socketPath: string; token: string } | undefined;
+let daemon: { httpUrl: string; token: string } | undefined;
 
 try {
     await start({ PERF_SYNTHETIC: "1", PERF_TEXT_CHUNK: "400", PERF_TEXT_DELAY_MS: "0" });
@@ -138,12 +141,21 @@ async function seed(): Promise<{ heavy: string[]; counts: Record<string, number>
 
 async function start(env: Record<string, string>): Promise<void> {
     await rm(join(scratch, "daemon.json"), { force: true });
-    const spawned = spawn(
+    await mkdir(scratch, { recursive: true, mode: 0o700 });
+    const spawned = spawnHidden(
         process.execPath,
         ["--import", "tsx", join(import.meta.dirname, "serve.ts")],
         {
             cwd: join(import.meta.dirname, ".."),
-            env: { ...process.env, ...env, PERF_HAPPY_HOME: happyHome, PERF_SCRATCH: scratch },
+            env: {
+                ...process.env,
+                ...env,
+                TMPDIR: scratch,
+                TEMP: scratch,
+                TMP: scratch,
+                PERF_HAPPY_HOME: happyHome,
+                PERF_SCRATCH: scratch,
+            },
             stdio: ["ignore", "ignore", "inherit"],
         },
     );
@@ -161,11 +173,8 @@ async function start(env: Record<string, string>): Promise<void> {
         waiting();
         const written = await readFile(join(scratch, "daemon.json"), "utf8").catch(() => undefined);
         if (written !== undefined) {
-            const { socketPath, tokenPath } = JSON.parse(written) as {
-                socketPath: string;
-                tokenPath: string;
-            };
-            daemon = { socketPath, token: (await readFile(tokenPath, "utf8")).trim() };
+            const { httpUrl, tokenPath } = readEndpoint(written);
+            daemon = { httpUrl, token: (await readFile(tokenPath, "utf8")).trim() };
             break;
         }
         await sleep(10);
@@ -221,6 +230,7 @@ function call<T = unknown>(
     const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
         const req = request(
+            running.httpUrl,
             {
                 headers: {
                     ...headers,
@@ -229,7 +239,6 @@ function call<T = unknown>(
                 },
                 method,
                 path,
-                socketPath: running.socketPath,
                 timeout: REQUEST_TIMEOUT_MS,
             },
             (res) => {

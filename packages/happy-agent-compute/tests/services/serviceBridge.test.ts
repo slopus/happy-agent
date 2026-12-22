@@ -1,13 +1,24 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { randomBytes } from "node:crypto";
 import { createServer, Socket, type Server } from "node:net";
-import { join, relative } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectServiceBridge } from "../../sources/services/connectServiceBridge.js";
 import { ServiceEndpointUnavailableError } from "../../sources/services/ServiceRuntimeErrors.js";
 
 const sockets = new Set<Socket>();
 const servers = new Set<Server>();
-const directories = new Set<string>();
+
+// Exercise the production authenticator and framing, substituting only the final dial.
+vi.mock("node:net", async (importOriginal) => {
+    const net = await importOriginal<typeof import("node:net")>();
+    return {
+        ...net,
+        createConnection({ path }: { path: string }) {
+            if (!path.startsWith("test-port:")) throw new Error("Missing service fixture port");
+            return net.createConnection({ host: "127.0.0.1", port: Number(path.slice(10)) });
+        },
+    };
+});
 afterEach(async () => {
     for (const socket of sockets) socket.destroy();
     sockets.clear();
@@ -15,18 +26,9 @@ afterEach(async () => {
         [...servers].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
     );
     servers.clear();
-    await Promise.all(
-        [...directories].map((directory) => rm(directory, { recursive: true, force: true })),
-    );
-    directories.clear();
 });
 
 async function listener(connected: (socket: Socket) => void): Promise<string> {
-    await mkdir(join(process.cwd(), ".context"), { recursive: true });
-    const directory = await mkdtemp(join(process.cwd(), ".context", "service-bridge-"));
-    directories.add(directory);
-    // Keep the socket inside the workspace while avoiding the Unix path-length limit.
-    const path = relative(process.cwd(), join(directory, "socket"));
     const server = createServer((socket) => {
         sockets.add(socket);
         socket.on("error", () => undefined);
@@ -34,19 +36,16 @@ async function listener(connected: (socket: Socket) => void): Promise<string> {
         connected(socket);
     });
     servers.add(server);
-    await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(path, () => {
-            server.removeListener("error", reject);
-            resolve();
-        });
-    });
-    return path;
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing service fixture port");
+    return `test-port:${address.port}`;
 }
 
-describe.runIf(process.platform !== "win32")("private service bridge", () => {
+describe("private service bridge", () => {
     it("authenticates once and preserves application bytes arriving with the acknowledgement", async () => {
-        const token = "a".repeat(64);
+        const token = randomBytes(32).toString("hex");
         let presented = "";
         const path = await listener((socket) => {
             const authenticate = (data: Buffer) => {

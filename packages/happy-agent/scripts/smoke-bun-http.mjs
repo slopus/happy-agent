@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../dist/utils/hiddenChildProcess.js";
+import { testEnvironment } from "../../../scripts/testScratch.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { HappyAgentClient } from "@slopus/happy-agent-client";
@@ -10,8 +11,8 @@ import { checkTeamWorkspaceProxy } from "./check-team-workspace-proxy.mjs";
 async function main() {
     if (!process.argv[2])
         throw new Error("Usage: node scripts/smoke-bun-http.mjs <bun-executable>");
-    const scratch = resolve(import.meta.dirname, "../../../.context");
-    await mkdir(scratch, { recursive: true });
+    const env = testEnvironment();
+    const scratch = env.TMPDIR;
     const root = await mkdtemp(`${scratch}/t`);
     let daemon;
     let exited;
@@ -50,7 +51,7 @@ async function main() {
             {
                 cwd: root,
                 env: {
-                    ...process.env,
+                    ...env,
                     HOME: root,
                     HAPPY_HOME_DIR: `${root}/.happy`,
                     HAPPY_SMOKE_JWKS: JSON.stringify({ keys: [jwk] }),
@@ -92,7 +93,11 @@ async function main() {
             { ifMatch: profile.version },
         );
         const url = new URL(endpoint);
-        await checkBinaryKeepAlive({ hostname: url.hostname, port: Number(url.port) }, token);
+        await checkBinaryKeepAlive(
+            { hostname: url.hostname, port: Number(url.port) },
+            token,
+            "team",
+        );
         const abort = new AbortController();
         const events = client.streamEvents({
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]),

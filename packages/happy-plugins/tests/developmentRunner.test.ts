@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFileHidden as execFile } from "../sources/hiddenChildProcess.js";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,6 +67,8 @@ describe("happy-plugin development runner", () => {
             env: {
                 ...process.env,
                 TMPDIR: temporaryDirectory,
+                TMP: temporaryDirectory,
+                TEMP: temporaryDirectory,
             },
         });
         const { stdout } = await execFileAsync(
@@ -82,7 +84,12 @@ describe("happy-plugin development runner", () => {
                 "Project tools/list_projects",
             ],
             {
-                env: { ...process.env, TMPDIR: temporaryDirectory },
+                env: {
+                    ...process.env,
+                    TMPDIR: temporaryDirectory,
+                    TMP: temporaryDirectory,
+                    TEMP: temporaryDirectory,
+                },
                 maxBuffer: 1024 * 1024,
                 timeout: 15_000,
             },
@@ -120,7 +127,15 @@ describe("happy-plugin development runner", () => {
             execFileAsync(
                 process.execPath,
                 [join(packageRoot, "dist", "developmentRunner.js"), "dev", entryPath],
-                { env: { ...process.env, TMPDIR: temporaryDirectory }, timeout: 15_000 },
+                {
+                    env: {
+                        ...process.env,
+                        TMPDIR: temporaryDirectory,
+                        TMP: temporaryDirectory,
+                        TEMP: temporaryDirectory,
+                    },
+                    timeout: 15_000,
+                },
             ),
         ).rejects.toMatchObject({ stderr: expect.stringContaining("page must name an HTML") });
         await writeFile(
@@ -147,7 +162,15 @@ describe("happy-plugin development runner", () => {
             execFileAsync(
                 process.execPath,
                 [join(packageRoot, "dist", "developmentRunner.js"), "dev", entryPath],
-                { env: { ...process.env, TMPDIR: temporaryDirectory }, timeout: 15_000 },
+                {
+                    env: {
+                        ...process.env,
+                        TMPDIR: temporaryDirectory,
+                        TMP: temporaryDirectory,
+                        TEMP: temporaryDirectory,
+                    },
+                    timeout: 15_000,
+                },
             ),
         ).rejects.toMatchObject({ stderr: expect.stringContaining("icon must be an image") });
 

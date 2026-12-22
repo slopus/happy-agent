@@ -8,7 +8,7 @@ import { createAgentGym } from "../../../happy-agent-gym/sources/index.ts";
 
 /**
  * The live artifact proxy through the real daemon on both of Bun's front doors: the standalone
- * Unix socket and the team TCP listener. Each admits the artifact's tunnel and enforces its
+ * bearer and the team JWT listener. Each admits the artifact's tunnel and enforces its
  * destination policy on the requests and tunnels inside it.
  */
 let standalone;
@@ -114,12 +114,8 @@ afterAll(async () => {
 
 /** Send a `CONNECT` as a fresh connection's first request; resolve with its answer and socket. */
 async function attach(gym, path, authorization = `Bearer ${gym.token}`) {
-    // A team client's URLs carry its listener's address; a standalone one speaks over the socket.
     const endpoint = new URL(gym.client.networkProxyUrl("host"));
-    const socket =
-        gym === team?.gym
-            ? connect({ host: endpoint.hostname, port: Number(endpoint.port) })
-            : connect(gym.socketPath);
+    const socket = connect({ host: endpoint.hostname, port: Number(endpoint.port) });
     await once(socket, "connect");
     const answered = once(socket, "data");
     socket.write(

@@ -7,6 +7,8 @@ import type { Context } from "@steve.kite/stdlib";
 import type { GitModule } from "../git/index.js";
 
 const MAX_CHANGED_PATHS = 256;
+/** Late native events can arrive after the rename and after the published write. */
+const MAX_RECENT_STAGING_PATHS = 1024;
 const MAX_PATH_LENGTH = 16_384;
 /** A watched folder with more entries than this is compared as a whole, not entry by entry. */
 const MAX_RECONCILED_ENTRIES = 1_000;
@@ -105,6 +107,7 @@ interface PendingChange {
  */
 export class ProjectFileWatcher {
     readonly #changes = new Map<string, PendingChange>();
+    readonly #stagingPaths = new Set<string>();
     readonly #files = new Map<string, FileWatch>();
     /** Rendered files whose watch failed and were reported broadly, until one arms again. */
     readonly #unwatchable = new Set<string>();
@@ -141,7 +144,7 @@ export class ProjectFileWatcher {
         if (existing?.directory === directory) {
             this.#watches.delete(key);
             this.#watches.set(key, existing);
-            this.#reconcile(existing);
+            this.#reconcile(existing, true);
             return;
         }
         if (existing !== undefined) this.#removeWatch(key);
@@ -361,6 +364,16 @@ export class ProjectFileWatcher {
         entry.watch?.close();
     }
 
+    /** Remember only this module's exact random staging names. A directory comparison or a
+     * delayed native event must never put a private staging file in the public journal. */
+    staging(path: string): void {
+        this.#stagingPaths.add(path);
+        if (this.#stagingPaths.size > MAX_RECENT_STAGING_PATHS) {
+            const oldest = this.#stagingPaths.values().next();
+            if (!oldest.done) this.#stagingPaths.delete(oldest.value);
+        }
+    }
+
     /** Announces a successful module-owned write even when its directory was not already watched. */
     changed(root: ProjectFileWatchRoot, path: string): void {
         if (this.#closed) return;
@@ -389,10 +402,11 @@ export class ProjectFileWatcher {
         }
         await Promise.allSettled([...this.#inFlight]);
         this.#changes.clear();
+        this.#stagingPaths.clear();
     }
 
     #observed(root: ProjectFileWatchRoot, path: string | null, structural: boolean): void {
-        if (this.#closed) return;
+        if (this.#closed || (path !== null && this.#stagingPaths.has(path))) return;
         const workspaceId = root.workspaceId ?? root.projectId;
         let change = this.#changes.get(workspaceId);
         if (change === undefined) {
@@ -598,12 +612,15 @@ export class ProjectFileWatcher {
      * change reported but not yet folded in already accounts for it; a folder that went away is
      * reported by its own path.
      */
-    #reconcile(entry: DirectoryWatch): void {
+    #reconcile(entry: DirectoryWatch, reread = false): void {
         if (this.#closed) return;
         const explained = entry.pending;
         entry.pending = false;
         const fingerprint = directoryFingerprint(entry.directory);
-        if (fingerprint === entry.fingerprint) return;
+        // Multiple changes can land in one filesystem tick. On an explicit re-read compare
+        // the bounded name set even if the directory timestamps did not change. Watch churn
+        // still uses the cheap fingerprint check, as do directories over the entry cap.
+        if (fingerprint === entry.fingerprint && (!reread || entry.entries === undefined)) return;
         const previous = entry.entries;
         entry.fingerprint = fingerprint;
         entry.entries = fingerprint === undefined ? undefined : directoryEntries(entry.directory);

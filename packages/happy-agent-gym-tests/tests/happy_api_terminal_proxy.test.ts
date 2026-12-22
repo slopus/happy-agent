@@ -48,7 +48,7 @@ describe("public terminal and workspace proxy transports", () => {
             terminal: { id: terminal.id, version: terminal.version },
         });
 
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
         const first = new TerminalAttachment(
             await connectTerminalWebSocket(gym.client, workspaceId, terminal.id, transport),
             "terminal-first",
@@ -150,7 +150,7 @@ describe("public terminal and workspace proxy transports", () => {
         ).terminal;
         const attachment = new TerminalAttachment(
             await connectTerminalWebSocket(gym.client, workspaceId, terminal.id, {
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: gym.token,
             }),
             "terminal-input",
@@ -176,14 +176,14 @@ describe("public terminal and workspace proxy transports", () => {
 
         await expect(
             connectTerminalWebSocket(gym.client, workspaceId, terminal.id, {
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: "not-the-daemon-token",
             }),
         ).rejects.toThrow(/HTTP (401|404)/);
 
         const malformed = new TerminalAttachment(
             await connectTerminalWebSocket(gym.client, workspaceId, terminal.id, {
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: gym.token,
             }),
             "terminal-malformed",
@@ -199,7 +199,7 @@ describe("public terminal and workspace proxy transports", () => {
         const gym = await createAgentGym({ timeoutMs: 15_000 });
         running.add(gym);
         const rootId = await rootWorkspaceId(gym);
-        const transport = { socketPath: gym.socketPath, token: gym.token };
+        const transport = { httpUrl: gym.httpUrl, token: gym.token };
 
         const httpFixture = await listenHttp((request, response) => {
             if (request.url !== "/gym-proxy") {
@@ -288,7 +288,7 @@ async function readyChildWorkspace(gym: AgentGym, parentId: string): Promise<str
 
 async function proxyHttp(gym: AgentGym, workspaceId: string, port: number): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     const reader = new ByteReader(socket);
@@ -309,7 +309,7 @@ async function proxyHttp(gym: AgentGym, workspaceId: string, port: number): Prom
 
 async function proxyConnect(gym: AgentGym, workspaceId: string, port: number): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     const reader = new ByteReader(socket);
@@ -332,7 +332,7 @@ async function proxyConnectStatus(
     port: number,
 ): Promise<string> {
     const socket = await connectWorkspaceProxy(gym.client, workspaceId, {
-        socketPath: gym.socketPath,
+        httpUrl: gym.httpUrl,
         token: gym.token,
     });
     const reader = new ByteReader(socket);

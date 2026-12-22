@@ -9,19 +9,19 @@
     },
     "scripts": {
         "check": "tsc --noEmit",
-        "test": "pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs run",
-        "test:watch": "pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs",
-        "vitest:bun": "pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs run",
+        "test:watch": "node --import tsx ../../scripts/runWithTestScratch.ts pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs",
+        "vitest:bun": "node --import tsx ../../scripts/runWithTestScratch.ts pnpm dlx bun@1.4.4 --bun node_modules/vitest/vitest.mjs"
     },
     "dependencies": {
         "@paralleldrive/cuid2": "^3.3.0",
         "@sinclair/typebox": "^0.34.49",
         "@slopus/happy-agent": "workspace:*",
         "@slopus/happy-agent-base": "npm:@slopus/happy-agent-base@0.0.69",
-        "@slopus/happy-agent-client": "0.0.189",
+        "@slopus/happy-agent-client": "workspace:*",
         "@slopus/happy-agent-compute": "npm:@slopus/happy-agent-compute@0.1.30",
         "@slopus/happy-agent-modules": "workspace:*",
-        "@slopus/happy-providers": "0.0.74",
+        "@slopus/happy-providers": "0.0.75",
         "@steve.kite/stdlib": "0.0.12",
         "ws": "^8.21.1"
     },

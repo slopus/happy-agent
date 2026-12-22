@@ -51,7 +51,7 @@ import { observeProviderExecution } from "./observeProviderExecution.js";
 import { resolveDefaultNodeName } from "./resolveDefaultNodeName.js";
 import { openAICompatibleApiKey, openAICompatibleModels } from "./openAICompatibleModels.js";
 import { readClaudeSettingsEnvironment } from "./readClaudeSettingsEnvironment.js";
-import { withClaudeEntrypointLabel } from "./withClaudeEntrypointLabel.js";
+import { withClaudeClientIdentity } from "./withClaudeClientIdentity.js";
 import { readCodexModelProvider, type CodexModelProvider } from "./readCodexModelProvider.js";
 
 type ConfiguredProvider = HappyAgentConfigValues["providers"][string];
@@ -123,6 +123,14 @@ const MODEL_CONTEXTS: Readonly<Record<string, AgentModelContext>> = Object.freez
         autoCompactWindow: CLAUDE_AUTO_COMPACT_WINDOW,
     }),
     "anthropic/opus-4-8": Object.freeze({
+        contextWindow: CLAUDE_CONTEXT_WINDOW,
+        autoCompactWindow: CLAUDE_AUTO_COMPACT_WINDOW,
+    }),
+    "anthropic/opus-5-6": Object.freeze({
+        contextWindow: CLAUDE_CONTEXT_WINDOW,
+        autoCompactWindow: CLAUDE_AUTO_COMPACT_WINDOW,
+    }),
+    "anthropic/sonnet-5-6": Object.freeze({
         contextWindow: CLAUDE_CONTEXT_WINDOW,
         autoCompactWindow: CLAUDE_AUTO_COMPACT_WINDOW,
     }),
@@ -255,9 +263,10 @@ const CATALOG: readonly CuratedAgentModel[] = [
     // GPT-6.1 Sol replaces it.
     optIn(model("codex", "openai/gpt-6-sol", "GPT-6 Sol", ALL_BUT_OFF, "high", ["priority"])),
     model("codex", "openai/gpt-6-luna", "GPT-6 Luna", ALL_BUT_OFF, "medium", ["priority"]),
-    // Fable 5.2, Opus 5.5, and Sonnet 5.5 always think: the API rejects disabled thinking, so "off"
-    // is not offered.
+    // Always-on thinking models omit "off" because the API rejects disabled thinking.
     model("claude", "anthropic/fable-5-2", "Fable 5.2", ALL_BUT_OFF),
+    model("claude", "anthropic/opus-5-6", "Opus 5.6 1M", ALL_BUT_OFF),
+    model("claude", "anthropic/sonnet-5-6", "Sonnet 5.6", ALL_BUT_OFF),
     model("claude", "anthropic/opus-5-5", "Opus 5.5 1M", ALL_BUT_OFF),
     model("claude", "anthropic/sonnet-5-5", "Sonnet 5.5", ALL_BUT_OFF),
     model("claude", "anthropic/haiku-5-5", "Haiku 5.5", ALL_BUT_OFF),
@@ -286,6 +295,8 @@ const BEDROCK_RESOLD_MODEL_IDS: ReadonlySet<string> = new Set([
     "openai/gpt-6-astra",
     "openai/gpt-6-sol",
     "openai/gpt-6-luna",
+    "anthropic/opus-5-6",
+    "anthropic/sonnet-5-6",
     "anthropic/opus-5-5",
     "anthropic/opus-5",
     "anthropic/sonnet-5-5",
@@ -702,7 +713,7 @@ export function agentProviders(
                                   configuration.paths.claudeWorkingDirectory,
                                   configuration.paths.agentHome,
                                   sources,
-                                  configuration.values.feature.claudeEntrypointLabel.enabled,
+                                  configuration.version,
                                   onAccountUsage,
                               );
                     credentialFailures?.clear(id);
@@ -785,13 +796,17 @@ function concreteAgentModelCatalog(
 }
 
 /**
- * The only regions where AWS's model cards list Mantle in-region support for these models. Fable
- * 5.2 is served on Runtime only.
+ * The only regions where AWS's model cards list Mantle in-region support for these models. An
+ * empty list means AWS serves the model on Runtime only.
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-6.html
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-6.html
  * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5.html
  * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html
  * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-2.html
  */
 const BEDROCK_MANTLE_REGIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+    "anthropic/opus-5-6": [],
+    "anthropic/sonnet-5-6": [],
     "anthropic/fable-5-2": [],
     "anthropic/sonnet-5-5": ["us-gov-west-1"],
     "anthropic/sonnet-5": [
@@ -848,7 +863,7 @@ async function createProvider(
     claudeWorkingDirectory: string,
     agentHome: string,
     sources: CredentialDiagnosticSources,
-    claudeEntrypointLabel: boolean,
+    version: string,
     onAccountUsage?: (usage: ProviderUsage) => void,
 ): Promise<BaseProvider> {
     // Credential isolation means this provider may use only what its own configuration names.
@@ -1110,14 +1125,7 @@ async function createProvider(
                     !process.env.CLAUDE_CONFIG_DIR?.trim(),
             ),
             cwd: claudeWorkingDirectory,
-            ...(configuredEnvironment === undefined && !claudeEntrypointLabel
-                ? {}
-                : {
-                      env: withClaudeEntrypointLabel(
-                          configuredEnvironment ?? process.env,
-                          claudeEntrypointLabel,
-                      ),
-                  }),
+            env: withClaudeClientIdentity(configuredEnvironment ?? process.env, version),
             // Bun cannot use the SDK's runtime require.resolve from its compiled filesystem.
             // The standalone build adapts this resolver to materialize its embedded executable.
             pathToClaudeCodeExecutable: provider.executable ?? resolveClaudeCodeExecutablePath(),
@@ -1342,6 +1350,8 @@ async function createProvider(
 }
 
 const RUNTIME_DEFAULT_BEDROCK_MODEL_IDS: ReadonlySet<string> = new Set([
+    "anthropic/opus-5-6",
+    "anthropic/sonnet-5-6",
     "anthropic/fable-5-2",
     "anthropic/fable-5-1",
     "anthropic/sonnet-5-5",
@@ -1352,8 +1362,7 @@ function resolveAnthropicBedrockTransport(
     model: string | undefined,
 ): AnthropicBedrockTransport | undefined {
     if (model?.startsWith("anthropic/") !== true) return undefined;
-    // AWS documents no commercial Mantle route for Fable 5.2, Fable 5.1, or Sonnet 5.5, so they
-    // default to Runtime; the others prefer Mantle.
+    // Models without a commercial Mantle route default to Runtime.
     return (
         provider.modelOverrides?.[model]?.transport ??
         (RUNTIME_DEFAULT_BEDROCK_MODEL_IDS.has(model) ? "runtime" : "mantle")

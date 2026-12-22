@@ -19,25 +19,11 @@ describe("resolveReleasePackage", () => {
         assert.deepEqual(target.testArguments, [["--filter", "@slopus/happy-agent-base", "test"]]);
     });
 
-    it("gives happy-agent-client its own tag namespace and package directory", () => {
-        const target = resolveReleasePackage("happy-agent-client");
-
-        assert.equal(target.key, "happy-agent-client");
-        assert.equal(target.tagPrefix, "happy-agent-client-v");
-        assert.match(target.directory, /packages\/happy-agent-client\/?$/u);
-        assert.deepEqual(target.buildArguments, [
-            "--filter",
-            "@slopus/happy-agent-client",
-            "build",
-        ]);
-        assert.deepEqual(target.checkArguments, [
-            "--filter",
-            "@slopus/happy-agent-client",
-            "check",
-        ]);
-        assert.deepEqual(target.testArguments, [
-            ["--filter", "@slopus/happy-agent-client", "test"],
-        ]);
+    it("no longer releases happy-agent-client", () => {
+        assert.throws(
+            () => resolveReleasePackage("happy-agent-client"),
+            /Unknown release package/u,
+        );
     });
 
     it("gives happy-plugins its own tag namespace and package directory", () => {

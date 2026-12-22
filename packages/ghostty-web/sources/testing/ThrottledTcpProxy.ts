@@ -70,10 +70,28 @@ function forward(source: Socket, destination: Socket, options: ThrottledTcpProxy
     const jitterMs = options.jitterMs ?? 0;
     let packet = 0;
     let nextAvailableAt = 0;
-    let pendingChunks = 0;
     let sourceEnded = false;
+    // One timer drains chunks in arrival order. A timer per chunk could fire out of order, because
+    // Node schedules timers against the loop's cached clock, which a busy tick leaves stale, and
+    // TCP never reorders the bytes it carries.
+    const queue: { chunk: Buffer; readyAt: number }[] = [];
+    let timer: NodeJS.Timeout | undefined;
     const finish = () => {
-        if (sourceEnded && pendingChunks === 0 && !destination.destroyed) destination.end();
+        if (sourceEnded && queue.length === 0 && !destination.destroyed) destination.end();
+    };
+    const schedule = () => {
+        if (timer !== undefined || queue.length === 0) return;
+        timer = setTimeout(drain, Math.max(0, queue[0]!.readyAt - performance.now())).unref();
+    };
+    const drain = () => {
+        timer = undefined;
+        const now = performance.now();
+        while (queue.length > 0 && queue[0]!.readyAt <= now) {
+            const { chunk } = queue.shift()!;
+            if (!destination.destroyed) destination.write(chunk);
+        }
+        schedule();
+        finish();
     };
     source.on("data", (data: Buffer) => {
         for (let offset = 0; offset < data.length; offset += options.maxChunkBytes) {
@@ -85,16 +103,9 @@ function forward(source: Socket, destination: Socket, options: ThrottledTcpProxy
                 nextAvailableAt,
             );
             nextAvailableAt = readyAt + (chunk.length / options.bytesPerSecond) * 1_000;
-            pendingChunks += 1;
-            setTimeout(
-                () => {
-                    if (!destination.destroyed) destination.write(chunk);
-                    pendingChunks -= 1;
-                    finish();
-                },
-                Math.max(0, readyAt - now),
-            ).unref();
+            queue.push({ chunk, readyAt });
         }
+        schedule();
     });
     source.once("end", () => {
         sourceEnded = true;

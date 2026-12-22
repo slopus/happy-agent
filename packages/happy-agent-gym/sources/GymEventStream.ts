@@ -23,7 +23,7 @@ export interface GymEventStreamOptions {
 
 interface GymEventStreamConstructorOptions extends GymEventStreamOptions {
     readonly path: string;
-    readonly socketPath: string;
+    readonly httpUrl: string;
     readonly token: string;
 }
 
@@ -48,6 +48,7 @@ export class GymEventStream {
         this.#timeoutMs = options.timeoutMs ?? 10_000;
         this.#opened = new Promise<void>((resolve, reject) => {
             const call = httpRequest(
+                options.httpUrl,
                 {
                     headers: {
                         accept: "text/event-stream",
@@ -58,7 +59,6 @@ export class GymEventStream {
                     },
                     method: "GET",
                     path: options.path,
-                    socketPath: options.socketPath,
                 },
                 (response) => {
                     this.#response = response;

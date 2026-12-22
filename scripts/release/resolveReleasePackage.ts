@@ -13,16 +13,6 @@ const PACKAGES: Record<ReleasePackageKey, ReleasePackage> = {
         tagPrefix: "happy-agent-base-v",
         testArguments: [["--filter", "@slopus/happy-agent-base", "test"]],
     },
-    "happy-agent-client": {
-        buildArguments: ["--filter", "@slopus/happy-agent-client", "build"],
-        checkArguments: ["--filter", "@slopus/happy-agent-client", "check"],
-        commitPrefix: "Release happy-agent-client v",
-        directory: fileURLToPath(new URL("../../packages/happy-agent-client/", import.meta.url)),
-        key: "happy-agent-client",
-        manifestPath: "packages/happy-agent-client/package.json",
-        tagPrefix: "happy-agent-client-v",
-        testArguments: [["--filter", "@slopus/happy-agent-client", "test"]],
-    },
     "happy-agent-compute": {
         buildArguments: ["--filter", "@slopus/happy-agent-compute", "build"],
         checkArguments: ["--filter", "@slopus/happy-agent-compute", "check"],
@@ -66,13 +56,12 @@ export function resolveReleasePackage(value: string | undefined): ReleasePackage
     const key = value ?? "";
     if (
         key !== "happy-agent-base" &&
-        key !== "happy-agent-client" &&
         key !== "happy-agent-compute" &&
         key !== "happy-plugins" &&
         key !== "happy-providers"
     ) {
         throw new Error(
-            `Unknown release package ${key}. Expected happy-agent-base, happy-agent-client, happy-agent-compute, happy-plugins, or happy-providers.`,
+            `Unknown release package ${key}. Expected happy-agent-base, happy-agent-compute, happy-plugins, or happy-providers.`,
         );
     }
     return PACKAGES[key];

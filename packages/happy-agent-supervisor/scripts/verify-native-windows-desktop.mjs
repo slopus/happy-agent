@@ -18,7 +18,7 @@ if (!state || !isAbsolute(state))
 const supervisor =
     process.env.HAPPY_WINDOWS_SUPERVISOR ??
     fileURLToPath(new URL("../native/target/release/happy-agent-supervisor.exe", import.meta.url));
-const SHARED_DESKTOP = "HappySandboxDesktop-1";
+const SHARED_DESKTOP = process.env.HAPPY_EXPECTED_SANDBOX_DESKTOP ?? "HappySandboxDesktop-1";
 const commands = Number(process.env.HAPPY_DESKTOP_COMMANDS ?? 60);
 
 function powershell(command) {
@@ -103,7 +103,11 @@ function sandboxed(online = false, command = "echo ran") {
     assert.equal(
         result.status,
         0,
-        JSON.stringify({ status: result.status, stderr: result.stderr, error: result.error?.message }),
+        JSON.stringify({
+            status: result.status,
+            stderr: result.stderr,
+            error: result.error?.message,
+        }),
     );
     assert.equal(result.stdout.trim(), "ran");
     return Date.now() - started;
@@ -129,7 +133,10 @@ async function fallbackNotes() {
     for (const name of await readdir(logs).catch(() => []))
         if (name.endsWith(".log"))
             for (const line of (await readFile(join(logs, name), "utf8")).split("\n"))
-                if (line.includes("shared desktop unavailable") || line.includes("desktop keeper unavailable"))
+                if (
+                    line.includes("shared desktop unavailable") ||
+                    line.includes("desktop keeper unavailable")
+                )
                     notes.push(line.trim());
     return notes;
 }
@@ -163,11 +170,15 @@ try {
     const during = sample();
     await Promise.all([
         running,
-        ...Array.from({ length: 8 }, (_, index) => sandboxedInBackground(index % 2 === 1, "exit 0")),
+        ...Array.from({ length: 8 }, (_, index) =>
+            sandboxedInBackground(index % 2 === 1, "exit 0"),
+        ),
     ]);
     await sleep(5_000);
     const after = sample();
-    console.log(JSON.stringify({ phase: "after", commands: commands + 10, slowest, during, ...after }));
+    console.log(
+        JSON.stringify({ phase: "after", commands: commands + 10, slowest, during, ...after }),
+    );
     assert.deepEqual(during.desktops, [SHARED_DESKTOP], "A command ran on a desktop of its own");
     assert.deepEqual(after.desktops, [SHARED_DESKTOP]);
     assert.deepEqual(after.keepers, started.keepers, "The keeper was replaced or duplicated");

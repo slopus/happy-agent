@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawnHidden as spawn } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -12,18 +11,10 @@ import { afterEach, describe, expect, it } from "vitest";
  * as separate processes in a throwaway Happy home. The refusal must be one clean failure with its
  * own exit status, never a daemon the supervisor restarts over and over.
  *
- * The executable is `HAPPY_AGENT_RELOAD_GYM_BINARY` when set, else the locally compiled binary
- * (`pnpm --filter @slopus/happy-agent build:bun`) when present, else the built CLI on the gym's
- * runtime.
+ * The built CLI, supervisor and daemon share a test-only loopback transport entry.
  */
-const PACKAGE = resolve(import.meta.dirname, "../../happy-agent");
-const COMPILED = join(PACKAGE, "dist", "bin", `happy-agent-${process.platform}-${process.arch}`);
-const COMMAND: readonly string[] =
-    process.env.HAPPY_AGENT_RELOAD_GYM_BINARY !== undefined
-        ? [resolve(process.env.HAPPY_AGENT_RELOAD_GYM_BINARY)]
-        : existsSync(COMPILED)
-          ? [COMPILED]
-          : [process.execPath, join(PACKAGE, "dist", "cli.js")];
+const ENTRY = resolve(import.meta.dirname, "../fixtures/tcpCli.mjs");
+const COMMAND = [process.execPath, ENTRY];
 
 /** `EX_DATAERR`: the daemon refused data a newer release wrote. */
 const NEWER_DATA_EXIT_CODE = 65;

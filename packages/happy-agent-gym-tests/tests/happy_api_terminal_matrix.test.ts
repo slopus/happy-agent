@@ -357,12 +357,12 @@ describe("terminal resource matrix", () => {
 
         await expect(
             connectTerminalWebSocket(gym.client, workspaceId, terminal.id, {
-                socketPath: gym.socketPath,
+                httpUrl: gym.httpUrl,
                 token: "wrong-token",
             }),
         ).rejects.toThrow(/HTTP (401|404)/);
         const socket = await connectTerminalWebSocket(gym.client, workspaceId, terminal.id, {
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: gym.token,
         });
         socket.destroy();

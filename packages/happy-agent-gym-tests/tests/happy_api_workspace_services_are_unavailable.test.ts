@@ -62,8 +62,7 @@ describe("retired workspace services", () => {
 
 function connectStatus(gym: AgentGym, path: string, token: string): Promise<number | undefined> {
     return new Promise((resolve, reject) => {
-        const call = request({
-            socketPath: gym.socketPath,
+        const call = request(gym.httpUrl, {
             method: "CONNECT",
             path,
             headers: { authorization: `Bearer ${token}` },

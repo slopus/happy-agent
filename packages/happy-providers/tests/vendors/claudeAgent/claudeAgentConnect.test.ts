@@ -1,12 +1,12 @@
 import { mkdtempSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type * as acp from "@agentclientprotocol/sdk";
 import { Type } from "@sinclair/typebox";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import {
     ACP_APPROVED_TOOLS_META,
@@ -21,6 +21,7 @@ const SUMMARY = "SUMMARY OF EVERYTHING SO FAR";
 const servers: Server[] = [];
 const connections: AcpConnection[] = [];
 afterEach(() => {
+    vi.unstubAllEnvs();
     for (const connection of connections.splice(0)) connection.terminate();
     for (const server of servers.splice(0)) server.close();
 });
@@ -32,12 +33,30 @@ afterEach(() => {
  */
 async function fakeMessagesApi(cached: () => number) {
     let summaries = 0;
+    const requests: { body: string; headers: IncomingHttpHeaders }[] = [];
     const server = createServer((request, response) => {
         let body = "";
         request.on("data", (chunk) => (body += chunk));
         request.on("end", () => {
             if (request.method !== "POST" || request.url?.split("?")[0] !== "/v1/messages") {
                 response.writeHead(404).end();
+                return;
+            }
+            requests.push({ body, headers: request.headers });
+            // Claude Code validates an explicit model ID with a non-streaming request first.
+            const input = JSON.parse(body);
+            if (!input.stream) {
+                response.writeHead(200, { "content-type": "application/json" }).end(
+                    JSON.stringify({
+                        id: "msg_validation",
+                        type: "message",
+                        role: "assistant",
+                        model: input.model,
+                        content: [{ type: "text", text: "ok" }],
+                        stop_reason: "end_turn",
+                        usage: { input_tokens: 1, output_tokens: 1 },
+                    }),
+                );
                 return;
             }
             const summarizing = body.includes("Your task is to create a detailed summary");
@@ -96,9 +115,93 @@ async function fakeMessagesApi(cached: () => number) {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     return {
         url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        requests: () => requests,
         summaries: () => summaries,
     };
 }
+
+it("selects both explicit 5.6 models in Claude Code even with an alias-only SDK menu", async () => {
+    const api = await fakeMessagesApi(() => 1_000);
+    const directory = mkdtempSync(join(tmpdir(), "claude-agent-models-"));
+    const connection = await claudeAgentConnect({
+        ANTHROPIC_BASE_URL: api.url,
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        CLAUDE_CONFIG_DIR: join(directory, "config"),
+    })(directory, {
+        requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+        sessionUpdate: async () => {},
+    } as acp.Client);
+    connections.push(connection);
+    const { sessionId, configOptions } = await connection.conn.newSession({
+        cwd: directory,
+        mcpServers: [],
+    });
+    for (const value of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+        expect(configOptions?.find((option) => option.id === "model")).toMatchObject({
+            options: expect.arrayContaining([expect.objectContaining({ value })]),
+        });
+        await connection.conn.setSessionConfigOption({ sessionId, configId: "model", value });
+        await connection.conn.prompt({
+            sessionId,
+            prompt: [{ type: "text", text: `hello ${value}` }],
+        });
+        expect(JSON.parse(api.requests().at(-1)!.body)).toMatchObject({
+            model: value,
+            stream: true,
+        });
+    }
+}, 15_000);
+
+it("identifies Happy on Claude Code harness requests over inherited host env", async () => {
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-ts");
+    vi.stubEnv("CLAUDE_AGENT_SDK_CLIENT_APP", "other-client/1.0");
+    const api = await fakeMessagesApi(() => 1_000);
+    const directory = mkdtempSync(join(tmpdir(), "claude-agent-connect-id-"));
+    const connection = await claudeAgentConnect({
+        ANTHROPIC_BASE_URL: api.url,
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        CLAUDE_CONFIG_DIR: join(directory, "config"),
+    })(directory, {
+        requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+        sessionUpdate: async () => {},
+    } as acp.Client);
+    connections.push(connection);
+    const { sessionId } = await connection.conn.newSession({ cwd: directory, mcpServers: [] });
+    await connection.conn.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] });
+
+    const request = api.requests()[0];
+    expect(request?.headers["user-agent"]).toMatch(
+        /^claude-cli\/\S+ \(external, happy, .*client-app\/happy\)$/u,
+    );
+    expect(request?.headers["x-client-app"]).toBe("happy");
+    expect(request?.body).toContain("cc_entrypoint=happy;");
+
+    const versionedConnection = await claudeAgentConnect({
+        ANTHROPIC_BASE_URL: api.url,
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        CLAUDE_AGENT_SDK_CLIENT_APP: "happy/2026.12.2",
+        CLAUDE_CONFIG_DIR: join(directory, "config-versioned"),
+    })(directory, {
+        requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+        sessionUpdate: async () => {},
+    } as acp.Client);
+    connections.push(versionedConnection);
+    const versionedSession = await versionedConnection.conn.newSession({
+        cwd: directory,
+        mcpServers: [],
+    });
+    await versionedConnection.conn.prompt({
+        sessionId: versionedSession.sessionId,
+        prompt: [{ type: "text", text: "hello again" }],
+    });
+
+    const versionedRequest = api.requests()[1];
+    expect(versionedRequest?.headers["user-agent"]).toMatch(
+        /^claude-cli\/\S+ \(external, happy, .*client-app\/happy\/2026\.12\.2\)$/u,
+    );
+    expect(versionedRequest?.headers["x-client-app"]).toBe("happy/2026.12.2");
+    expect(versionedRequest?.body).toContain("cc_entrypoint=happy;");
+}, 120_000);
 
 it("lets Claude Code compact its own context and reports the context it fills", async () => {
     let cached = 30_000;

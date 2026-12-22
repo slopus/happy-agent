@@ -269,6 +269,22 @@ describe("AcpSession", () => {
         expect(h.log().filter((entry) => entry.method === "newSession")).toHaveLength(1);
     }, 30_000);
 
+    it("starts a compacted context with the handoff summary alone", async () => {
+        const h = harness();
+        const session = await h.session();
+        h.messages.push({ role: "system", content: [{ type: "text", text: "Old notice" }] });
+        h.user("original question");
+        const result = await session.compact(createRootContext().named("acp-test"), {
+            context: { instructions: "Be Happy.", messages: h.messages },
+        });
+        if (result.status !== "completed") throw new Error("Expected compaction.");
+        expect(result.preservedMessages).toEqual([]);
+        expect(result.context).toEqual({
+            instructions: "Be Happy.",
+            messages: [{ role: "user", content: [{ type: "text", text: result.summary }] }],
+        });
+    }, 30_000);
+
     it("replays Happy's transcript into a new session when the history no longer matches", async () => {
         const h = harness();
         const session = await h.session();
@@ -424,9 +440,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const steering = new AbortController();
-        const running = h.run(session, undefined, steering.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        steering.abort();
+        // Steer once the agent has reported acting on the opening, so the stopped run has a reply.
+        const running = h.run(session, undefined, steering.signal, (event) => {
+            if (event.type === "toolcall_result_end") steering.abort();
+        });
         expect(done(await running)).toMatchObject({ state: "normal" });
 
         // The stopped agent never saved the session it bound, so restoring it would continue an
@@ -447,9 +464,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const steering = new AbortController();
-        const running = h.run(session, undefined, steering.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        steering.abort();
+        // Steer once the agent has reported acting on the opening, so the stopped run has a reply.
+        const running = h.run(session, undefined, steering.signal, (event) => {
+            if (event.type === "toolcall_result_end") steering.abort();
+        });
         expect(done(await running)).toMatchObject({ state: "normal" });
 
         // Simulate a daemon restart: destroy current session and create a fresh provider and session
@@ -507,10 +525,10 @@ describe("AcpSession", () => {
         const session = await h.session();
         h.user("stubborn opening task");
         const abortController = new AbortController();
-        const running = h.run(session, abortController.signal);
-        await h.waitForLog((e) => e.method === "prompt" && String(e.text).includes("stubborn"));
-        abortController.abort();
-        const result = await running;
+        // Stop once the agent has reported acting on the opening, so the stopped run has a reply.
+        const result = await h.run(session, abortController.signal, undefined, (event) => {
+            if (event.type === "toolcall_result_end") abortController.abort();
+        });
         expect(done(result)).toMatchObject({ state: "cancelled" });
 
         // Assert nothing is on disk

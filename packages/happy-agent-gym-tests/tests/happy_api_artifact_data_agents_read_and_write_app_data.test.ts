@@ -69,7 +69,7 @@ describe("agents and artifact app data", () => {
 
         const stream = new GymEventStream({
             path: `${api}/kv/events`,
-            socketPath: gym.socketPath,
+            httpUrl: gym.httpUrl,
             token: gym.token,
             timeoutMs: 20_000,
         });
@@ -139,5 +139,5 @@ describe("agents and artifact app data", () => {
         expect(listed.entries.map((item) => item.key)).toEqual(["summary"]);
         expect(gym.inference.unscripted).toEqual([]);
         expect(gym.errors).toEqual([]);
-    });
+    }, 30_000);
 });

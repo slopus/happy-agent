@@ -2102,11 +2102,7 @@ export class ApiModule implements AgentModule {
             if (await this.#handleSecretRoute(ctx, request, response, url)) return;
             if (request.method === "GET" && url.pathname === "/v0/bots") {
                 sendJson(response, 200, {
-                    bots: await Promise.all(
-                        (await this.#bots.list(ctx)).map(
-                            async (bot) => await this.#botResource(ctx, bot),
-                        ),
-                    ),
+                    bots: await this.#listedBotResources(ctx, await this.#bots.list(ctx)),
                 });
                 return;
             }
@@ -8440,9 +8436,7 @@ export class ApiModule implements AgentModule {
             const joined = await tasks.listForMember(ctx, this.#taskMember(ctx));
             const listed = scope === "all" ? await tasks.list(ctx) : joined.map(({ task }) => task);
             sendJson(response, 200, {
-                tasks: await Promise.all(
-                    listed.map(async (task) => await this.#taskResource(ctx, task)),
-                ),
+                tasks: await this.#listedTaskResources(ctx, listed),
                 memberships: await Promise.all(
                     joined.map(
                         async ({ task, membership }) =>
@@ -9082,11 +9076,32 @@ export class ApiModule implements AgentModule {
     }
 
     async #taskResource(ctx: Context, task: TaskRecord): Promise<Record<string, unknown>> {
+        const resource = await this.#taskResourceIfPresent(ctx, task);
+        if (resource === undefined) throw new Error("The task has no agent.");
+        return resource;
+    }
+
+    async #taskResourceIfPresent(
+        ctx: Context,
+        task: TaskRecord,
+    ): Promise<Record<string, unknown> | undefined> {
         const agent = await this.#buildAgentResource(ctx, task.agentId, task.workspaceId, null, {
             userVisible: true,
         });
-        if (agent === undefined) throw new Error("The task has no agent.");
-        return taskResource(task, agent, this.#canArchiveTask(ctx, task));
+        return agent === undefined
+            ? undefined
+            : taskResource(task, agent, this.#canArchiveTask(ctx, task));
+    }
+
+    /** Permanent deletion erases a task's agents before its row, so a task without one is leaving. */
+    async #listedTaskResources(
+        ctx: Context,
+        tasks: readonly TaskRecord[],
+    ): Promise<Record<string, unknown>[]> {
+        const resources = await Promise.all(
+            tasks.map(async (task) => await this.#taskResourceIfPresent(ctx, task)),
+        );
+        return resources.filter((resource) => resource !== undefined);
     }
 
     /** A membership as its member sees it, with how much is unread derived from the task. */
@@ -9894,13 +9909,30 @@ export class ApiModule implements AgentModule {
     }
 
     async #botResource(ctx: Context, bot: BotRecord): Promise<Record<string, unknown>> {
+        const resource = await this.#botResourceIfPresent(ctx, bot);
+        if (resource === undefined) throw new Error("The bot has no agent.");
+        return resource;
+    }
+
+    async #botResourceIfPresent(
+        ctx: Context,
+        bot: BotRecord,
+    ): Promise<Record<string, unknown> | undefined> {
         const agent = await this.#buildAgentResource(ctx, bot.agentId, bot.workspaceId, null, {
             userVisible: true,
         });
-        if (agent === undefined) throw new Error("The bot has no agent.");
-        return {
-            ...botResource(bot, agent),
-        };
+        return agent === undefined ? undefined : { ...botResource(bot, agent) };
+    }
+
+    /** Permanent deletion erases a bot's agents before its row, so a bot without one is leaving. */
+    async #listedBotResources(
+        ctx: Context,
+        bots: readonly BotRecord[],
+    ): Promise<Record<string, unknown>[]> {
+        const resources = await Promise.all(
+            bots.map(async (bot) => await this.#botResourceIfPresent(ctx, bot)),
+        );
+        return resources.filter((resource) => resource !== undefined);
     }
 
     async #agentsForProject(
@@ -11043,7 +11075,7 @@ export class ApiModule implements AgentModule {
             onboarding: await this.#onboarding(ctx, projects.length > 0),
             cloud: this.#cloud.status(ctx),
             happyIntegration: await this.#happy.integration(ctx),
-            bots: await Promise.all(bots.map(async (bot) => await this.#botResource(ctx, bot))),
+            bots: await this.#listedBotResources(ctx, bots),
             projects: projectResources.map((resource) => resource.project),
             workspaces: [
                 ...projectResources.map((resource) => resource.workspace),
@@ -11089,7 +11121,7 @@ export class ApiModule implements AgentModule {
             tasks.listForMember(ctx, member),
         ]);
         return {
-            tasks: await Promise.all(all.map(async (task) => await this.#taskResource(ctx, task))),
+            tasks: await this.#listedTaskResources(ctx, all),
             taskMemberships: await Promise.all(
                 joined.map(
                     async ({ task, membership }) =>

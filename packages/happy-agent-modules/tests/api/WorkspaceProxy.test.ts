@@ -1,3 +1,4 @@
+import { listenPrivateProxy } from "./listenPrivateProxy.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -176,21 +177,22 @@ async function statusOf(port: number, headers: Record<string, string>): Promise<
     });
 }
 
-it("shares one admitted TCP hop with every front door, beside its private Unix socket", async () => {
+it("shares one admitted TCP hop with every front door, beside its private listener", async () => {
     const proxy = new WorkspaceProxy();
     const directory = await mkdtemp(join(tmpdir(), "happy-proxy-"));
-    const socketPath = join(directory, "p.sock");
+    const marker = join(directory, "private");
     const target = createServer((_incoming, response) => response.end("ok"));
     target.listen(0, "127.0.0.1");
     await once(target, "listening");
     const address = target.address();
     if (address === null || typeof address === "string") throw new Error("Missing fixture port.");
-    const call = async (via: { socketPath: string } | { port: number }, authorization?: string) =>
+    const call = async (via: { port: number }, authorization?: string) =>
         await new Promise<number>((resolve, reject) => {
             const outgoing = request(
                 {
                     agent: false,
-                    ...("socketPath" in via ? via : { hostname: "127.0.0.1", port: via.port }),
+                    hostname: "127.0.0.1",
+                    port: via.port,
                     path: `http://127.0.0.1:${address.port}/`,
                     headers: {
                         ...(authorization === undefined
@@ -210,11 +212,11 @@ it("shares one admitted TCP hop with every front door, beside its private Unix s
             outgoing.end();
         });
     try {
-        await proxy.listen(socketPath);
+        const privateListener = await listenPrivateProxy(proxy, marker);
         const first = await proxy.listenTcp();
         await expect(proxy.listenTcp()).resolves.toEqual(first);
         // The owner-only Unix socket needs no credential; loopback TCP always does.
-        expect(await call({ socketPath })).toBe(200);
+        expect(await call(privateListener)).toBe(200);
         expect(await call({ port: first.port })).toBe(407);
         expect(await call({ port: first.port }, first.authorization)).toBe(200);
     } finally {

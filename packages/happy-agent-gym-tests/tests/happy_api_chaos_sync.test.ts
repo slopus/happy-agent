@@ -2,7 +2,7 @@ import {
     clientFrameEvent,
     createAgentGym,
     createPublicStateBarrier,
-    createUnixSocketFetch,
+    createGymFetch,
     DeterministicRandom,
     generateChaosSchedule,
     HappyAgentEventStream,
@@ -1076,7 +1076,7 @@ function makeClients(gym: AgentGym): PublicClient[] {
         () =>
             new constructor({
                 endpoint: gym.client.endpoint,
-                fetch: createUnixSocketFetch(gym.socketPath),
+                fetch: createGymFetch(gym.httpUrl),
                 token: gym.token,
             }),
     );

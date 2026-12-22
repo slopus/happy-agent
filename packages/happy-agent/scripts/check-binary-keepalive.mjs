@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Agent, request } from "node:http";
 
 /** Exercise the deployed listener, not just a client's keepAlive option. */
-export async function checkBinaryKeepAlive(target, token) {
+export async function checkBinaryKeepAlive(target, token, mode = "standalone") {
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     const sockets = new Set();
     try {
@@ -10,13 +10,18 @@ export async function checkBinaryKeepAlive(target, token) {
             { method: "GET", path: "/v0/health", status: 200 },
             { method: "GET", path: "/v0/health", status: 401, token: "invalid" },
             { method: "GET", path: "/v0/keepalive-unknown", status: 404 },
-            { method: "POST", path: "/v0/cloud/auth/start", body: "{}", status: 400 },
+            {
+                method: "POST",
+                path: "/v0/cloud/auth/start",
+                body: "{}",
+                status: mode === "team" ? 501 : 400,
+            },
             { method: "GET", path: "/v0/health", status: 200 },
         ]) {
             await new Promise((resolve, reject) => {
                 const call = request({
                     agent,
-                    ...(typeof target === "string" ? { socketPath: target } : target),
+                    ...target,
                     method: probe.method,
                     path: probe.path,
                     headers: {

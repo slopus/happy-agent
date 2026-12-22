@@ -3,19 +3,19 @@
 The Happy agent gym is the end-to-end harness for `@slopus/happy-agent`. It starts the real daemon
 on a throwaway Happy installation, serves it a scripted model, and gives the agent an emulated
 machine instead of this computer. A scenario then drives it through
-`@slopus/happy-agent-client` over the daemon's own Unix socket.
+`@slopus/happy-agent-client` over a private, authenticated loopback TCP listener on an OS-assigned port.
 
 ## What is real and what is not
 
-| Part                                | Behavior in the gym                                    |
-| ----------------------------------- | ------------------------------------------------------ |
-| Daemon, socket, token, `/v0` routes | Real                                                   |
-| Agent loop, turns, steering, abort  | Real                                                   |
-| Every module and its tools          | Real                                                   |
-| Permissions and the auto reviewer   | Real                                                   |
-| Databases and durable events        | Real SQLite, in a temporary folder                     |
-| Model inference                     | Scripted in process                                    |
-| The machine the agent works on      | just-bash, mounted over the gym's own workspace folder |
+| Part                                      | Behavior in the gym                                    |
+| ----------------------------------------- | ------------------------------------------------------ |
+| Daemon, TCP listener, token, `/v0` routes | Real                                                   |
+| Agent loop, turns, steering, abort        | Real                                                   |
+| Every module and its tools                | Real                                                   |
+| Permissions and the auto reviewer         | Real                                                   |
+| Databases and durable events              | Real SQLite, in a temporary folder                     |
+| Model inference                           | Scripted in process                                    |
+| The machine the agent works on            | just-bash, mounted over the gym's own workspace folder |
 
 Only two things are substituted. The model is scripted, because a test cannot depend on a live
 provider. The machine is emulated, because a test must not run commands on the computer running it:
@@ -54,9 +54,9 @@ pnpm --filter @slopus/happy-agent-gym test tests/agent_answers_a_user_message.te
 The scenarios that must also pass under Node live in
 [`@slopus/happy-agent-gym-tests`](../happy-agent-gym-tests/README.md#the-node-lane).
 
-On a deeply nested checkout, set `HAPPY_AGENT_GYM_SCRATCH_DIRECTORY` to a shorter ignored
-directory inside the checkout. The default remains `.local`; socket-length checks and fixture
-isolation are unchanged. For example, an ignored `.g` directory saves four socket-path bytes.
+The test launcher creates a private per-run directory under `.local`. Set
+`HAPPY_AGENT_GYM_SCRATCH_DIRECTORY` to select another ignored disk-backed directory inside the checkout.
+Each daemon binds `127.0.0.1` on a port assigned by the OS. The gym reuses the endpoint on restart.
 
 ## Basic scenario
 
@@ -88,7 +88,7 @@ describe("the agent answers a user message", () => {
 });
 ```
 
-Register the gym for disposal immediately after creating it. A leaked gym leaves a daemon, a socket
+Register the gym for disposal immediately after creating it. A leaked gym leaves a daemon, a TCP listener
 and a database behind, and the next scenario pays for it.
 
 ## `createAgentGym` options
@@ -128,7 +128,7 @@ Team-mode scenarios configure the real JWT verifier in `config` and supply `team
 name }` with a test-issued token. The gym uses the daemon's actual TCP endpoint and ordinary
 profile onboarding before registering its workspace; it never creates users directly or bypasses
 authentication. Bind test deployments to `host = "127.0.0.1"`, `port = 0`. Typed API and SSE
-helpers work normally. Raw Unix-socket probes remain standalone-only. Team fixtures never need
+helpers work normally. Team fixtures never need
 external credentials or an identity-provider network request when using a test-owned public key.
 
 ## Scripting the model
@@ -294,7 +294,7 @@ for a newer release's migration ledger.
 ## Runners
 
 `gym.startRunner({ home, token })` starts the real `happy-agent runner` process from the built
-`@slopus/happy-agent` and points it at the daemon's socket. Configure the runner first, and place
+`@slopus/happy-agent` and points it at the daemon's private HTTP endpoint. Configure the runner first, and place
 its home inside the gym's directory:
 
 ```ts
@@ -360,8 +360,9 @@ results and prints warnings for what got slower; it never fails.
 
 ```sh
 cd packages/happy-agent-gym
-PERF_OUT=/tmp/head.json node --import tsx perf/ciBench.ts
-node --import tsx perf/ciCompare.ts /tmp/base.json /tmp/head.json
+mkdir -p ../../.local
+PERF_OUT=../../.local/head.json node --import tsx perf/ciBench.ts
+node --import tsx perf/ciCompare.ts ../../.local/base.json ../../.local/head.json
 ```
 
 There is no CI workflow for it; run both locally on a base and a head checkout to compare.

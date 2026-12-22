@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { createAgentGym, createUnixSocketFetch, type AgentGym } from "@slopus/happy-agent-gym";
+import { createAgentGym, createGymFetch, type AgentGym } from "@slopus/happy-agent-gym";
 import { afterEach, describe, expect, it } from "vitest";
 import { surfaceTeamClients } from "./support/surfaceTeamClients.js";
 
@@ -123,7 +123,7 @@ describe("Surface chats are shared lazy conversations", () => {
         await expect(client.ensureSurfaceChat("todo")).rejects.toMatchObject({ status: 404 });
         const document = (await client.createSurface({ type: "system_monitor", name: "Plan" }))
             .surface;
-        const invalid = await createUnixSocketFetch(gym.socketPath)(
+        const invalid = await createGymFetch(gym.httpUrl)(
             new URL(`v0/surfaces/${document.id}/chat`, client.endpoint),
             {
                 method: "POST",

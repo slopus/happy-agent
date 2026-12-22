@@ -1,3 +1,4 @@
+import { listenForPluginTests, testHostToken } from "./pluginHttpTarget.js";
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
@@ -239,20 +240,16 @@ type TestComputeInstance =
           state: "stopped";
       });
 
-/** Starts an in-memory, Unix-socket Happy host for plugin tests and local authoring. */
+/** Starts an in-memory loopback Happy host for plugin tests and local authoring. */
 export async function createHappyPluginTestHost(
     seed: HappyPluginTestSeed = {},
     options: CreateHappyPluginTestHostOptions = {},
 ): Promise<HappyPluginTestHost> {
     Value.Assert(happyPluginTestSeedSchema, seed);
-    // macOS caps Unix socket paths near 104 bytes. The OS temp root plus this deliberately short
-    // generated name keeps the authenticated socket well below that limit without touching the
-    // plugin's authored source folder.
     const root = await realpath(await mkdtemp(join(options.temporaryDirectory ?? tmpdir(), "hp-")));
-    const socketPath = join(root, "h.sock");
     const pluginDirectory = join(root, "data");
     await mkdir(pluginDirectory, { mode: 0o700, recursive: true });
-    const token = randomBytes(24).toString("base64url");
+    const token = testHostToken();
     const projects: HappyProject[] = structuredClone(seed.projects ?? []);
     const workspaces: HappyWorkspace[] = structuredClone(seed.workspaces ?? []);
     const sessions: HappySession[] = structuredClone(seed.sessions ?? []);
@@ -1563,14 +1560,9 @@ export async function createHappyPluginTestHost(
         });
     });
 
+    let socketPath: string;
     try {
-        await new Promise<void>((resolve, reject) => {
-            server.once("error", reject);
-            server.listen(socketPath, () => {
-                server.off("error", reject);
-                resolve();
-            });
-        });
+        socketPath = await listenForPluginTests(server);
     } catch (error) {
         await rm(root, { force: true, recursive: true });
         throw error;

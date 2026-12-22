@@ -50,13 +50,13 @@
         "access": "public"
     },
     "scripts": {
-        "build": "node --eval \"import('node:fs/promises').then(({ rm }) => rm('dist', { force: true, recursive: true }))\" && tsc -p tsconfig.build.json && node --eval \"import('node:fs/promises').then(({ cp }) => cp('sources/auto/prompts', 'dist/auto/prompts', { recursive: true }))\" && node --eval \"import('node:fs/promises').then(({ cp }) => cp('sources/bots/assets', 'dist/bots/assets', { recursive: true }))\" && pnpm build:menu-bar",
+        "build": "pnpm --filter @slopus/happy-agent-client build && node --eval \"import('node:fs/promises').then(({ rm }) => rm('dist', { force: true, recursive: true }))\" && tsc -p tsconfig.build.json && node --eval \"import('node:fs/promises').then(({ cp }) => cp('sources/auto/prompts', 'dist/auto/prompts', { recursive: true }))\" && node --eval \"import('node:fs/promises').then(({ cp }) => cp('sources/bots/assets', 'dist/bots/assets', { recursive: true }))\" && pnpm build:menu-bar",
         "build:menu-bar": "node scripts/build-menu-bar.mjs",
         "check": "tsc --noEmit",
         "eval:auto-review": "HAPPY_AGENT_AUTO_REVIEW_EVAL=1 vitest run --config vitest.live.config.ts tests/auto/autoReviewPrompt.live.test.ts",
-        "test": "vitest run --passWithNoTests",
-        "test:live:happy-server": "vitest run --config vitest.live.config.ts tests/runtime/happyMobileMultiplex.live.test.ts",
-        "test:live:workos-staging": "vitest run --config vitest.live.config.ts tests/cloud/CloudStaging.live.test.ts"
+        "test": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --passWithNoTests",
+        "test:live:happy-server": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --config vitest.live.config.ts tests/runtime/happyMobileMultiplex.live.test.ts",
+        "test:live:workos-staging": "node --import tsx ../../scripts/runWithTestScratch.ts node node_modules/vitest/vitest.mjs run --config vitest.live.config.ts tests/cloud/CloudStaging.live.test.ts"
     },
     "dependencies": {
         "@blocknote/core": "0.51.4",
@@ -77,9 +77,9 @@
         "@sinclair/typebox": "^0.34.49",
         "@slopus/ghostty-wasm": "1.3.6",
         "@slopus/ghostty-web": "0.1.3",
-        "@slopus/happy-agent-client": "0.0.189",
+        "@slopus/happy-agent-client": "workspace:*",
         "@slopus/happy-agent-compute": "npm:@slopus/happy-agent-compute@0.1.30",
-        "@slopus/happy-providers": "0.0.74",
+        "@slopus/happy-providers": "0.0.75",
         "@steve.kite/stdlib": "0.0.12",
         "@workos-inc/node": "^10.10.0",
         "drizzle-orm": "^0.45.2",

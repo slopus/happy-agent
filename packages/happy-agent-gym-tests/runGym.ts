@@ -1,4 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
+import {
+    spawnHidden as spawn,
+    spawnSyncHidden as spawnSync,
+} from "../happy-agent/sources/utils/hiddenChildProcess.js";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

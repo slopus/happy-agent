@@ -1,48 +1,44 @@
-/**
- * Stands in for the Tailcat carrier between a daemon and a remote one on the same machine: it
- * accepts on one Unix socket, connects each client to the remote daemon's socket, and holds every
- * chunk for half the round trip in each direction, so a remote answers as late as one across a
- * network would. Order is kept: each direction releases its chunks in the order they arrived.
- *
- * Usage: node --import tsx perf/latencyRelay.ts <listen socket> <remote socket> <round trip ms>
- */
-import { rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
+import { once } from "node:events";
+import { loopbackAddress } from "./endpoint.js";
 
-const [listenPath, remotePath, roundTrip] = process.argv.slice(2);
-if (listenPath === undefined || remotePath === undefined || roundTrip === undefined) {
-    throw new Error("Usage: latencyRelay.ts <listen socket> <remote socket> <round trip ms>");
-}
-const oneWayMs = Number(roundTrip) / 2;
+/** Simulate latency between two loopback daemons, preserving byte order in both directions. */
+export async function startLatencyRelay(remoteUrl: string, roundTripMs: number) {
+    const target = loopbackAddress(remoteUrl);
+    const oneWayMs = roundTripMs / 2;
+    /** Copies `from` into `to` with the one-way delay, ending and destroying `to` with it. */
+    function delayed(from: Socket, to: Socket): void {
+        from.on("data", (chunk: Buffer) => setTimeout(() => to.write(chunk), oneWayMs));
+        from.once("end", () => setTimeout(() => to.end(), oneWayMs));
+        from.once("close", () => setTimeout(() => to.destroy(), oneWayMs));
+        from.on("error", () => undefined);
+    }
 
-/** Copies `from` into `to` with the one-way delay, ending and destroying `to` with it. */
-function delayed(from: Socket, to: Socket): void {
-    from.on("data", (chunk: Buffer) => setTimeout(() => to.write(chunk), oneWayMs));
-    from.once("end", () => setTimeout(() => to.end(), oneWayMs));
-    from.once("close", () => setTimeout(() => to.destroy(), oneWayMs));
-    from.on("error", () => undefined);
-}
-
-await rm(listenPath, { force: true });
-/** Every socket still open, so stopping need not wait for clients that keep theirs alive. */
-const open = new Set<Socket>();
-const track = (socket: Socket): void => {
-    open.add(socket);
-    socket.once("close", () => open.delete(socket));
-};
-const server = createServer((client) => {
-    const remote = connect(remotePath);
-    track(client);
-    track(remote);
-    delayed(client, remote);
-    delayed(remote, client);
-});
-server.listen(listenPath, () =>
-    console.log(`latency relay ${listenPath} → ${remotePath}, ${roundTrip} ms`),
-);
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
-        server.close(() => process.exit(0));
-        for (const socket of open) socket.destroy();
+    /** Every socket still open, so stopping need not wait for clients that keep theirs alive. */
+    const open = new Set<Socket>();
+    const track = (socket: Socket): void => {
+        open.add(socket);
+        socket.once("close", () => open.delete(socket));
+    };
+    const server = createServer((client) => {
+        const remote = connect(target);
+        track(client);
+        track(remote);
+        delayed(client, remote);
+        delayed(remote, client);
     });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string")
+        throw new Error("The relay did not bind TCP.");
+    return {
+        carrier: `http://127.0.0.1:${address.port}`,
+        async close() {
+            const closed = once(server, "close");
+            server.close();
+            for (const socket of open) socket.destroy();
+            await closed;
+        },
+    };
 }

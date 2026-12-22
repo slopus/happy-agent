@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawnHidden as spawn } from "../../happy-agent/sources/utils/hiddenChildProcess.js";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -14,35 +15,25 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
  * listener that is not Happy Agent running and fail at once, without writing a token beside it.
  *
  * The real CLI, crash supervisor, and daemon run as separate processes in a throwaway Happy home.
- * The executable is `HAPPY_AGENT_RELOAD_GYM_BINARY` when set, else the locally compiled binary
- * (`pnpm --filter @slopus/happy-agent build:bun`) when present. Otherwise a private copy of Bun
- * named `happy-agent-gym` runs the built CLI, giving the real kernel identity checks a test-owned
- * executable without adding source-mode recognition to production.
+ * The built CLI, supervisor and daemon share a test-only loopback transport entry.
  */
-const PACKAGE = resolve(import.meta.dirname, "../../happy-agent");
-const COMPILED = join(PACKAGE, "dist", "bin", `happy-agent-${process.platform}-${process.arch}`);
-let COMMAND: readonly string[] =
-    process.env.HAPPY_AGENT_RELOAD_GYM_BINARY !== undefined
-        ? [resolve(process.env.HAPPY_AGENT_RELOAD_GYM_BINARY)]
-        : existsSync(COMPILED)
-          ? [COMPILED]
-          : [];
+const ENTRY = resolve(import.meta.dirname, "../fixtures/tcpCli.mjs");
+let COMMAND: readonly string[] = [];
 
 let launcherDirectory: string | undefined;
 beforeAll(async () => {
-    if (process.platform === "win32" || COMMAND.length > 0) return;
+    if (process.platform === "win32") return;
     launcherDirectory = join(
-        PACKAGE,
+        resolve(import.meta.dirname, "../../happy-agent"),
         "..",
         "..",
         ".local",
         `takeover-launcher-${String(process.pid)}`,
     );
     await mkdir(launcherDirectory, { recursive: true });
-    const entry = join(PACKAGE, "dist", "cli.js");
     const executable = join(launcherDirectory, "happy-agent-gym");
     await copyFile(process.execPath, executable);
-    COMMAND = [executable, entry];
+    COMMAND = [executable, ENTRY];
 }, 60_000);
 
 afterAll(async () => {
@@ -103,7 +94,7 @@ describe.skipIf(process.platform === "win32")("happy-agent start on a socket it 
     it("leaves a listener that is not Happy Agent running and fails at once", async () => {
         const world = await installation();
         await mkdir(world.agentDirectory, { recursive: true, mode: 0o700 });
-        const foreign = await listenOn(world.socketPath);
+        const foreign = await listenOn(world.agentDirectory);
         cleanups.push(async () => {
             foreign.kill("SIGKILL");
         });
@@ -124,19 +115,25 @@ describe.skipIf(process.platform === "win32")("happy-agent start on a socket it 
 });
 
 /** A process that is not Happy Agent, listening on the daemon socket. */
-async function listenOn(socketPath: string): Promise<ChildProcess> {
+async function listenOn(agentDirectory: string): Promise<ChildProcess> {
     const child = spawn(
         process.execPath,
         [
             "-e",
-            `require("node:net").createServer((socket) => socket.end()).listen(${JSON.stringify(socketPath)}, () => console.log("listening"))`,
+            `const server = require("node:net").createServer((socket) => socket.end());
+             server.listen(0, "127.0.0.1", () => console.log(server.address().port))`,
         ],
         { stdio: ["ignore", "pipe", "inherit"] },
     );
-    await new Promise<void>((done, fail) => {
-        child.stdout!.once("data", () => done());
+    const port = await new Promise<number>((done, fail) => {
+        child.stdout!.once("data", (bytes) => done(Number(bytes)));
         child.once("exit", (code) => fail(new Error(`The listener exited with ${String(code)}.`)));
     });
+    await writeFile(
+        join(agentDirectory, "test-listener.json"),
+        JSON.stringify({ port, pid: child.pid }),
+        { mode: 0o600 },
+    );
     return child;
 }
 

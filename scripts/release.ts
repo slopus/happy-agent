@@ -23,14 +23,12 @@ const VERSION_BUMPS = new Set([
 const SEMANTIC_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const USAGE = `Usage:
   pnpm release happy-agent-base <version>
-  pnpm release happy-agent-client <version>
   pnpm release happy-agent-compute <version>
   pnpm release happy-plugins <version>
   pnpm release happy-providers <version>
 
 Examples:
   pnpm release happy-agent-base patch
-  pnpm release happy-agent-client patch
   pnpm release happy-agent-compute patch
   pnpm release happy-plugins patch
   pnpm release happy-providers patch`;
@@ -43,7 +41,6 @@ async function release(): Promise<void> {
     }
     const explicitPackage =
         arguments_[0] === "happy-agent-base" ||
-        arguments_[0] === "happy-agent-client" ||
         arguments_[0] === "happy-agent-compute" ||
         arguments_[0] === "happy-plugins" ||
         arguments_[0] === "happy-providers";
@@ -110,9 +107,7 @@ async function release(): Promise<void> {
         console.log(`Resuming the local ${releaseTag} release commit.`);
     }
     if (
-        (releasePackage.key === "happy-agent-base" ||
-            releasePackage.key === "happy-agent-client" ||
-            releasePackage.key === "happy-providers") &&
+        (releasePackage.key === "happy-agent-base" || releasePackage.key === "happy-providers") &&
         !retryingRelease
     ) {
         const initialRelease =

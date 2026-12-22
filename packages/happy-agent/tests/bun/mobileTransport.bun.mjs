@@ -1,3 +1,4 @@
+import { loopbackTestPort } from "../../../../scripts/loopbackTestPort.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { once } from "node:events";
@@ -104,8 +105,8 @@ for (const mode of ["standalone", "team"]) {
     describe(`the mobile transport on Bun (${mode})`, () => {
         const port = mode === "standalone" ? 24_881 : 24_882;
         // The configured port is only the number in the QR code; the fake Tailcat answers here.
-        const tailnetPort = port + 100;
-        const phone = `http://127.0.0.1:${String(tailnetPort)}`;
+        let tailnetPort;
+        let phone;
         let gym;
         let paired;
         let workspaceId;
@@ -128,17 +129,20 @@ for (const mode of ["standalone", "team"]) {
             expect(started).toMatchObject({ status: "open", pairing: { status: "waiting" } });
             expect(parseQr(started.pairing.qr)).toMatchObject({ a: FAKE_ADDRESS, p: port });
             const session = await startPhonePairing(started.pairing.qr, httpPhoneTransport(phone));
-            const confirming = session.confirm();
-            await gym.waitUntil(async () => {
-                const current = (await gym.client.getMobileConnector()).mobileConnector;
-                return current.pairing?.mobileConfirmed === true ? current : undefined;
-            }, "the phone to confirm the emoji");
-            await gym.client.confirmMobilePairing(started.pairing.id);
-            return await confirming;
+            // Older desktop clients may still call confirm while verifying. Only the phone's
+            // MAC completes the handshake and creates a device.
+            const legacy = await gym.client.confirmMobilePairing(started.pairing.id);
+            expect(legacy.mobileConnector.pairing.status).toBe("verifying");
+            const device = await session.confirm();
+            const completed = (await gym.client.getMobileConnector()).mobileConnector;
+            expect(completed.pairing).toMatchObject({ status: "completed", mobileConfirmed: true });
+            return device;
         };
 
         beforeAll(async () => {
             const team = mode === "team" ? teamConfig() : undefined;
+            tailnetPort = await loopbackTestPort();
+            phone = `http://127.0.0.1:${String(tailnetPort)}`;
             process.env.FAKE_TAILCAT_TAILNET_PORT = String(tailnetPort);
             gym = await createAgentGym({
                 config: `[feature.mobile_connector]\nport = ${String(port)}\n${team?.config ?? ""}`,

@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { spawnHidden as spawn } from "../../sources/utils/hiddenChildProcess.ts";
+import { createHostCompute } from "@slopus/happy-agent-compute";
+import { createRootContext } from "@steve.kite/stdlib";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +15,7 @@ afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-const ctx = { log: { warn: () => undefined, error: () => undefined, debug: () => undefined } };
+const ctx = createRootContext().named("bun-bridge");
 
 /** The client's side of one bridge WebSocket, as the server would present it. */
 function fakeWebSocket() {
@@ -52,7 +54,9 @@ test("Bun runs a port bridge's paused listener, owner check, and relay", async (
         opened: (listener) => ({ id: "bridgefixture", port: listener }),
         ended: (ending) => ended.push(ending.reason),
     });
-    const listener = await session.listen(0);
+    const machine = createHostCompute({ ctx, cwd: tmpdir() });
+    cleanups.push(() => machine.dispose(ctx));
+    const listener = await session.listen(machine, 0);
     cleanups.push(() =>
         session.end({ reason: "daemon_shutdown", code: 1001, message: "Shutting down." }),
     );

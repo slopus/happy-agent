@@ -2,7 +2,7 @@ import { createRootContext } from "@steve.kite/stdlib";
 import { createHostCompute, allowEverything } from "../../dist/index.js";
 
 async function main() {
-    const [cwd, privateDirectory, id, cgroupParent] = process.argv.slice(2);
+    const [cwd, privateDirectory, id, port, cgroupParent] = process.argv.slice(2);
     const ctx = createRootContext().named("service-controller-crash-fixture");
     const compute = createHostCompute({
         ctx,
@@ -14,7 +14,7 @@ async function main() {
         execution: { id, directory: `${privateDirectory}/${id}` },
         command: "printf workload-ready; exec sleep 60",
         cwd: ".",
-        port: 4187,
+        port: Number(port),
         tty: false,
         permissions: allowEverything(),
         sandbox: {

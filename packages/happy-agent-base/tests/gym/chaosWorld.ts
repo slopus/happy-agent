@@ -189,7 +189,14 @@ export async function runProcess(
             compacted,
         };
     } catch (error: unknown) {
-        if (!isCrash(error) && !persistence.crashed) throw error;
+        if (!isCrash(error) || !persistence.crashed) throw error;
+        // An interruption can start work while messages are still being queued. A later
+        // send can hit the crash before the usual wait above, leaving that work unsettled.
+        try {
+            await agent.waitForIdle();
+        } catch (pendingError: unknown) {
+            if (!isCrash(pendingError)) throw pendingError;
+        }
         return {
             crashed: true,
             queued,

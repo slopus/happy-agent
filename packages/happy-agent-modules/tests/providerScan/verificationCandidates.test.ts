@@ -10,7 +10,11 @@ describe("verificationCandidates", () => {
     it("orders a provider's models cheapest first and never offers Fable", () => {
         const models = [
             "anthropic/fable-5-2",
+            "anthropic/opus-5-6",
+            "claude-code/claude-opus-5-6",
             "anthropic/opus-5-5",
+            "anthropic/sonnet-5-6",
+            "claude-code/claude-sonnet-5-6",
             "anthropic/sonnet-5-5",
             "anthropic/haiku-5-5",
             "anthropic/fable-5-1",
@@ -24,8 +28,12 @@ describe("verificationCandidates", () => {
 
         expect(candidates.map(({ id }) => id)).toEqual([
             "anthropic/haiku-5-5",
+            "anthropic/sonnet-5-6",
+            "claude-code/claude-sonnet-5-6",
             "anthropic/sonnet-5-5",
             "anthropic/sonnet-5",
+            "anthropic/opus-5-6",
+            "claude-code/claude-opus-5-6",
             "anthropic/opus-5-5",
             "anthropic/opus-5",
         ]);

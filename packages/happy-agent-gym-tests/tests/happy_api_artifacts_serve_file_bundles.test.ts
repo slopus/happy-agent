@@ -24,8 +24,8 @@ async function send(
 ): Promise<{ status: number; headers: IncomingHttpHeaders; bytes: Buffer }> {
     return await new Promise((resolve, reject) => {
         const call = httpRequest(
+            gym.httpUrl,
             {
-                socketPath: gym.socketPath,
                 path,
                 method: options.method ?? "GET",
                 headers: {
@@ -108,6 +108,7 @@ describe("artifact file bundles over the API", () => {
             background: null,
             display: null,
             cover: null,
+            image: null,
             summary: null,
             live: null,
             source: null,

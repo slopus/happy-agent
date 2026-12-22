@@ -111,6 +111,8 @@ describe("one artifact's data store", () => {
         expect((await store.changes(undefined, "b/", 5)).changes).toHaveLength(2);
     });
 
+    // Filling the store writes 64 MiB with a full sync per write, which outlasts the default
+    // deadline on a disk the rest of the suite is also writing to.
     it("refuses new keys once the store is full but still lets values shrink", async () => {
         const { store } = await open();
         const big = "x".repeat(200 * 1024);
@@ -130,5 +132,5 @@ describe("one artifact's data store", () => {
         await store.write(set("k0", "small"), USER, undefined, undefined, Date.now());
         await store.write({ kind: "delete", key: "k1" }, USER, undefined, undefined, Date.now());
         await store.write(set("overflow", big), USER, undefined, undefined, Date.now());
-    });
+    }, 30_000);
 });

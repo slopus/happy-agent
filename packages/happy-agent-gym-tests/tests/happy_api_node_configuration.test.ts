@@ -232,7 +232,7 @@ describe("node display configuration through the public API", () => {
             status: 404,
             code: "not_found",
         });
-        const unauthorized = new GymHttpClient({ socketPath: gym.socketPath, token: "wrong" });
+        const unauthorized = new GymHttpClient({ httpUrl: gym.httpUrl, token: "wrong" });
         expect(await unauthorized.get("/v0/node/avatar")).toMatchObject({ status: 401 });
         const cursor = (await gym.client.getEvents({ limit: 1 })).latestCursor;
         await gym.send(`Set this daemon's avatar from ${path}.`, sendOptions);

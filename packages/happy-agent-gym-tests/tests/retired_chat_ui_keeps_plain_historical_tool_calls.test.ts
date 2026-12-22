@@ -54,7 +54,10 @@ it("retires chat UI while retaining completed historical calls across restart", 
     await gym.restart({
         whileStopped: async () =>
             await runGymSql(gym.happyHome, [
-                `UPDATE happy_agent_module_history SET message_json = json_set(message_json, '$.blocks', json('${encoded}')) WHERE record_id = '${assistant!.id}'`,
+                `UPDATE happy_agent_module_history
+                 SET message_json = json_set(message_json, '$.blocks', json('${encoded}')),
+                     text_characters = 0, tool_calls = ${calls.length}, tool_results = ${calls.length}, search_text = ''
+                 WHERE record_id = '${assistant!.id}'`,
             ]),
     });
 
