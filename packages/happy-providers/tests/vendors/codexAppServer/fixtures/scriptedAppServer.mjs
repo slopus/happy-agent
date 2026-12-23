@@ -4,12 +4,18 @@
 // prompt naming "asks" starts a subagent whose thread asks before a command and before a Happy
 // tool call, as Codex 0.160.1 does, and the turn's message reports the replies it got. The
 // message of a prompt naming "params" is the thread/start and turn/start parameters it received.
+// `model/list` answers with the models in SCRIPTED_CODEX_MODELS (JSON), in Codex 0.171.0's shape,
+// and every turn/start is appended to the file SCRIPTED_CODEX_LOG names. With
+// SCRIPTED_CODEX_MODELS_FAIL_FIRST=1 the first model/list is refused. A resumed thread runs on the
+// model of the last turn in that log.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const replies = new Map();
 let nextRequest = 1;
 let threadStart;
+let modelListFailed = false;
 const ask = (method, params) =>
     new Promise((resolve) => {
         const id = `server-${nextRequest++}`;
@@ -30,9 +36,36 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
         case "thread/start":
             threadStart = message.params;
             return reply({ thread: { id: "t1" }, model: "m", reasoningEffort: null });
+        case "thread/resume": {
+            // Codex resumes a thread on the model its last turn ran on.
+            const turns =
+                process.env.SCRIPTED_CODEX_LOG !== undefined &&
+                existsSync(process.env.SCRIPTED_CODEX_LOG)
+                    ? readFileSync(process.env.SCRIPTED_CODEX_LOG, "utf8").trim().split("\n")
+                    : [];
+            const last = turns.length === 0 ? undefined : JSON.parse(turns.at(-1));
+            return reply({
+                thread: { id: message.params.threadId },
+                model: last?.model ?? "m",
+                reasoningEffort: last?.effort ?? null,
+            });
+        }
         case "model/list":
-            return reply({ data: [], nextCursor: null });
+            if (process.env.SCRIPTED_CODEX_MODELS_FAIL_FIRST === "1" && !modelListFailed) {
+                modelListFailed = true;
+                return send({ id: message.id, error: { message: "model catalog unavailable" } });
+            }
+            return reply({
+                data: JSON.parse(process.env.SCRIPTED_CODEX_MODELS ?? "[]"),
+                nextCursor: null,
+            });
         case "turn/start": {
+            if (process.env.SCRIPTED_CODEX_LOG !== undefined) {
+                appendFileSync(
+                    process.env.SCRIPTED_CODEX_LOG,
+                    `${JSON.stringify(message.params)}\n`,
+                );
+            }
             const text = message.params.input.map((item) => item.text ?? "").join("");
             reply({ turn: { id: "turn1" } });
             let delta = "partial";
