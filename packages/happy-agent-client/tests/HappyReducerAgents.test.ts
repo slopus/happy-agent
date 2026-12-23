@@ -50,6 +50,55 @@ const MODE_B: MessageMode = {
 };
 
 describe("HappyReducer agent synchronization", () => {
+    it("keeps a draft update that changes only the orchestration", async () => {
+        const harness = new AgentReducerHarness();
+        const reducer = new HappyReducer(harness.client);
+        reducer.agentVisible(AGENT_A);
+        reducer.start();
+        harness.connect();
+        await vi.waitFor(() => expect(harness.startedAgentIds).toEqual([AGENT_A]));
+        harness.completeBootstrap(
+            AGENT_A,
+            agentBootstrap(AGENT_A, {
+                agent: agent(AGENT_A, { parentAgentId: null, version: CURSOR_1 }),
+                processes: [],
+                subagents: [],
+            }),
+        );
+        await vi.waitFor(() => expect(reducer.getState().agents[AGENT_A]).toBeDefined());
+        harness.stream.push(
+            eventUpdate({
+                cursor: CURSOR_5,
+                occurredAt: 5,
+                payload: {
+                    agentId: AGENT_A,
+                    draft: { updatedAt: 20, value: { ...MODE_A, text: "Plan it" } },
+                },
+                type: "agent.draft.updated",
+            }),
+        );
+        harness.stream.push(
+            eventUpdate({
+                cursor: CURSOR_6,
+                occurredAt: 6,
+                payload: {
+                    agentId: AGENT_A,
+                    draft: {
+                        updatedAt: 20,
+                        value: { ...MODE_A, text: "Plan it", orchestration: "ultracode" },
+                    },
+                },
+                type: "agent.draft.updated",
+            }),
+        );
+
+        await vi.waitFor(() =>
+            expect(reducer.getState().agents[AGENT_A]?.draft.value?.orchestration).toBe(
+                "ultracode",
+            ),
+        );
+    });
+
     it("retains scheduled waits from bootstrap and replaces them on versioned updates", async () => {
         const harness = new AgentReducerHarness();
         const reducer = new HappyReducer(harness.client);
