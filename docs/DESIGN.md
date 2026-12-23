@@ -51,8 +51,10 @@ while scripts, data, or an outer product initialize.
 ### 1.2 The theme can change at any moment
 
 The resolved appearance can change at any moment because the operating system,
-the containing product, or the user changes between light and dark. The page
-must repaint without remounting or reloading.
+the containing product, or the user changes between light and dark, or picks a
+custom theme. A custom theme has a light or dark base and replaces any of the
+app's colours, so a page can meet a pink surface or an orange accent, not only
+the two schemes in §5. The page must repaint without remounting or reloading.
 
 This has one hard consequence:
 
@@ -124,6 +126,27 @@ padding. The components are `<happy-diff>`, `<happy-code>`, `<happy-files>`,
 one. In Happy Desktop, `<happy-diff>` and `<happy-code>` draw diffs and code
 with the same renderer and styling as the desktop's changed-file pane and code
 blocks, so use them rather than a hand-made `<pre>` or diff table.
+
+**Custom themes.** Happy Desktop hands the page the current theme's colours, so
+these variables follow a custom theme too:
+
+| Variable                                     | Theme colour                               |
+| -------------------------------------------- | ------------------------------------------ |
+| `--happy-text`                               | `text`                                     |
+| `--happy-muted`                              | `text-secondary`                           |
+| `--happy-faint`                              | `input-placeholder`                        |
+| `--happy-border`                             | `divider`                                  |
+| `--happy-surface`                            | `input-background`                         |
+| `--happy-accent`                             | `text-link`                                |
+| `--happy-added`, `--happy-removed`           | `git-added-text`, `git-removed-text`       |
+| `--happy-diff-added`, `--happy-diff-removed` | `diff-added-border`, `diff-removed-border` |
+
+The chart colours are the same under every theme of one base. On iOS and Android
+a page follows only the theme's base, light or dark: its variables keep the
+style sheet's own values for that scheme, not the custom colours. So never pair
+a variable with a fixed colour that suits only one theme, and never assume the
+accent is teal. A theme's chat colours (message bubbles, the channel background)
+and the phones' compose button are not given to pages; do not imitate them.
 
 The chat never draws an artifact inside a reply. It shows a card with the
 artifact's title, and the person opens the page beside the chat, on a page of
@@ -2262,6 +2285,10 @@ in **both** light and dark, at **three** container widths: **400**, **640**, and
 - [ ] No rule is keyed on `[data-theme]`.
 - [ ] Toggling between light and dark repaints the page with no reload, and
       every visible colour changes appropriately.
+- [ ] The page stays legible under a custom theme: with `--happy-host-text`,
+      `--happy-host-surface`, and `--happy-host-accent` set on `:root` to
+      colours unlike the defaults, an artifact page has no part left in the old
+      ones (§1.5).
 - [ ] A grep of the page's CSS and TSX finds **zero** hex, `rgb(`, `hsl(`, or
       named colours outside `var(…, fallback)` positions.
 - [ ] Opened standalone in a browser tab, the page is still legible
