@@ -40,6 +40,7 @@ import {
     isForeignAgentProvider,
     type ForeignAgentConfiguredProvider,
     type ForeignAgentPermissionAsker,
+    type ForeignAgentWaker,
 } from "./createForeignAgentProvider.js";
 import { foreignAgentModels } from "./foreignAgentModels.js";
 import { CredentialDiagnosticSources } from "./credentialDiagnosticSanitizer.js";
@@ -643,6 +644,7 @@ export function agentProviders(
     accountFailures?: ProviderAccountFailures,
     askHarnessPermission?: ForeignAgentPermissionAsker,
     readConfiguration: () => HappyAgentConfiguration = () => configuration,
+    wakeForeignAgent?: ForeignAgentWaker,
 ): AgentProviders {
     const providers = new AgentProviders();
     const retryLimit = configuration.values.settings.inferenceMaxRetries;
@@ -701,6 +703,7 @@ export function agentProviders(
                                   configuration.paths.agentHome,
                                   onAccountUsage,
                                   askHarnessPermission,
+                                  wakeForeignAgent,
                               )
                             : await createProvider(
                                   id,
