@@ -13,6 +13,11 @@ import { toolCallRequestBlockSchema } from "@slopus/happy-agent-client";
  * recent tool output, each under its own character budget, and the transcript is annotated when it
  * had to drop anything — including a marker whenever trusted user evidence did not fully survive.
  *
+ * A trusted answer to an interactive question is shown with the question it answers, because the
+ * answer alone is often a bare option label. Entries kept from before a compaction end with a
+ * `compaction` entry; they are shown only together with everything the person has said since, so an
+ * old answer never appears without a later limit that did not fit.
+ *
  * The v2 evidence archive classifies at the base hooks (where message provenance and the
  * human-owned portion of an interactive answer still exist) and stores entries in this exact
  * shape. This builder is the pure step that turns those entries — supplied as a message-shaped
@@ -119,6 +124,12 @@ interface TranscriptEntry {
     text: string;
     trustedUserEvidence: boolean;
     trustedUserEvidenceTruncated: boolean;
+    /** On a tool call, the call; on a trusted answer, the call that asked the question. */
+    callId?: string;
+    /** Set on a tool call too long to be shown whole. */
+    callTruncated?: boolean;
+    /** Marks where the entries kept from before a compaction end. */
+    compaction?: boolean;
 }
 
 export interface AutoPermissionTranscript {
@@ -136,9 +147,13 @@ export const AUTO_PERMISSION_USER_EVIDENCE_OMITTED =
 export function createAutoPermissionTranscript(
     messages: readonly AutoTranscriptMessage[],
 ): AutoPermissionTranscript {
+    const compaction = messages.findLastIndex((message) => message.role === "compaction");
+    if (compaction >= 0 && !hasCompleteUserEvidence(messages)) {
+        return createAutoPermissionTranscript(messages.slice(compaction + 1));
+    }
     const entries = collectEntries(messages);
-    const selected = new Set<number>();
-    let messageCharacters = selectTrustedUserEvidence(entries, selected);
+    const { selected, messageCharacters: evidenceCharacters } = selectUserEvidence(entries);
+    let messageCharacters = evidenceCharacters;
 
     const recentMessages = entries
         .filter(
@@ -184,6 +199,54 @@ export function createAutoPermissionTranscript(
     };
 }
 
+/**
+ * What a reviewer that has read up to `position` is shown next: everything since, after the question
+ * of any answer in it that was asked before. That question may have been left out of what the
+ * reviewer read, to stay within the budget, and the answer means nothing without it.
+ */
+export function transcriptMessagesSince(
+    messages: readonly AutoTranscriptMessage[],
+    position: number,
+): readonly AutoTranscriptMessage[] {
+    const since = messages.slice(position);
+    const answered = new Set(
+        collectEntries(since)
+            .filter((entry) => entry.trustedUserEvidence)
+            .map((entry) => entry.callId),
+    );
+    const questions = messages
+        .slice(0, position)
+        .filter((message) =>
+            message.blocks.some(
+                (block) =>
+                    block.type === "tool_call" && block.id !== undefined && answered.has(block.id),
+            ),
+        );
+    return [...questions, ...since];
+}
+
+/**
+ * Whether the transcript shows everything the person said, whole, and each answer with the whole
+ * question it answers.
+ */
+export function hasCompleteUserEvidence(messages: readonly AutoTranscriptMessage[]): boolean {
+    const entries = collectEntries(messages);
+    const { selected, complete } = selectUserEvidence(entries);
+    return (
+        complete &&
+        entries.every(
+            (entry) =>
+                !entry.trustedUserEvidence ||
+                (selected.has(entry.ordinal) && !entry.trustedUserEvidenceTruncated),
+        )
+    );
+}
+
+/** Whether one archived message is the person's own words, as the transcript classifies it. */
+export function isTrustedUserEvidence(message: AutoTranscriptMessage): boolean {
+    return collectEntries([message]).some((entry) => entry.trustedUserEvidence);
+}
+
 function collectEntries(messages: readonly AutoTranscriptMessage[]): TranscriptEntry[] {
     const entries: TranscriptEntry[] = [];
     for (const message of messages) {
@@ -210,6 +273,17 @@ function collectEntries(messages: readonly AutoTranscriptMessage[]): TranscriptE
                         trustedUserEvidence && rendered.length > MAX_ENTRY_CHARACTERS,
                 });
             }
+            continue;
+        }
+        if (message.role === "compaction") {
+            entries.push({
+                category: "message",
+                ordinal: entries.length,
+                text: `Context note:\n${renderContent(message.blocks, "[Image]")}`,
+                trustedUserEvidence: false,
+                trustedUserEvidenceTruncated: false,
+                compaction: true,
+            });
             continue;
         }
         if (message.role === "error") {
@@ -252,14 +326,19 @@ function collectEntries(messages: readonly AutoTranscriptMessage[]): TranscriptE
                 continue;
             }
             if (block.type === "tool_call" || block.type === "tool_call_request") {
+                const callText = `Assistant tool call (${block.name}):\n${safeJson(block.arguments)}`;
                 entries.push({
                     category: "message",
                     ordinal: entries.length,
-                    text: truncateEntry(
-                        `Assistant tool call (${block.name}):\n${safeJson(block.arguments)}`,
-                    ),
+                    text: truncateEntry(callText),
                     trustedUserEvidence: false,
                     trustedUserEvidenceTruncated: false,
+                    ...(block.type === "tool_call" && block.id !== undefined
+                        ? {
+                              callId: block.id,
+                              callTruncated: callText.length > MAX_ENTRY_CHARACTERS,
+                          }
+                        : {}),
                 });
                 continue;
             }
@@ -279,6 +358,9 @@ function collectEntries(messages: readonly AutoTranscriptMessage[]): TranscriptE
                 trustedUserEvidence,
                 trustedUserEvidenceTruncated:
                     trustedUserEvidence && entryText.length > MAX_ENTRY_CHARACTERS,
+                ...(trustedUserEvidence && block.toolCallId !== undefined
+                    ? { callId: block.toolCallId }
+                    : {}),
             });
         }
     }
@@ -335,6 +417,39 @@ function safeJson(value: unknown): string {
     } catch {
         return String(value);
     }
+}
+
+/**
+ * Select the person's own words first, then what they need to be read correctly: the question each
+ * selected answer answers, and the note where a compaction cut the conversation.
+ */
+function selectUserEvidence(entries: readonly TranscriptEntry[]): {
+    selected: Set<number>;
+    messageCharacters: number;
+    complete: boolean;
+} {
+    const selected = new Set<number>();
+    let messageCharacters = selectTrustedUserEvidence(entries, selected);
+    const answered = new Set(
+        entries
+            .filter((entry) => entry.trustedUserEvidence && selected.has(entry.ordinal))
+            .map((entry) => entry.callId),
+    );
+    answered.delete(undefined);
+    let complete = true;
+    for (const entry of entries.toReversed()) {
+        const question =
+            !entry.trustedUserEvidence && entry.callId !== undefined && answered.has(entry.callId);
+        if (!question && entry.compaction !== true) continue;
+        if (messageCharacters + entry.text.length > MAX_MESSAGE_CHARACTERS) {
+            complete = false;
+            continue;
+        }
+        if (entry.callTruncated === true) complete = false;
+        selected.add(entry.ordinal);
+        messageCharacters += entry.text.length;
+    }
+    return { selected, messageCharacters, complete };
 }
 
 function selectTrustedUserEvidence(

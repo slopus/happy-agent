@@ -1,3 +1,4 @@
+import { agentDatabaseRun } from "@slopus/happy-agent-base";
 import type {
     AgentBaseAcceptedMessage,
     AgentBasePersistedEvent,
@@ -7,11 +8,16 @@ import type {
     AgentSystemRef,
 } from "@slopus/happy-agent-base";
 import { createRootContext, type Context } from "@steve.kite/stdlib";
+import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { AutoModule } from "../../sources/auto/AutoModule.js";
 import { AutoReviewEvidenceStore } from "../../sources/auto/impl/AutoReviewEvidenceStore.js";
-import type { AutoTranscriptMessage } from "../../sources/auto/impl/createAutoPermissionTranscript.js";
+import {
+    createAutoPermissionTranscript,
+    type AutoTranscriptMessage,
+} from "../../sources/auto/impl/createAutoPermissionTranscript.js";
+import { ANSWERS_KEPT_ACROSS_COMPACTION } from "../../sources/auto/impl/retainAnsweredQuestions.js";
 import { autoWorld, type AutoWorld } from "../support/autoWorld.js";
 import { moduleDatabase, type ModuleDatabase } from "../support/moduleDatabase.js";
 
@@ -96,6 +102,58 @@ async function entries(world: HookWorld, generation = 0): Promise<AutoTranscript
     return new AutoReviewEvidenceStore().readEntries(world.database.database, AGENT_ID, generation);
 }
 
+async function say(world: HookWorld, text: string): Promise<void> {
+    await world.hooks.messageAcceptedTransact?.(
+        world.database.context,
+        world.scope,
+        userAccepted(text, { messageOrigin: "user" }),
+    );
+}
+
+/** One answered `request_user_input` call, as Agent Base and UserInput report it. */
+async function ask(
+    world: HookWorld,
+    callId: string,
+    question: string,
+    answer: string,
+): Promise<void> {
+    const { context } = world.database;
+    await world.hooks.onEventTransact?.(
+        context,
+        world.scope,
+        persisted({ type: "text_end", block: { type: "text", text: "working on it" } }),
+    );
+    await world.hooks.onEventTransact?.(
+        context,
+        world.scope,
+        persisted({
+            type: "toolcall_end",
+            block: {
+                type: "tool_call",
+                callId,
+                name: "request_user_input",
+                arguments: JSON.stringify({ questions: [{ id: "scope", question }] }),
+            },
+        }),
+    );
+    await world.auto.recordUserInputEventTransactional(context, {
+        type: "user_input_answered",
+        agentId: AGENT_ID,
+        requestId: callId,
+        answer,
+    });
+    await world.hooks.afterToolCallTransact?.(context, world.scope, {
+        role: "tool",
+        callId,
+        content: [{ type: "text", text: "Answered." }],
+        isError: false,
+    });
+}
+
+async function compact(world: HookWorld): Promise<void> {
+    await world.hooks.historyErasedTransact?.(world.database.context, world.scope, {} as never);
+}
+
 describe("AutoModule evidence hooks", () => {
     it("records only positively stamped accepted user messages", async () => {
         const world = await hookWorld();
@@ -178,6 +236,7 @@ describe("AutoModule evidence hooks", () => {
                 blocks: [
                     {
                         type: "tool_call",
+                        id: "call-1",
                         name: "read_file",
                         arguments: { path: "README.md" },
                     },
@@ -323,6 +382,88 @@ describe("AutoModule evidence hooks", () => {
             nextPosition: 0,
             archiveHealthy: true,
         });
+    });
+
+    it("hands an answered question and everything the person said to the next generation", async () => {
+        const world = await hookWorld();
+        worlds.push(world);
+
+        await say(world, "Never touch production.");
+        await ask(world, "question-1", "May agents push the docs?", "Yes, docs only");
+        await say(world, "Stop pushing for today.");
+        await compact(world);
+        await compact(world);
+
+        const transcript = createAutoPermissionTranscript(await entries(world, 2)).text;
+        expect(transcript.split("\n\n")).toEqual([
+            "[1] User:\nNever touch production.",
+            expect.stringMatching(
+                /^\[2\] Assistant tool call \(request_user_input\):\n.*May agents push the docs\?/u,
+            ),
+            "[3] User response through request_user_input:\nYes, docs only",
+            "[4] User:\nStop pushing for today.",
+            `[5] Context note:\n${ANSWERS_KEPT_ACROSS_COMPACTION}`,
+        ]);
+        // Nothing the agent wrote or a tool returned came along.
+        expect(transcript).not.toContain("working on it");
+        // The archive goes on after what it kept.
+        await say(world, "Continue.");
+        expect(await entries(world, 2)).toHaveLength(6);
+    });
+
+    it("clears an answered question with a recreated identity, and keeps it to its own agent", async () => {
+        const world = await hookWorld();
+        worlds.push(world);
+
+        await ask(world, "question-1", "May agents push the docs?", "Yes, docs only");
+        const other = "auto-hooks-other-agent";
+        await world.hooks.historyErasedTransact?.(
+            world.database.context,
+            { ...world.scope, agent: { ...world.scope.agent, id: other } },
+            {} as never,
+        );
+        expect(
+            await new AutoReviewEvidenceStore().readEntries(world.database.database, other, 1),
+        ).toEqual([]);
+
+        await compact(world);
+        expect(await entries(world, 1)).not.toEqual([]);
+        await world.hooks.agentCreatedTransact?.(
+            world.database.context,
+            {} as AgentModuleSystemScope,
+            { id: AGENT_ID, metadata: undefined },
+        );
+        expect(await entries(world, 2)).toEqual([]);
+    });
+
+    it("keeps nothing across compaction when an answer could not be recorded", async () => {
+        const world = await hookWorld();
+        worlds.push(world);
+
+        await ask(world, "question-1", "May agents push the docs?", "Yes, docs only");
+        await agentDatabaseRun(
+            world.database.database,
+            sql`ALTER TABLE happy_agent_auto_user_evidence RENAME TO unavailable`,
+        );
+        await expect(
+            world.auto.recordUserInputEventTransactional(world.database.context, {
+                type: "user_input_answered",
+                agentId: AGENT_ID,
+                requestId: "question-2",
+                answer: "No, stop all pushes",
+            }),
+        ).rejects.toThrow();
+        await agentDatabaseRun(
+            world.database.database,
+            sql`ALTER TABLE unavailable RENAME TO happy_agent_auto_user_evidence`,
+        );
+        const store = new AutoReviewEvidenceStore();
+        expect((await store.readState(world.database.database, AGENT_ID)).archiveHealthy).toBe(
+            false,
+        );
+
+        await compact(world);
+        expect(await entries(world, 1)).toEqual([]);
     });
 
     it("does not reuse a tool-call label from an older recreated identity", async () => {

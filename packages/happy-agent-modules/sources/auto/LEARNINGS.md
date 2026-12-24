@@ -238,3 +238,27 @@ history: HistoryModule, storage: AgentStorage)`. The accounts, the catalog and t
   bullets are shared, so rewording them changes a root agent's prompt too. happy-cluster mirrors
   the tool name, schema, guideline, fork prompt, bounds, and failure strings; it has not taken
   the ask-parent-first rewording yet and diverges until it does.
+- A person who answered "children may push the docs" in a parent had the child's push refused once
+  the parent compacted. Compaction empties the archive, and for ordinary messages that is
+  recoverable, because History keeps them as `role: "user"`. An answer to `request_user_input` is
+  not: History keeps it as tool output, which proves nothing, so the archive is the only record
+  that attests it. A compaction now hands the new generation each answer, right after the question
+  it answers (found by Base's call ID), and everything else the person said, because any of it may
+  limit or withdraw an answer. A `compaction` entry marks where that ends and tells the reviewer
+  what it is seeing. Nothing the agent wrote except those questions comes along, and a conversation
+  without an answer still starts empty.
+- What compaction keeps is all or nothing, at both ends. An unhealthy or unreadable archive, an
+  answer whose question cannot be identified, questions that were open at the same time, or words
+  that do not all fit whole in the transcript hand over nothing. Base archives parallel results in
+  call order, not in the order the person answered, so such a refusal could look older than the
+  approval it withdrew. A review then shows the kept entries only while everything the person has said
+  since fits beside them. Keeping the newest part instead was rejected: it can keep an approval and
+  lose the limit it was given under, and History cannot supply a limit that was itself an answer.
+  Letting kept entries crowd out the new conversation was rejected too, because that marks its
+  user evidence incomplete and refuses everything above low risk.
+- An answer that could not be recorded marks the archive unhealthy, like any other lost write. The
+  runtime swallows that failure so the person's answer still counts, and the lost answer may have
+  been a refusal of what an earlier one allowed.
+- A continued reviewer gets the question of every new answer again when it was asked before the
+  cursor. A review that ran while the question was open may have left it out to stay within the
+  budget, and the cursor moves past what was left out.
