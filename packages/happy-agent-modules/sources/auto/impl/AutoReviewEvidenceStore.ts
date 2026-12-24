@@ -12,6 +12,7 @@ import {
     autoTranscriptMessageSchema,
     type AutoTranscriptMessage,
 } from "./createAutoPermissionTranscript.js";
+import { retainAnsweredQuestions } from "./retainAnsweredQuestions.js";
 import {
     autoEvidenceEntrySchema,
     autoEvidenceStateSchema,
@@ -31,7 +32,8 @@ import {
  *
  * The archive is generation-stamped: erasing or replacing the conversation the evidence describes
  * bumps the generation and clears the old rows, and a review that finds a newer generation than its
- * reviewer was built against knows its whole transcript is stale. It is also fail-closed: a write
+ * reviewer was built against knows its whole transcript is stale. A compaction hands the person's
+ * answered questions to the new generation; nothing else survives. It is also fail-closed: a write
  * that could not be completed marks the archive unhealthy, and the next review refuses rather than
  * approving from evidence it knows is incomplete.
  *
@@ -252,13 +254,37 @@ export class AutoReviewEvidenceStore {
     }
 
     /**
+     * What a compaction may hand to the next generation. An archive that lost a write, or that cannot
+     * be read back exactly, hands over nothing: what is missing may be what the person said last.
+     */
+    async readRetainable(
+        database: AgentDatabase,
+        agentId: string,
+    ): Promise<readonly AutoEvidenceEntry[]> {
+        try {
+            const state = await this.readState(database, agentId);
+            if (!state.archiveHealthy) return [];
+            return retainAnsweredQuestions(
+                await this.readEntries(database, agentId, state.generation),
+            );
+        } catch {
+            return [];
+        }
+    }
+
+    /**
      * Advance to a fresh generation and clear the old one atomically. This is what a compaction's
      * `historyErasedTransact` and a recreated main agent call: the conversation the evidence
      * described is gone, so the next review will find the mismatch and rebuild its reviewer. Any
      * pending trusted user answers belong to the erased generation and are cleared with it, and the
      * in-memory poison is reset because this is a deliberate fresh start rather than a lost write.
+     * `retained` opens the new generation in the same transaction.
      */
-    async bumpGeneration(database: AgentDatabase, agentId: string): Promise<void> {
+    async bumpGeneration(
+        database: AgentDatabase,
+        agentId: string,
+        retained: readonly AutoEvidenceEntry[] = [],
+    ): Promise<void> {
         const state = await this.readState(database, agentId);
         await agentDatabaseRun(
             database,
@@ -277,6 +303,7 @@ export class AutoReviewEvidenceStore {
             archiveHealthy: true,
         });
         this.#poisoned.delete(agentId);
+        for (const entry of retained) await this.appendEntry(database, agentId, entry);
     }
 
     /**
