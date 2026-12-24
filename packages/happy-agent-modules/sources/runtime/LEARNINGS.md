@@ -113,3 +113,13 @@ through `getOrCreateDurably`, or the rerun would create a second one under a new
 
 Artifact app data lives in separate SQLite files with no durable flush, and its writes are
 people's edits acknowledged as soon as they commit. Those stores stay at `synchronous = FULL`.
+
+## A live PID does not prove who owns a storage lock
+
+`agent.lock` and `auto-agent.lock` name their owner by PID. After a reboot, macOS gave a dead
+daemon's PID to a system process, and the daemon refused to start until someone deleted the files.
+The lock now also compares the process's start time with the file's modification time: a process
+that started after the lock was written cannot have written it. This needs no new field, so it also
+recovers locks left by released versions, and older releases, which delete a record they cannot
+parse, still read ours. A start time that cannot be read leaves the lock with the live process. The
+kernel-backed lock taken when each database opens remains the real guard against two daemons.

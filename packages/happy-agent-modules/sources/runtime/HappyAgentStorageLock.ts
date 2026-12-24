@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { open, readFile, unlink, type FileHandle } from "node:fs/promises";
+import { open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
 
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { AgentStorageLock } from "@slopus/happy-agent-base";
 import type { Context } from "@steve.kite/stdlib";
+
+import { processStartTime } from "./processStartTime.js";
 
 const lockRecordSchema = Type.Object(
     {
@@ -14,6 +16,9 @@ const lockRecordSchema = Type.Object(
     { additionalProperties: false },
 );
 type LockRecord = Static<typeof lockRecordSchema>;
+
+/** Start times are only good to about a second, so a closer call is left to the live process. */
+const START_TIME_TOLERANCE_MS = 2_000;
 
 /** Acquire the single-owner process lock required by AgentStorage. */
 export async function acquireHappyAgentStorageLock(path: string): Promise<AgentStorageLock> {
@@ -62,7 +67,7 @@ async function createLockFile(path: string, record: LockRecord): Promise<FileHan
         } catch (error) {
             if (!isAlreadyExists(error)) throw error;
             const owner = await readLockRecord(path);
-            if (owner !== undefined && processExists(owner.pid)) {
+            if (owner !== undefined && (await ownerIsRunning(path, owner.pid))) {
                 throw new Error(
                     `The Happy agent store is already owned by process ${String(owner.pid)}.`,
                 );
@@ -81,6 +86,26 @@ async function readLockRecord(path: string): Promise<LockRecord | undefined> {
         return Value.Check(lockRecordSchema, parsed) ? parsed : undefined;
     } catch (error) {
         if (isMissing(error) || error instanceof SyntaxError) return undefined;
+        throw error;
+    }
+}
+
+/**
+ * Whether the process that wrote this lock is still running.
+ *
+ * A live PID is not enough: after a crash or a reboot the system hands the same number to an
+ * unrelated process. The owner wrote the lock while it was running, so a process that started
+ * after the file was written is not the owner. Anything that cannot be established leaves the
+ * lock with the live process.
+ */
+async function ownerIsRunning(path: string, pid: number): Promise<boolean> {
+    if (!processExists(pid)) return false;
+    const startedAt = await processStartTime(pid);
+    if (startedAt === undefined) return processExists(pid);
+    try {
+        return startedAt <= (await stat(path)).mtimeMs + START_TIME_TOLERANCE_MS;
+    } catch (error) {
+        if (isMissing(error)) return false;
         throw error;
     }
 }
