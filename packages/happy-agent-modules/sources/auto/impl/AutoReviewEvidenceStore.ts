@@ -287,6 +287,10 @@ export class AutoReviewEvidenceStore {
      * would hide the most recent evidence — exactly the entries a review most needs — and let the
      * cursor advance past evidence it never saw, so the review is failed closed instead. In practice
      * compaction bumps the generation and clears the archive long before the ceiling is reached.
+     *
+     * The rows and the cursor they are checked against come from one statement. Sibling tool calls
+     * keep appending while a review reads, and an append landing between two statements would make a
+     * healthy archive look invalid.
      */
     async readEntries(
         database: AgentDatabase,
@@ -295,15 +299,20 @@ export class AutoReviewEvidenceStore {
     ): Promise<AutoTranscriptMessage[]> {
         const rows = await agentDatabaseRows<Record<string, unknown>>(
             database,
-            sql`SELECT position, category, entry_json,
-                       trusted_user_evidence, trusted_user_evidence_truncated
-                FROM happy_agent_auto_evidence
-                WHERE agent_id = ${agentId} AND generation = ${generation}
-                ORDER BY position ASC LIMIT ${MAX_EVIDENCE_ROWS + 1}`,
+            // The one-row anchor returns the cursor even when there is no evidence to join.
+            sql`SELECT (SELECT next_position FROM happy_agent_auto_state
+                        WHERE agent_id = ${agentId} AND generation = ${generation}) AS next_position,
+                       evidence.position, evidence.category, evidence.entry_json,
+                       evidence.trusted_user_evidence, evidence.trusted_user_evidence_truncated
+                FROM (SELECT 1 AS present) AS anchor
+                LEFT JOIN happy_agent_auto_evidence AS evidence
+                    ON evidence.agent_id = ${agentId} AND evidence.generation = ${generation}
+                ORDER BY evidence.position ASC LIMIT ${MAX_EVIDENCE_ROWS + 1}`,
         );
         if (rows.length > MAX_EVIDENCE_ROWS) throw new AutoEvidenceOverflowError();
 
-        const entries = rows.map((row, index) => {
+        const evidence = rows.filter((row) => row["position"] !== null);
+        const entries = evidence.map(({ next_position: _cursor, ...row }, index) => {
             // Both the payload and the columns the classification denormalized are checked. A row
             // whose category or trust flag was not written by this store is corrupt even when its
             // JSON parses, and trusting the JSON alone would let it into the transcript.
@@ -326,9 +335,10 @@ export class AutoReviewEvidenceStore {
         // The rows must be exactly the sequence the cursor claims. A gap, a duplicate, or a count
         // the cursor disagrees with means evidence was lost or never committed, and a review built
         // on it would judge from a conversation that never happened in that shape.
-        const state = await this.readState(database, agentId);
-        const expected = generation === state.generation ? state.nextPosition : 0;
-        if (entries.length !== expected) throw new AutoEvidenceArchiveInvalidError();
+        const cursor = rows[0]?.["next_position"] ?? 0;
+        if (!Value.Check(storedIntegerSchema, cursor) || entries.length !== Number(cursor)) {
+            throw new AutoEvidenceArchiveInvalidError();
+        }
         return entries;
     }
 

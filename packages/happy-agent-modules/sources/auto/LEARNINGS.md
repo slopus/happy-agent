@@ -101,6 +101,9 @@
   means evidence was lost, and the review has to fail closed rather than judge a conversation
   that never happened in that shape. Coercing a stored flag with `Number` before validating it is
   the same mistake in miniature: `NaN !== 0`, so a corrupt health column reads back as healthy.
+- The rows and the cursor they are checked against must come from one SQL statement. They used to be
+  read by two, so an entry committed in between by a parallel tool call made a healthy archive look
+  invalid, and routine actions were refused at random. The exact-match check itself is unchanged.
 - A recreated agent identity invalidates in-memory state as well as durable rows. Bumping the
   generation is not enough: the remembered inference route and the pending call-ID → tool-name
   labels belong to the agent that used to hold the ID, so a review must fail closed on an unknown

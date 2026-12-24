@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentDatabaseRun, type AgentDatabase } from "@slopus/happy-agent-base";
 import { sql } from "drizzle-orm";
 
@@ -256,6 +256,39 @@ describe("AutoReviewEvidenceStore", () => {
         await expect(store.readEntries(db.database, AGENT, 0)).rejects.toThrow(
             "The automatic permission review evidence archive is invalid.",
         );
+    });
+
+    it.each([0, 1])(
+        "reads a healthy archive of %i entries while a sibling tool call appends",
+        async (count) => {
+            for (let index = 0; index < count; index += 1) {
+                await store.appendEntry(db.database, AGENT, messageEntry(`before ${index}`));
+            }
+            const all = db.database.all.bind(db.database);
+            // The append commits right after the review's first statement has read its rows.
+            vi.spyOn(db.database, "all").mockImplementationOnce((async (query: never) => {
+                const rows = await all(query);
+                await store.appendEntry(db.database, AGENT, messageEntry("concurrent"));
+                return rows;
+            }) as never);
+
+            expect(await store.readEntries(db.database, AGENT, 0)).toHaveLength(count);
+            expect(await store.readEntries(db.database, AGENT, 0)).toHaveLength(count + 1);
+        },
+    );
+
+    it("rejects an archive holding more or fewer rows than its cursor claims", async () => {
+        await store.appendEntry(db.database, AGENT, messageEntry("only"));
+        for (const claimed of [0, 2]) {
+            await agentDatabaseRun(
+                db.database,
+                sql`UPDATE happy_agent_auto_state SET next_position = ${claimed}
+                    WHERE agent_id = ${AGENT}`,
+            );
+            await expect(store.readEntries(db.database, AGENT, 0)).rejects.toThrow(
+                "The automatic permission review evidence archive is invalid.",
+            );
+        }
     });
 
     it("rejects malformed persisted user answers", async () => {
