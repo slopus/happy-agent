@@ -535,6 +535,29 @@ describe("SkillsModule edge cases", () => {
         });
     });
 
+    it.each([
+        ["joins adjacent lines", ">\n  a\n  b", "a b\n"],
+        ["reads one blank line as one break", ">\n  a\n\n  b", "a\nb\n"],
+        ["reads two blank lines as two breaks", ">\n  a\n\n\n  b", "a\n\nb\n"],
+        [
+            "keeps every break around indented lines",
+            ">\n  a\n    b\n\n    c\n  d",
+            "a\n  b\n\n  c\nd\n",
+        ],
+        ["keeps leading blank lines", ">\n\n  a\n  b", "\na b\n"],
+        ["strips trailing breaks", ">-\n  a\n\n  b\n", "a\nb"],
+        ["keeps trailing breaks", ">+\n  a\n\n  b\n", "a\nb\n\n"],
+        ["reads CRLF breaks alike", ">\r\n  a\r\n\r\n  b", "a\nb\n"],
+        ["reads blank lines in a plain scalar alike", "a\n  b\n\n  c\n\n\n  d", "a b\nc\n\nd"],
+    ])("folds lines as YAML does: %s", (_rule, scalar, description) => {
+        expect(
+            parseSkillFrontmatter(
+                `---\nname: folded\ndescription: ${scalar}\n---\nBody`,
+                "fallback",
+            ),
+        ).toEqual({ name: "folded", description });
+    });
+
     it("uses the directory name for non-string names but rejects invalid descriptions", () => {
         expect(
             parseSkillFrontmatter(
