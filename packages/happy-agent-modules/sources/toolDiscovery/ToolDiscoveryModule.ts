@@ -36,6 +36,8 @@ const CODEX_TOOL_SEARCH_DESCRIPTION =
 
 const CLAUDE_TOOL_SEARCH_MODELS = [
     "anthropic/fable-5-2",
+    "anthropic/opus-5-6",
+    "anthropic/sonnet-5-6",
     "anthropic/opus-5-5",
     "anthropic/opus-5",
     "anthropic/sonnet-5-5",

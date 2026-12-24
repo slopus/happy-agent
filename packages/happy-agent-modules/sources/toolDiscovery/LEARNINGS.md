@@ -16,6 +16,10 @@ Select a discovery descriptor only for an exact provider/model route known to su
 models and providers receive no discovery tool, causing Happy Providers to expose deferred tools
 eagerly instead of hiding capabilities behind an unproven search surface.
 
+Adding a model to the catalog does not add it here. Opus and Sonnet 5.6 shipped without discovery,
+so every deferred MCP schema was sent on every turn and large tool sets kept compacting without
+progress. When a new model's vendor documents tool search, list it in the same change that offers it.
+
 Bedrock Runtime uses AWS's documented hosted regex descriptor because its SDK route speaks the
 InvokeModel API that supports server-side tool search. Do not substitute Anthropic's BM25
 descriptor without Bedrock-specific evidence. The Anthropic adapter appends `searchKeywords` to
