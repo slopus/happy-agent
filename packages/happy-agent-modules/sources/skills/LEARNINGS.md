@@ -146,3 +146,15 @@ the daemon the agent actually talks to, and a stdio runner started by a test no 
 into the real account's home. Copying hands a runner whatever the person put in their skills, so
 it is on by default and `sync_skills = false` turns it off for a runner that should not have them;
 the documentation and native skills are the product's own and always go.
+
+## Skill folders are readable on Windows outside Full access
+
+Discovery read skill folders under the agent's own permissions. macOS and Linux let restricted
+agents read outside the workspace, but Windows treats the whole home folder as private, so agents
+in Auto had no skills at all, and the refusal was swallowed. Discovery, shortlist revalidation and
+`read_skill` now add this machine's skill folders to `allowedReadPaths`: `~/.agents/skills`, the
+machine's `[skills] directories`, and the native or runner copies. A folder named by a project's
+`happy.toml` gets no grant, or a repository could name any private folder. The grant covers only
+this module's reads: a skill's bundled files still go through the agent's own file tools and their
+review. A link leading out of the granted folders is still refused on Windows. A folder that is
+refused or fails to read is logged once, while a missing one stays silent.

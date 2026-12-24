@@ -64,6 +64,8 @@ const MAX_SKILL_INVOCATIONS_PER_RUN = 16;
 const SKILL_READ_REQUESTS_KEY = "skill-read-requests";
 /** Cap retained in-flight scans; completed catalogs are never cached. */
 const MAX_SHARED_SKILL_SCANS = 128;
+/** Cap the folders remembered as already warned about. */
+const MAX_UNREADABLE_ROOTS = 256;
 /** A project `happy.toml` larger than this is not read for skill folders. */
 const MAX_PROJECT_CONFIG_BYTES = 1_048_576;
 /** A directory skills are looked for under, and what the skills found there are called. */
@@ -160,6 +162,7 @@ export class SkillsModule implements AgentModule {
     // Store handles only, never completed catalogs or caller contexts. The turn hook registers
     // them before the slash-command refresh reconciles the saved selection's precedence.
     readonly #promptStores = new Map<string, { store: AgentKV; refreshed: boolean }>();
+    readonly #unreadableRoots = new Set<string>();
     #sharedScanCount = 0;
     #agents: AgentSystemRef | undefined;
 
@@ -318,7 +321,7 @@ export class SkillsModule implements AgentModule {
     ): Promise<SkillDocument> {
         const compute = await this.#resolveCompute(ctx, agentId);
         if (compute === undefined) throw new Error("This agent has no compute.");
-        const permissions = this.#compute.permissionsForContext(ctx);
+        const permissions = this.#skillPermissions(ctx, compute);
         const entries = await this.#entries(ctx, compute, permissions);
         const entry = entries.find((candidate) => candidate.name === name);
         if (entry === undefined) throw new Error(`Unknown skill "${name}".`);
@@ -346,7 +349,65 @@ export class SkillsModule implements AgentModule {
             this.#resolveCompute(ctx, agentId, true),
         );
         if (compute === undefined) return [];
-        return await this.#entries(ctx, compute, this.#compute.permissionsForContext(ctx));
+        return await this.#entries(ctx, compute, this.#skillPermissions(ctx, compute));
+    }
+
+    /**
+     * The caller's own boundary, plus reading this machine's skill folders.
+     *
+     * Windows treats the whole home folder as private outside Full access, and the skills a person
+     * installed live there. Only folders the person or the product chose are granted. A folder
+     * named by a project's `happy.toml` is the repository's word, so it stays inside the caller's
+     * boundary.
+     */
+    #skillPermissions(ctx: Context, compute: HostCompute): ComputePermissions {
+        const permissions = this.#compute.permissionsForContext(ctx);
+        const configured = this.#configuredRoots(ctx, compute);
+        const home = compute.fs.home;
+        const roots = [
+            ...(home === undefined
+                ? []
+                : [this.#compute.paths(ctx).join(home, ".agents", "skills")]),
+            ...(configured?.global ?? []),
+            ...(configured?.builtin === undefined ? [] : [configured.builtin]),
+        ];
+        return {
+            ...permissions,
+            allowedReadPaths: [...new Set([...(permissions.allowedReadPaths ?? []), ...roots])],
+        };
+    }
+
+    /**
+     * Machine-wide folders, native skills included, name paths on the daemon's own filesystem, so
+     * only a native compute scans them. A machine a runner serves has its own copies: the native
+     * skills its release installed, and this daemon's skills copied to it. A container has neither.
+     */
+    #configuredRoots(ctx: Context, compute: HostCompute): ConfiguredSkillRoots | undefined {
+        const config = this.#config;
+        if (config === undefined) return undefined;
+        const native = typeof this.#compute.fileSystemIdentity(compute) === "string";
+        const runnerFiles = native ? undefined : this.#compute.productFiles(ctx, compute);
+        return {
+            builtin: native ? config.configuration.paths.skillsHome : runnerFiles?.skills,
+            global: native
+                ? config.globalSkillDirectories
+                : runnerFiles === undefined
+                  ? []
+                  : [runnerFiles.syncedSkills],
+            project: (source) => config.projectSkillDirectories(source),
+        };
+    }
+
+    /** Say once per folder that its skills are missing because it cannot be read. */
+    #warnUnreadableRoot(ctx: Context, root: string, error: unknown): void {
+        if (this.#unreadableRoots.has(root)) return;
+        if (this.#unreadableRoots.size >= MAX_UNREADABLE_ROOTS) return;
+        this.#unreadableRoots.add(root);
+        ctx.log.warn(
+            "A skill folder could not be read, so its skills are missing.",
+            { root },
+            error,
+        );
     }
 
     /** Share only overlapping scans; every later refresh observes the filesystem anew. */
@@ -378,25 +439,7 @@ export class SkillsModule implements AgentModule {
         unavailable: ReadonlySet<string>,
     ): Promise<readonly SkillEntry[]> {
         const identity = this.#compute.fileSystemIdentity(compute);
-        const config = this.#config;
-        // Machine-wide folders, native skills included, name paths on the daemon's own filesystem,
-        // so only a native compute scans them. A machine a runner serves has its own copies: the
-        // native skills its release installed, and this daemon's skills copied to it. A container
-        // has neither.
-        const native = typeof identity === "string";
-        const runnerFiles = native ? undefined : this.#compute.productFiles(ctx, compute);
-        const configured: ConfiguredSkillRoots | undefined =
-            config === undefined
-                ? undefined
-                : {
-                      builtin: native ? config.configuration.paths.skillsHome : runnerFiles?.skills,
-                      global: native
-                          ? config.globalSkillDirectories
-                          : runnerFiles === undefined
-                            ? []
-                            : [runnerFiles.syncedSkills],
-                      project: (source) => config.projectSkillDirectories(source),
-                  };
+        const configured = this.#configuredRoots(ctx, compute);
         const key = JSON.stringify([
             compute.cwd,
             compute.fs.home,
@@ -412,7 +455,9 @@ export class SkillsModule implements AgentModule {
         // The agent's folder may be on a runner whose paths follow another platform's rules.
         const paths = this.#compute.paths(ctx);
         const pending = ctx.span("skills.discover", () =>
-            discoverSkills(compute, paths, permissions, unavailable, configured),
+            discoverSkills(compute, paths, permissions, unavailable, configured, (root, error) =>
+                this.#warnUnreadableRoot(ctx, root, error),
+            ),
         );
         if (this.#sharedScanCount >= MAX_SHARED_SKILL_SCANS) return await pending;
         const scans =
@@ -580,7 +625,7 @@ export class SkillsModule implements AgentModule {
     ): Promise<readonly SkillEntry[]> {
         const compute = await this.#resolveCompute(ctx, agentId, true);
         if (compute === undefined) return [];
-        const permissions = this.#compute.permissionsForContext(ctx);
+        const permissions = this.#skillPermissions(ctx, compute);
         const paths = this.#compute.paths(ctx);
         const budget: DiscoveryBudget = {
             entries: 0,
@@ -762,6 +807,7 @@ async function discoverSkills(
     permissions: ComputePermissions,
     unavailable: ReadonlySet<string>,
     configured: ConfiguredSkillRoots | undefined,
+    unreadable: (root: string, error: unknown) => void,
 ): Promise<readonly SkillEntry[]> {
     const byName = new Map<string, SkillEntry>();
     const budget: DiscoveryBudget = {
@@ -772,7 +818,16 @@ async function discoverSkills(
     };
     assertValue(discoveryBudgetSchema, budget, "Skill discovery budget");
     for (const root of await filesystemSkillRoots(compute, paths, permissions, configured)) {
-        await discoverSkillRoot(compute, paths, permissions, root, byName, budget, unavailable);
+        await discoverSkillRoot(
+            compute,
+            paths,
+            permissions,
+            root,
+            byName,
+            budget,
+            unavailable,
+            unreadable,
+        );
     }
     return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -808,17 +863,25 @@ async function discoverSkillRoot(
     byName: Map<string, SkillEntry>,
     budget: DiscoveryBudget,
     unavailable: ReadonlySet<string>,
+    unreadable: (root: string, error: unknown) => void,
 ): Promise<void> {
     let rootIsLink: boolean;
     try {
         rootIsLink = (await compute.fs.lstat(permissions, root.path)).isSymbolicLink;
-    } catch {
+    } catch (error) {
+        // Most machines lack most of these folders. A refusal or a failure is worth a word.
+        const absent = await compute.fs.exists(permissions, root.path).then(
+            (exists) => !exists,
+            () => false,
+        );
+        if (!absent) unreadable(root.path, error);
         return;
     }
     let rootPath: string;
     try {
         rootPath = await compute.fs.realpath(permissions, root.path);
-    } catch {
+    } catch (error) {
+        unreadable(root.path, error);
         return;
     }
     // A configured root is the container its skills sit in, so a SKILL.md lying directly inside it
