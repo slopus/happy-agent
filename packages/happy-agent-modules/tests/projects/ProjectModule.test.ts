@@ -1017,6 +1017,65 @@ describe("ProjectsModule", () => {
         }
     });
 
+    it("lists what is recorded about each project's worktrees", async () => {
+        const database = await migratedProjectDatabase("projects-worktree-row-test");
+        try {
+            const projects = await projectsModule();
+            const cases = [
+                {
+                    id: "worktrees-supported",
+                    probe: { worktreeSupport: "supported" as const },
+                    text: "This project can create Git worktrees.",
+                },
+                {
+                    id: "worktrees-unsupported",
+                    probe: {
+                        worktreeSupport: "unsupported" as const,
+                        worktreeUnsupportedReason: "This repository has no commits yet.",
+                    },
+                    text: "This project cannot create Git worktrees: This repository has no commits yet.",
+                },
+                {
+                    id: "worktrees-unexplained",
+                    probe: { worktreeSupport: "unsupported" as const },
+                    text: "This project cannot create Git worktrees: no reason was recorded",
+                },
+                {
+                    id: "worktrees-unchecked",
+                    probe: undefined,
+                    text: "Worktree support has not been checked yet.",
+                },
+            ];
+            for (const { id, probe } of cases) {
+                await projects.create(database.context, {
+                    id,
+                    name: id,
+                    repositoryRef: `/tmp/projects/${id}`,
+                });
+                if (probe !== undefined) {
+                    await projects.applyProbe(database.context, {
+                        presence: "present",
+                        projectId: id,
+                        ...probe,
+                    });
+                }
+            }
+
+            const tool = (await projectTools(projects, database.context, "agent-a")).find(
+                (candidate) => candidate.name === "list_projects",
+            );
+            if (tool === undefined) throw new Error("The project list tool was not offered.");
+            const page = await tool.execute(database.context, {}, undefined as never);
+            const shown = JSON.stringify(tool.toLLM(page as never));
+            for (const { id, text } of cases) {
+                const row = shown.split("Project ID: ").find((part) => part.startsWith(`${id} `));
+                expect(row).toContain(` | Workspaces: ${text} | `);
+            }
+        } finally {
+            database.close();
+        }
+    });
+
     it("keeps complete catalog pages separate from model-output fitting", async () => {
         const projects = await projectsModule();
         const database = await migratedProjectDatabase("projects-catalog-page-test");

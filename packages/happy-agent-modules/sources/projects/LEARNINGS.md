@@ -92,6 +92,14 @@ an ancestor repository must not silently widen it. Registration never inspects `
 missing, malformed, inaccessible, or otherwise unusable repository metadata only means setup
 records that the project cannot use Git worktrees. It never prevents the folder becoming a project.
 
+## The project list shows what is recorded about worktrees
+
+A project Git cannot cut a worktree from gets copied workspaces, and the catalog records why. The
+API returned that, but the `list_projects` text dropped it, so an agent could not tell before asking
+for a workspace, and the creation reply names a copied folder without the reason. Each row now
+carries the recorded support and reason in the same words as the project detail. It reports the
+record as it stands and does not probe the folder again.
+
 ## Looking at a folder is not always needed
 
 `resolveRemoteName` and `resolveDefaultBranch` decide from what is already stored before they need
