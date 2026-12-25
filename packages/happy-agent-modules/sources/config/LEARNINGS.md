@@ -532,6 +532,12 @@ exhaustion, that is the last account attempted. Session recreation, automatic co
 user-role messages, and duplicate delivery of the same accepted message do not reset failures.
 Candidate attempts remain bounded, and routing still cannot replay after visible output.
 
+A spent pool used to stay closed after its first usage reset until a person sent another message.
+Before inference, compaction, or a status read, the router now drops usage failures whose reported
+reset time has arrived. An enabled account can then serve the next request. Rejected sign-ins and
+limits without a reset time stay excluded. Checking before the attempt loop keeps failover bounded
+even when a provider returns a reset time already in the past.
+
 An exhausted pool used to report whichever account it tried last. With one account signed out and
 the other spent, the same chat said "no account, resets in 5 days" on one turn and "isn't signed
 in" on the next, depending only on rotation order, and the first hid the fix that works now. When
