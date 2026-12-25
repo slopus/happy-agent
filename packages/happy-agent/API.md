@@ -16876,10 +16876,13 @@ finds what it is becoming; words are not stemmed. Each kind of thing is searched
 provider, which ranks its matches with BM25: matches in names and titles first, then matches in
 content. Vault folders and files follow the tiers described under Vault Surfaces search, and a
 vault item is returned once, under its best tier. People are matched by name and also by email,
-which results never include; skills by name or description. The daemon then fuses the providers'
+which results never include; skills by name or description. Pages are matched by name and by
+`pageId`, a name match before a `pageId`-only match, then in the order of the `pageId` list under
+Result types. The daemon then fuses the providers'
 lists with Reciprocal Rank Fusion: a result at 1-based position `p` in its provider's list scores
 `1 / (60 + p)`, results are ordered by score, and equal scores follow the provider order of the
-table below, then position.
+table below, then position. Pages come first in that order, so a matching page always stands at
+the top of the answer.
 
 Names, titles, message text, todo text, calendar event titles, notes, and locations, artifact text
 and summaries, and vault text change in the search index in the same transaction as the change
@@ -16964,6 +16967,7 @@ protocol change.
 
 | `type`           | Key ID        | Fields                                                                                                            |
 | ---------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `page`           | `pageId`      | `pageId`, `name`                                                                                                  |
 | `vault_file`     | `fileId`      | `surfaceId`, `fileId`, `name`, `path`, `kind` (`"file"` or `"artifact"`), `match`, `innerPath`, `line`, `snippet` |
 | `vault_folder`   | `folderId`    | `surfaceId`, `folderId`, `name`, `path`, `match`                                                                  |
 | `document`       | `surfaceId`   | `artifactId`, `surfaceId`, `name`, `match`, `line`, `snippet`                                                     |
@@ -16978,6 +16982,14 @@ protocol change.
 | `user`           | `userId`      | `userId`, `name`                                                                                                  |
 | `skill`          | `skillId`     | `skillId`, `name`, `description`                                                                                  |
 
+- A `page` is one of the app's own places, the same ones a New Tab's Go to offers. `pageId` is
+  one of `spaces`, `plugins`, `automations`, `widgets`, `artifacts`, `activity`, `handbook`,
+  `memory`, and `files`, and the set grows; clients ignore a `pageId` they do not know. `name` is
+  the page's English name as the apps show it: Spaces, Plugins, Automations, Widgets, Artifacts,
+  Activity, Handbook, Memory, and Files. A daemon returns only the pages the caller can open on
+  it: Happy Agent returns `artifacts`, `activity` (the Feed), and `files` (its vaults), and
+  `plugins` only when it reports `capabilities.plugins: true`. A client opens a page as its Go to
+  card does. Older daemons return no pages; there is no capability for them.
 - `match` says where the words matched: `"name"` in the name or title, `"content"` in the text,
   or, for vault items, `"path"` only in the folders above. A vault folder's `match` is `"name"` or
   `"path"`; a document's, a calendar event's, and an artifact's are `"name"` or `"content"`.

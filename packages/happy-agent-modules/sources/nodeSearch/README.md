@@ -6,6 +6,10 @@ matches; this module asks every provider the request's `types` select at once an
 lists with Reciprocal Rank Fusion, k = 60, equal scores in a fixed provider order and then by
 position. It is `NodeSearchModule` because `SearchModule` is the web search tool.
 
+The first provider finds the app's own pages by name or `pageId`. This daemon serves only three of
+them: Artifacts, Activity (the Feed), and Files (the vaults). Being first, a matching page stands
+at the top of the answer.
+
 ```ts
 const nodeSearch = new NodeSearchModule(
     surfaces,

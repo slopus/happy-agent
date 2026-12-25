@@ -144,7 +144,20 @@ describe("search", () => {
                 description: "Release Happy Agent",
             }),
         ).toBe(true);
+        const page = {
+            type: "page",
+            key: "page:activity",
+            rank: 1,
+            pageId: "activity",
+            name: "Activity",
+        };
+        expect(Value.Check(searchResultSchema, page)).toBe(true);
+        // A page this client does not know is dropped, as an unknown type is.
+        expect(
+            Value.Check(searchResultSchema, { ...page, key: "page:later", pageId: "later" }),
+        ).toBe(false);
         expect(SEARCH_TYPES).toEqual([
+            "page",
             "vault_file",
             "vault_folder",
             "document",

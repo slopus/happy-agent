@@ -21,6 +21,7 @@ import { rankBySearchWords, searchQueryWords } from "../utils/searchWords.js";
 import { WorkspacesModule, type Workspace } from "../workspaces/index.js";
 import { buildAgentCatalog, type AgentCatalogEntry } from "./impl/agentCatalog.js";
 import { fuseSearchHits } from "./impl/fuseSearchHits.js";
+import { searchPages } from "./impl/searchPages.js";
 
 /** How long search waits for its providers before answering without the slow ones. */
 export const SEARCH_BUDGET_MS = 250;
@@ -35,7 +36,7 @@ interface SearchProvider {
 }
 
 /**
- * One search over everything in the node the caller may see: vault items, documents, messages,
+ * One search over everything in the node the caller may see: the app's own pages, vault items, documents, messages,
  * todos, calendar events, artifacts, Surfaces, conversations, projects, workspaces, team members,
  * and skills. Each module that owns a kind of thing ranks its own matches; this module asks every
  * provider at once, waits a bounded time, and fuses their lists with Reciprocal Rank Fusion in a
@@ -78,8 +79,13 @@ export class NodeSearchModule implements AgentModule {
         this.#history = history;
         this.#team = team;
         this.#globalSkills = globalSkills;
-        // Provider order is the API's result-type order, which breaks fused ties.
+        // Provider order is the API's result-type order, which breaks fused ties. Pages come
+        // first, so a matching page tops the answer.
         this.#providers = [
+            {
+                types: ["page"],
+                search: (_ctx, q) => Promise.resolve(searchPages(q)),
+            },
             {
                 types: ["vault_file", "vault_folder"],
                 search: async (ctx, q, limit) => await surfaces.vaults.search(ctx, q, limit),

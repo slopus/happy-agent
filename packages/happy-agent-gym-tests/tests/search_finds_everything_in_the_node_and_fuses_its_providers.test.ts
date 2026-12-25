@@ -214,6 +214,16 @@ describe("search through the real daemon", () => {
         for (const q of ["zebra", "teal", "giraffe", "doctype"])
             expect(keys(await client.search({ q }))).toEqual([]);
 
+        // The pages this daemon serves stand first; the ones it does not serve are never found.
+        expect((await client.search({ q: "files" })).results[0]).toEqual({
+            type: "page",
+            key: "page:files",
+            rank: 1,
+            pageId: "files",
+            name: "Files",
+        });
+        expect(keys(await client.search({ q: "memory", types: ["page"] }))).toEqual([]);
+
         // Deleting takes a thing out at once.
         await client.deleteArtifactTodo(list.id, venue.id, { ifMatch: venue.version });
         expect(keys(await client.search({ q: "venue" }))).toEqual([]);

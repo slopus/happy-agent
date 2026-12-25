@@ -1,7 +1,7 @@
 /**
  * Search: one daemon route that finds everything in the node the caller can reach by name or
- * text — vault items, documents, conversation messages, todos, calendar events, artifacts,
- * Surfaces, conversations, projects, workspaces, people, and skills — each result a typed variant
+ * text — the app's own pages, vault items, documents, conversation messages, todos, calendar
+ * events, artifacts, Surfaces, conversations, projects, workspaces, people, and skills — each result a typed variant
  * with a stable `key` and its fused `rank`. Clients fuse it with their own local results through
  * `fuseSearchResults()`.
  */
@@ -16,6 +16,7 @@ const searchTextSchema = Type.String({ maxLength: 4096 });
 
 /** Every result type, in the daemon's provider order, which also breaks fused ties. */
 export const SEARCH_TYPES = [
+    "page",
     "vault_file",
     "vault_folder",
     "document",
@@ -82,6 +83,29 @@ function variant<const Name extends SearchType, Fields extends TProperties>(
     );
 }
 
+/**
+ * The app's own pages, the places a New Tab's Go to offers, in the order that breaks ties between
+ * pages matched alike. A client drops a page result whose `pageId` it does not know.
+ */
+export const SEARCH_PAGE_IDS = [
+    "spaces",
+    "plugins",
+    "automations",
+    "widgets",
+    "artifacts",
+    "activity",
+    "handbook",
+    "memory",
+    "files",
+] as const;
+export const searchPageIdSchema = Type.Union(SEARCH_PAGE_IDS.map((pageId) => Type.Literal(pageId)));
+export type SearchPageId = Static<typeof searchPageIdSchema>;
+
+export const searchPageSchema = variant("page", {
+    pageId: searchPageIdSchema,
+    /** The page's English name as the apps show it, such as "Activity". */
+    name: searchTextSchema,
+});
 export const searchVaultFileSchema = variant("vault_file", {
     surfaceId: searchIdSchema,
     fileId: searchIdSchema,
@@ -198,6 +222,7 @@ export const searchSkillSchema = variant("skill", {
 });
 
 export const searchResultSchema = Type.Union([
+    searchPageSchema,
     searchVaultFileSchema,
     searchVaultFolderSchema,
     searchDocumentSchema,

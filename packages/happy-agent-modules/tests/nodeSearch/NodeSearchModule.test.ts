@@ -216,6 +216,35 @@ describe("NodeSearchModule", () => {
         });
     });
 
+    it("puts the pages this daemon serves first, found by name or id", async () => {
+        const { nodeSearch, ctx } = fixture({ vaults: async () => [file("Activity log")] });
+        const answer = await nodeSearch.search(ctx, { q: "act" });
+        expect(answer.results.map((result) => [result.key, result.rank])).toEqual([
+            ["page:activity", 1],
+            ["vault_file:Activity log", 2],
+        ]);
+        expect(answer.results[0]).toEqual({
+            type: "page",
+            key: "page:activity",
+            rank: 1,
+            pageId: "activity",
+            name: "Activity",
+        });
+        expect(
+            (await nodeSearch.search(ctx, { q: "FÍL", types: ["page"] })).results.map(
+                (result) => result.key,
+            ),
+        ).toEqual(["page:files"]);
+        // Only Artifacts, Activity, and Files are served here; the other pages are never found.
+        for (const q of ["spaces", "plugins", "automations", "widgets", "handbook", "memory"])
+            expect((await nodeSearch.search(ctx, { q, types: ["page"] })).results).toEqual([]);
+        expect(
+            (await nodeSearch.search(ctx, { q: "a", types: ["page"] })).results.map(
+                (result) => result.key,
+            ),
+        ).toEqual(["page:artifacts", "page:activity"]);
+    });
+
     it("answers without a provider that fails or misses the time budget, marked partial", async () => {
         const { nodeSearch, ctx } = fixture({
             vaults: async () => await new Promise<never>(() => undefined),
