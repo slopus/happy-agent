@@ -158,3 +158,11 @@ machine's `[skills] directories`, and the native or runner copies. A folder name
 this module's reads: a skill's bundled files still go through the agent's own file tools and their
 review. A link leading out of the granted folders is still refused on Windows. A folder that is
 refused or fails to read is logged once, while a missing one stays silent.
+
+## A description is measured as YAML reads it
+
+A skill whose folded description YAML reads as 1,023 characters was skipped as longer than 1,024.
+The frontmatter parser kept both breaks around a blank line, where YAML folding drops the first, so
+every blank line added a character. Plain and folded scalars now read as YAML reads them, and the
+limit applies to that value, including the final break a clipped block scalar keeps. The limit
+itself did not change.
