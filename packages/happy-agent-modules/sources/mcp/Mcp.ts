@@ -28,6 +28,9 @@ export const MAX_MCP_INPUT_RESOURCE_CONTENTS = 2_048;
 export const MAX_MCP_TEXT_BYTES = 512 * 1024;
 export const MAX_MCP_UNKNOWN_RESOURCE_BYTES = 4_096;
 export const MAX_MCP_JSON_DEPTH = 12;
+/** A JSON Schema nests deeper than the value it describes: an object level adds two collections and
+ * a union two more. A tool's input schema therefore gets a wider margin than its arguments. */
+export const MAX_MCP_INPUT_SCHEMA_DEPTH = 3 * MAX_MCP_JSON_DEPTH;
 export const MAX_MCP_JSON_STRING_LENGTH = 1_000_000;
 export const MAX_MCP_JSON_ARRAY_ITEMS = 2_048;
 export const MAX_MCP_JSON_OBJECT_PROPERTIES = 2_048;
@@ -133,7 +136,7 @@ export type McpJsonObject = Static<typeof mcpJsonObjectSchema>;
  */
 export const mcpInputSchemaSchema = Type.Record(
     Type.String({ maxLength: MAX_MCP_JSON_KEY_LENGTH }),
-    mcpJsonValueSchema,
+    jsonValueAtDepth(MAX_MCP_INPUT_SCHEMA_DEPTH),
     { maxProperties: MAX_MCP_JSON_OBJECT_PROPERTIES },
 );
 export type McpInputSchema = Static<typeof mcpInputSchemaSchema>;

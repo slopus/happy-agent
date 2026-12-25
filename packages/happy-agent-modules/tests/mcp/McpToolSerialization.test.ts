@@ -2,10 +2,12 @@ import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
 
 import {
+    MAX_MCP_INPUT_SCHEMA_DEPTH,
     MAX_MCP_JSON_DEPTH,
     createMcpProtocolTools,
     createMcpTool,
     mcpJsonValueSchema,
+    mcpToolSchema,
     type McpModule,
 } from "../../sources/mcp/index.js";
 
@@ -41,5 +43,16 @@ describe("MCP tool serialization", () => {
     it("still validates the nesting bound the serialized form leaves out", () => {
         expect(Value.Check(mcpJsonValueSchema, nestedValue(MAX_MCP_JSON_DEPTH))).toBe(true);
         expect(Value.Check(mcpJsonValueSchema, nestedValue(MAX_MCP_JSON_DEPTH + 1))).toBe(false);
+    });
+
+    it("bounds a tool's input schema apart from the values it describes", () => {
+        const accepts = (depth: number) =>
+            Value.Check(mcpToolSchema, {
+                name: "lookup",
+                inputSchema: { type: "object", properties: nestedValue(depth) },
+            });
+        expect(accepts(MAX_MCP_JSON_DEPTH + 1)).toBe(true);
+        expect(accepts(MAX_MCP_INPUT_SCHEMA_DEPTH)).toBe(true);
+        expect(accepts(MAX_MCP_INPUT_SCHEMA_DEPTH + 1)).toBe(false);
     });
 });
