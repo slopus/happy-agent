@@ -44,7 +44,7 @@ it. Restoring the session reconnects synchronization and publishes the
 Happy Agent publishes encrypted, versioned metadata with its client identity, actual
 provider, provider-qualified model IDs, reasoning levels, current model and
 reasoning selection, capabilities, title, Happy Agent session status, tools, skills, MCP
-servers, and bounded activity counts for subagents, workflows, background
+servers, and bounded activity counts for subagents, background
 processes, and tasks. Metadata is refreshed whenever the corresponding Happy Agent
 session event occurs. Secrets, prompts, raw tool schemas, process output, and
 conversation contents are deliberately excluded.
@@ -160,7 +160,6 @@ sent back in place of `code`.
     "currentThoughtLevelCode": "high",
     "activity": {
         "subagents": { "running": 1, "queued": 0, "total": 2 },
-        "workflows": { "running": 1, "total": 1 },
         "processes": { "running": 2 },
         "tasks": { "pending": 1, "inProgress": 1, "completed": 3, "total": 5 }
     }

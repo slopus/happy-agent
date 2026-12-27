@@ -2,7 +2,7 @@
 
 The owner's restrictions on each bot, and which bot governs any given agent. A bot's settings
 apply to the bot's own agent and to every agent working under it: its subtasks, their
-collaborators, workflow agents, its exported-bot conversations, and tasks it opens.
+collaborators, its exported-bot conversations, and tasks it opens.
 
 ## Settings
 

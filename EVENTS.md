@@ -1,7 +1,7 @@
 # Happy Agent event reference
 
 Happy Agent emits session events for transcript changes, run lifecycle, configuration,
-interactive input, goals, subagents, and workflows. This document lists
+interactive input, goals, and subagents. This document lists
 every event in the session protocol and every lower-level event carried by
 `agent_event`.
 
@@ -66,7 +66,6 @@ event queue. Durable events remain available after a server restart.
 | `mcp_servers_changed`           | The session's active MCP server set changes.                                                          | `servers`                                                                                                  | Yes    |
 | `goal_changed`                  | A goal is created, changes status, completes, or is cleared.                                          | `goal`: current `SessionGoal` or `null`                                                                    | Yes    |
 | `subagent_changed`              | A child agent's summary changes and its parent is notified.                                           | `subagent`: current `SubagentSummary`                                                                      | Yes    |
-| `workflow_changed`              | A workflow starts, advances, logs, completes, errors, or stops.                                       | `update`: incremental `WorkflowRunUpdate`                                                                  | Yes    |
 
 `stopReason` is one of `stop`, `length`, `toolUse`, `error`, or `aborted`.
 `SessionTitleStatus` is one of `idle`, `generating`, `ready`, or `error`.

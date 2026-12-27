@@ -14,7 +14,7 @@ export function resolveMontyBinary(explicit?: string): string {
     if (!existsSync(path)) {
         throw new Error(
             "The native Python worker has not been built for this computer. " +
-                "Run pnpm --filter @slopus/happy-agent build:native:monty before using Python workflows or Code Mode from source.",
+                "Run pnpm --filter @slopus/happy-agent build:native:monty before using Code Mode from source.",
         );
     }
     return path;

@@ -114,8 +114,8 @@ on. These departures from that truth are deliberate:
 - **Claude's `Task*` tools are `Bash*` here.** The descriptors define one `TaskOutput`/`TaskInput`/
   `TaskStop` family covering "a background shell task, agent, or workflow" — one handle for three
   unrelated kinds of work. This module owns only the shell, so it ships that half under its own
-  names, taking `bash_id`, describing only shells. Agents and workflows are other modules' work and
-  name their own handles.
+  names, taking `bash_id`, describing only shells. Agents are another module's work and name their
+  own handles.
 - **`secrets` is a Happy Agent extension.** Every vendor's shell command accepts an optional array
   of secret IDs from the shared installation catalog that are attached to the current agent. The
   default host compute resolves those IDs at command start and exposes their values only as

@@ -92,7 +92,7 @@ are not embedded in the executable.
 
 Every release target runs `smoke-binary-transports.mjs` against the compiled executable. The
 smoke proves Bun image normalization and ThumbHash, embedded file indexing, a Bun PTY command,
-a Monty workflow, live terminal input/output over the binary protocol, and HTTP through a real
+Monty Python, live terminal input/output over the binary protocol, and HTTP through a real
 workspace `CONNECT` tunnel. These boundaries must be tested in the executable itself because the
 normal API gym runs the same source under Node rather than Bun.
 
@@ -111,7 +111,7 @@ No real WorkOS account or external WorkOS request is used.
 
 ## Native Windows 11 x64
 
-All platforms build the pinned Python worker before source workflows, Monty Code Mode tests, or
+All platforms build the pinned Python worker before Monty Code Mode tests or
 standalone compilation:
 
 ```sh

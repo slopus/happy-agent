@@ -328,7 +328,7 @@ entirely. See [Hiding providers](configuration.md#hiding-providers) and the
   provider usage, plugin tools, and user-input cancellation. They are assembled
   in exactly one place, so a model added later picks them up with no
   per-provider work.
-- Collaboration tools (subagents, workflows, messaging) are selected the same
+- Collaboration tools (subagents, messaging) are selected the same
   way, in the vendor's shape.
 - Optional universal tools are additive: the Gemini tools when a Gemini API key
   is configured, and image generation behind a vendor-shaped surface.

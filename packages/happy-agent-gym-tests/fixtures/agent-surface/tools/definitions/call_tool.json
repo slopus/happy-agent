@@ -1,0 +1,37 @@
+{
+  "autoReview": "never",
+  "description": "Call a tool that tool_search returned. Search for a tool first unless its parameters are already in this conversation. Functions you were given directly are called directly, not through this.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "arguments": {
+        "additionalProperties": true,
+        "description": "The tool's arguments, matching the parameters tool_search returned.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": {
+        "description": "The tool's exact name.",
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "arguments"
+    ],
+    "type": "object"
+  },
+  "name": "call_tool",
+  "persistInHistory": false,
+  "returnType": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "server": {
+    "execution": "client",
+    "type": "call_tool"
+  },
+  "visibleToUser": false
+}

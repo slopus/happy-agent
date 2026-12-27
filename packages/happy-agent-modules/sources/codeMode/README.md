@@ -34,4 +34,4 @@ The default [Monty engine](engines/monty/README.md) provides one continuous sand
 Set `engine = "bun"` to use the [system Bun proof of concept](engines/bun/README.md), which provides
 one stateless JavaScript/TypeScript tool. Adding another implementation means adding another engine
 folder that implements `CodeModeEngine`, then extending the single selection seam; ordinary runtime
-module composition and hook wiring stay unchanged. Code Mode remains separate from Workflows.
+module composition and hook wiring stay unchanged.

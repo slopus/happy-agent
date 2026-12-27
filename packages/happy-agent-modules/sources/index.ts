@@ -425,9 +425,6 @@ export * from "./abort/index.js";
 export * from "./collaboration/index.js";
 export * from "./subtasks/index.js";
 
-// Workflows: host-managed durable workflow runs, scoped to the calling agent.
-export * from "./workflows/index.js";
-
 // Usage: advisory provider, model, token, and timing accounting.
 export * from "./usage/index.js";
 export * from "./providerUsage/index.js";

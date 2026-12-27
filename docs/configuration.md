@@ -34,9 +34,6 @@ A small project configuration might look like this:
 [defaults]
 permission_mode = "auto"
 
-[features]
-workflows = true
-
 [theme]
 brand = "ansi:202"
 accent = "cyan"
@@ -707,7 +704,7 @@ Every provider accepts `enabled`, `hidden`, `include_models`, `exclude_models`,
 exclusions win when a model appears in both matching lists. `include_models` and `exclude_models`
 control ordinary availability everywhere, including the model picker. The subagent-specific pair
 only narrows which otherwise available model/provider routes agents may choose when creating new
-subagents, including through workflows; it does not remove those models from ordinary sessions.
+subagents; it does not remove those models from ordinary sessions.
 Omitting both subagent fields allows every ordinarily available model.
 
 GPT-6 Sol on Codex is opt-in now that GPT-6.1 Sol replaces it. It stays enabled, so sessions
@@ -1224,14 +1221,7 @@ tasks_create_workspaces = true
 A repository `happy.toml` cannot turn it on. Bots are unaffected either way. See
 [Workspaces](workspaces.md#availability-and-configuration).
 
-## Workflows and app event synchronization
-
-Workflows are on by default. Disable them globally or per repository:
-
-```toml
-[features]
-workflows = false
-```
+## App event synchronization
 
 For client integrations, the daemon can keep an opt-in durable queue of session
 and subagent lifecycle events:

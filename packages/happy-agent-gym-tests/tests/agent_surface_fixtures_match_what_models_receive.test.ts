@@ -449,24 +449,9 @@ async function driveConversation(
     ];
 }
 
-async function driveWorkflow(
-    gym: AgentGym,
-    model: ReturnType<typeof scriptedModel>,
-): Promise<PendingCapture[]> {
-    model.script("Run a workflow.", "run_workflow", {
-        input: {
-            script: `agent("Workflow hello.", {"model": "${gym.selection.modelId}", "provider": "${gym.selection.providerId}", "effort": "medium", "label": "Step"})`,
-        },
-    });
-    await gym.send("Run a workflow.", { permissionMode: "auto" });
-    const workflowAgent = await firstRequestWithText(gym, "Workflow hello.");
+async function driveCollaborators(gym: AgentGym): Promise<PendingCapture[]> {
     await gym.send("Anything else?", { permissionMode: "auto" });
     return [
-        {
-            context: "workflow_agent",
-            builtBy: "workflows/WorkflowsModule.ts:WorkflowsModule",
-            request: workflowAgent,
-        },
         {
             context: "main.with_collaborators",
             builtBy: "collaboration/CollaborationModule.ts:CollaborationModule",
@@ -646,7 +631,7 @@ it.runIf(process.platform === "linux")(
             const pending = [
                 ...driven.captures,
                 ...(await driveConversation(gym, model)),
-                ...(await driveWorkflow(gym, model)),
+                ...(await driveCollaborators(gym)),
             ];
             const conversation = pending.find(
                 (capture) => capture.context === "conversation.multi_turn",
@@ -660,11 +645,6 @@ it.runIf(process.platform === "linux")(
             for (const capture of pending)
                 driven.ids[capture.request.sessionId] ??=
                     `${capture.context.replace(/\W/g, "_")}_agentId`;
-            const workflowRun = /workflow \((\w+)\) is running/.exec(
-                JSON.stringify(gym.inference.toolResults()),
-            )?.[1];
-            expect(workflowRun).toBeDefined();
-            driven.ids[workflowRun!] = "workflowRunId";
             standalone = { ids: driven.ids, paths: gymPaths(gym) };
             captures = pending.map((capture) => ({ ...capture, substitutions: standalone }));
             protocol = (await gym.client.getHealth()).version.protocol;

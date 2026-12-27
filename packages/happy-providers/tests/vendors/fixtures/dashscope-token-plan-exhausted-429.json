@@ -1,0 +1,13 @@
+{
+    "provenance": "reported-by-user",
+    "note": "Body of Alibaba Cloud DashScope's /compatible-mode/v1/chat/completions answer for a spent monthly token plan, as quoted in a user's report on 2026-12-25. The report gave no headers, so only the content type is present.",
+    "status": 429,
+    "headers": { "content-type": "application/json" },
+    "body": {
+        "error": {
+            "message": "Your token-plan 1-month quota has been exhausted. The quota will reset at 01-19 16:00:00 UTC.",
+            "type": "insufficient_quota",
+            "code": "insufficient_quota"
+        }
+    }
+}

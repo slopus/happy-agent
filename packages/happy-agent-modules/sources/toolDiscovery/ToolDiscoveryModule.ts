@@ -65,6 +65,35 @@ const CODEX_TOOL_SEARCH_MODELS = [
     "openai/gpt-5.6-luna",
 ] as const;
 
+const chatSearchParameters = Type.Object(
+    {
+        limit: Type.Optional(
+            Type.Integer({
+                description: "Maximum number of tools to return. Defaults to 5.",
+                minimum: 1,
+            }),
+        ),
+        query: Type.String({
+            description: "An exact tool name, or words describing what you need to do.",
+            minLength: 1,
+        }),
+    },
+    exact,
+);
+const chatCallParameters = Type.Object(
+    {
+        name: Type.String({ description: "The tool's exact name.", minLength: 1 }),
+        arguments: Type.Object(
+            {},
+            {
+                additionalProperties: true,
+                description: "The tool's arguments, matching the parameters tool_search returned.",
+            },
+        ),
+    },
+    exact,
+);
+
 /** The provider/model identity that selects one exact native discovery surface. */
 export interface ToolDiscoverySelection {
     readonly providerKind: ProviderModelCompatibilityType | undefined;
@@ -118,10 +147,42 @@ const codexToolSearch = defineAgentTool({
     toLLM: () => [],
 });
 
+const chatToolSearch = defineAgentTool({
+    name: "tool_search",
+    description:
+        "Find tools that are available but not listed among your functions, and get their descriptions and parameters. Search before concluding that you cannot do something, then use what you found with call_tool.",
+    parameters: chatSearchParameters,
+    server: { type: "tool_search", execution: "client" },
+    persistInHistory: false,
+    visibleToUser: false,
+    returnType: emptyResultSchema,
+    shouldReviewInAutoMode: () => false,
+    autoReview: "never",
+    execute: () => Promise.reject(new Error("The provider owns tool_search execution.")),
+    toLLM: () => [],
+});
+
+/** Its calls reach Happy as calls of the tool they name, so that tool's own review applies. */
+const chatCallTool = defineAgentTool({
+    name: "call_tool",
+    description:
+        "Call a tool that tool_search returned. Search for a tool first unless its parameters are already in this conversation. Functions you were given directly are called directly, not through this.",
+    parameters: chatCallParameters,
+    server: { type: "call_tool", execution: "client" },
+    persistInHistory: false,
+    visibleToUser: false,
+    returnType: emptyResultSchema,
+    shouldReviewInAutoMode: () => false,
+    autoReview: "never",
+    execute: () => Promise.reject(new Error("The provider owns call_tool execution.")),
+    toLLM: () => [],
+});
+
 /**
- * Select the one native discovery tool this exact provider/model route supports.
+ * Select the discovery tools this exact provider/model route supports.
  *
- * The lists are deliberately closed. A new or unproven route gets no search descriptor, which
+ * An OpenAI-compatible endpoint needs only function calling, because the provider runs the search,
+ * so every model it serves gets them. The other lists are deliberately closed. A new or unproven route gets no search descriptor, which
  * makes Providers expose every `defer`-marked client tool eagerly instead of hiding usable tools.
  */
 export function toolDiscoveryTools(selection: ToolDiscoverySelection): readonly AnyAgentTool[] {
@@ -141,6 +202,7 @@ export function toolDiscoveryTools(selection: ToolDiscoverySelection): readonly 
     if (selection.providerKind === "codex" && includes(CODEX_TOOL_SEARCH_MODELS, selection.model)) {
         return [codexToolSearch];
     }
+    if (selection.providerKind === "openai_compatible") return [chatToolSearch, chatCallTool];
     return [];
 }
 

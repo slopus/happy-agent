@@ -246,7 +246,7 @@ Codex, or Claude Code. This table focuses on the local coding-agent experience.
 | Subagents              | Built in, with provider-aligned controls and saved transcripts                                               | Intentionally extension-driven                               | Built-in multi-agent tools                | Built-in subagents and agent teams                      |
 | Permissions            | Unified Auto and Full access modes                                                                           | Intentionally extension- or container-driven                 | Native approvals and sandboxing           | Native permission modes                                 |
 | MCP                    | Built-in stdio and streamable HTTP                                                                           | Available through extensions                                 | Built in                                  | Built in                                                |
-| Long-running work      | Managed shells, workflows, persistent goals, and background subagents                                        | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
+| Long-running work      | Managed shells, persistent goals, and background subagents                                                   | Intentionally uses external tools such as tmux or extensions | Background commands and multi-agent work  | Background commands, tasks, and agents                  |
 | Headless and embedding | Daemon protocol, typed client, and durable events                                                            | Print, JSON, RPC, and a TypeScript SDK                       | Non-interactive mode, SDK, and app server | Print mode and Agent SDK                                |
 | Best fit               | One local harness across model families and client apps                                                      | Building a deeply customized agent                           | The first-party OpenAI experience         | The first-party Anthropic experience                    |
 
@@ -357,9 +357,6 @@ A small project configuration might look like this:
 [defaults]
 permission_mode = "auto"
 
-[features]
-workflows = true
-
 [theme]
 brand = "ansi:202"
 accent = "cyan"
@@ -370,7 +367,7 @@ The complete reference lives in
 environment variables, protected paths, managed workspace setup, managed
 network access, providers — Codex, Claude Code, Grok Build, Amazon Bedrock,
 and OpenAI-compatible endpoints — harnesses, Docker-backed sessions, MCP
-servers, theme and display, heap snapshots, and workflows. The same reference ships inside Happy
+servers, theme and display, and heap snapshots. The same reference ships inside Happy
 Agent's bundled documentation, so agents can read it at runtime.
 
 ## Scope

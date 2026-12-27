@@ -42,8 +42,8 @@ Two, both deliberate:
   This module owns only the shell. Rather than ship a tool whose description promises agents and
   workflows it cannot reach, and whose `task_id` means something different depending on who created
   it, the shell half is its own family: named for the tool that starts it, taking `bash_id`, and
-  saying nothing about agents or workflows. Agents and workflows belong to the collaboration and
-  workflow modules, which name their own handles. The identifier stays a string, as Claude's surface
+  saying nothing about agents or workflows. Agents belong to the collaboration module, which names
+  its own handles; Happy Agent has no workflows. The identifier stays a string, as Claude's surface
   has it, and is parsed into the machine's numeric command ID by `impl/parseClaudeBashId.ts`.
 
 `Bash` supports Happy Agent's `secrets` selection. The IDs must already be attached to this

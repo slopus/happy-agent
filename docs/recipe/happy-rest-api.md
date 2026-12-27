@@ -396,7 +396,7 @@ See Surfaces, Document Surfaces, and Calendar Surfaces in `API.md`.
 Some things agents do have no HTTP route. Ask an agent to do them in a message instead, usually
 the Chief of Staff:
 
-- scheduling messages, durable waits, and multi-agent workflows;
+- scheduling messages and durable waits;
 - creating subtasks, and messaging between agents;
 - editing document Surfaces and artifact files in place;
 - reading an HTML artifact app's error reports (`read_artifact_logs`).

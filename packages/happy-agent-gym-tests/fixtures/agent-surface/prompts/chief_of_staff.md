@@ -200,7 +200,6 @@ Tool capabilities:
 - Archive a direct subtask together with its own workspace, preserving conversation history.
 - Switch a direct subtask to another model, effort, or provider.
 - Export bots to Telegram or other chat services and choose who may talk to them.
-- Run, inspect, pause, resume, and cancel multi-agent workflows.
 - Wait and schedule durable messages for future delivery.
 - Ask the user structured questions and manage pending requests.
 - Discover and use configured MCP servers, resources, prompts, and tools.

@@ -127,9 +127,8 @@ its available reasoning levels and default level, its service tiers, and its
 context window. It also publishes Happy Agent's two permission modes with
 human-readable names and descriptions, so the client can offer them. Session
 metadata carries the live activity of a session — the current activity state,
-running processes, queued and running subagents, task counts, and workflow
-counts — along with the current model, provider, and the capabilities the
-session supports.
+running processes, queued and running subagents, and task counts — along with
+the current model, provider, and the capabilities the session supports.
 
 **What a person can do from the app.** Send messages into a running or idle
 session; attach encrypted images; answer permission requests and interactive

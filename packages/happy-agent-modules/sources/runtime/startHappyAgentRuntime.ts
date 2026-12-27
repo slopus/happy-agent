@@ -110,7 +110,7 @@ import { TaskAutoJoinModule } from "../taskAutoJoin/index.js";
 import { TeammatesModule } from "../teammates/index.js";
 import { SurfaceAutoJoinModule } from "../surfaceAutoJoin/index.js";
 import { SurfacesModule } from "../surfaces/index.js";
-import { WorkflowsModule } from "../workflows/index.js";
+import { workflowMigrations } from "../workflows/workflowMigrations.js";
 import { WorkspacesModule } from "../workspaces/index.js";
 import { checkModuleToolParameters } from "./checkModuleToolParameters.js";
 import { openHappyAgentDatabase } from "./HappyAgentDatabase.js";
@@ -236,7 +236,6 @@ export interface HappyAgentRuntimeModules {
     readonly feed: FeedModule;
     readonly nodeSearch: NodeSearchModule;
     readonly viewers: ViewersModule;
-    readonly workflows: WorkflowsModule;
     readonly workspaces: WorkspacesModule;
 }
 
@@ -750,12 +749,6 @@ export async function startHappyAgentRuntime(
         const compactions = new CompactionsModule(events, usage, history);
         const slashCommands = new SlashCommandsModule(events, compactions, compute.skillsModule);
         const contextWindow = new ContextWindowModule(config);
-        const workflows = new WorkflowsModule(
-            config,
-            collaboration,
-            compute.computeModule,
-            history,
-        );
         const codeMode = new CodeModeModule(config, compute.computeModule);
         registerShutdown("code-mode", async (shutdownCtx) => {
             await system?.close(shutdownCtx);
@@ -931,7 +924,6 @@ export async function startHappyAgentRuntime(
             feed,
             nodeSearch,
             viewers,
-            workflows,
             workspaces,
         };
 
@@ -998,7 +990,8 @@ export async function startHappyAgentRuntime(
             collaboration,
             subtasks,
             exportedBots,
-            workflows,
+            // Workflows were removed. Keep only the migration ledger.
+            { name: "workflows", migrations: workflowMigrations },
             scheduling,
             userInput,
             mcp,

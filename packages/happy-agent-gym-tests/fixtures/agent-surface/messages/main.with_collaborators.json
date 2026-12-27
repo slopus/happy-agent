@@ -262,54 +262,6 @@
   {
     "content": [
       {
-        "text": "Run a workflow.",
-        "type": "text"
-      }
-    ],
-    "role": "user"
-  },
-  {
-    "content": [
-      {
-        "arguments": "{\"input\":{\"script\":\"agent(\\\"Workflow hello.\\\", {\\\"model\\\": \\\"anthropic/opus-5-5\\\", \\\"provider\\\": \\\"claude\\\", \\\"effort\\\": \\\"medium\\\", \\\"label\\\": \\\"Step\\\"})\"}}",
-        "callId": "surface_run_workflow",
-        "name": "run_workflow",
-        "type": "tool_call"
-      }
-    ],
-    "role": "assistant"
-  },
-  {
-    "callId": "surface_run_workflow",
-    "content": [
-      {
-        "text": "dynamic-workflow ({{workflowRunId}}) is running.\nRun dynamic-workflow\nAgents started: 0.",
-        "type": "text"
-      }
-    ],
-    "role": "tool"
-  },
-  {
-    "content": [
-      {
-        "text": "Done.",
-        "type": "text"
-      }
-    ],
-    "role": "assistant"
-  },
-  {
-    "content": [
-      {
-        "text": "Collaborators you created: {{collaboratorAgentIdsSortedById}}. Each reports back with only its final message when it finishes; you do not see its intermediate messages, and nothing waits for them.",
-        "type": "text"
-      }
-    ],
-    "role": "system"
-  },
-  {
-    "content": [
-      {
         "text": "Anything else?",
         "type": "text"
       }

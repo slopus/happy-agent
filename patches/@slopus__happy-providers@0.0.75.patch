@@ -1,3 +1,865 @@
+diff --git a/dist/protocol/chatCompletions/ChatCompletionsConnection.d.ts b/dist/protocol/chatCompletions/ChatCompletionsConnection.d.ts
+index 4265566..d021d49 100644
+--- a/dist/protocol/chatCompletions/ChatCompletionsConnection.d.ts
++++ b/dist/protocol/chatCompletions/ChatCompletionsConnection.d.ts
+@@ -1,6 +1,9 @@
+ import { type Static } from "@sinclair/typebox";
+ import type { BedrockCredential } from "../../vendors/VendorCredential.js";
+-/** Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice. */
++/**
++ * Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice.
++ * Some, such as River AI, send null for a tool call's fields once an earlier piece carried them.
++ */
+ declare const chunkSchema: import("@sinclair/typebox").TObject<{
+     choices: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TArray<import("@sinclair/typebox").TObject<{
+         index: import("@sinclair/typebox").TInteger;
+@@ -9,14 +12,14 @@ declare const chunkSchema: import("@sinclair/typebox").TObject<{
+             reasoning_content: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
+             /** OpenRouter and several gateways stream reasoning under this name. */
+             reasoning: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
+-            tool_calls: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TArray<import("@sinclair/typebox").TObject<{
++            tool_calls: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TNull, import("@sinclair/typebox").TArray<import("@sinclair/typebox").TObject<{
+                 index: import("@sinclair/typebox").TInteger;
+-                id: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
++                id: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
+                 function: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TObject<{
+-                    name: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
+-                    arguments: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
++                    name: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
++                    arguments: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
+                 }>>;
+-            }>>>;
++            }>>]>>;
+         }>>;
+         finish_reason: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TUnion<[import("@sinclair/typebox").TString, import("@sinclair/typebox").TNull]>>;
+     }>>>;
+diff --git a/dist/protocol/chatCompletions/ChatCompletionsConnection.js b/dist/protocol/chatCompletions/ChatCompletionsConnection.js
+index fc9550c..900779f 100644
+--- a/dist/protocol/chatCompletions/ChatCompletionsConnection.js
++++ b/dist/protocol/chatCompletions/ChatCompletionsConnection.js
+@@ -5,7 +5,10 @@ import { Hash } from "@smithy/hash-node";
+ import { SignatureV4 } from "@smithy/signature-v4";
+ import { bedrockEndpointOptions, bedrockSigningQuery, } from "../../vendors/bedrock/impl/bedrockEndpointOptions.js";
+ import { readServerSentEvents } from "./readServerSentEvents.js";
+-/** Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice. */
++/**
++ * Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice.
++ * Some, such as River AI, send null for a tool call's fields once an earlier piece carried them.
++ */
+ const chunkSchema = Type.Object({
+     choices: Type.Optional(Type.Array(Type.Object({
+         index: Type.Integer(),
+@@ -14,14 +17,17 @@ const chunkSchema = Type.Object({
+             reasoning_content: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+             /** OpenRouter and several gateways stream reasoning under this name. */
+             reasoning: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+-            tool_calls: Type.Optional(Type.Array(Type.Object({
+-                index: Type.Integer(),
+-                id: Type.Optional(Type.String()),
+-                function: Type.Optional(Type.Object({
+-                    name: Type.Optional(Type.String()),
+-                    arguments: Type.Optional(Type.String()),
++            tool_calls: Type.Optional(Type.Union([
++                Type.Null(),
++                Type.Array(Type.Object({
++                    index: Type.Integer(),
++                    id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
++                    function: Type.Optional(Type.Object({
++                        name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
++                        arguments: Type.Optional(Type.Union([Type.String(), Type.Null()])),
++                    })),
+                 })),
+-            }))),
++            ])),
+         })),
+         finish_reason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+     }))),
+diff --git a/dist/protocol/chatCompletions/ChatCompletionsSession.d.ts b/dist/protocol/chatCompletions/ChatCompletionsSession.d.ts
+index cd121de..0492236 100644
+--- a/dist/protocol/chatCompletions/ChatCompletionsSession.d.ts
++++ b/dist/protocol/chatCompletions/ChatCompletionsSession.d.ts
+@@ -7,6 +7,7 @@ import type { SessionRunRequest } from "../../core/SessionRunRequest.js";
+ import type { SessionContext, SessionMessage } from "../../core/SessionContext.js";
+ import { type InferenceRetryOptions } from "../../core/inferenceRetrySettings.js";
+ import { ChatCompletionsConnection } from "./ChatCompletionsConnection.js";
++import { type ChatToolRanker } from "./chatToolSearch.js";
+ export interface ChatCompletionsSessionOptions extends SessionOptions, InferenceRetryOptions {
+     connection: ChatCompletionsConnection;
+     model: string;
+@@ -23,6 +24,11 @@ export interface ChatCompletionsSessionOptions extends SessionOptions, Inference
+     vendor?: ChatCompletionsVendor;
+     /** Strips regex patterns from schemas; Bedrock rejects look-around for Kimi and GLM. */
+     stripSchemaPatterns?: boolean;
++    /**
++     * Ranks deferred tools, which lets the caller's `tool_search` and `call_tool` descriptors work.
++     * When omitted, deferred tools are sent eagerly and those descriptors are refused.
++     */
++    rankTools?: ChatToolRanker;
+ }
+ /** The vendor's short name for sentences and its full name for headline failures. */
+ export interface ChatCompletionsVendor {
+diff --git a/dist/protocol/chatCompletions/ChatCompletionsSession.js b/dist/protocol/chatCompletions/ChatCompletionsSession.js
+index d7119fd..61363cc 100644
+--- a/dist/protocol/chatCompletions/ChatCompletionsSession.js
++++ b/dist/protocol/chatCompletions/ChatCompletionsSession.js
+@@ -8,8 +8,12 @@ import { EmptyResponseError } from "../../core/EmptyResponseError.js";
+ import { extractProviderErrorDiagnostics, extractProviderRetryResetAt, } from "../../core/extractProviderErrorDiagnostics.js";
+ import { waitForInferenceRetry } from "../../core/waitForInferenceRetry.js";
+ import { ChatCompletionsConnection } from "./ChatCompletionsConnection.js";
++import { answerChatToolSearch, readChatToolSearch } from "./chatToolSearch.js";
+ import { createChatCompletionsRequest } from "./createChatCompletionsRequest.js";
+ import { mapChatCompletionsStream } from "./mapChatCompletionsStream.js";
++import { readQuotaExhaustion } from "./readQuotaExhaustion.js";
++/** How many responses in a row may only search before the run gives up. */
++const TOOL_SEARCH_MAX_ROUNDS = 8;
+ const BEDROCK_VENDOR = { name: "Bedrock", fullName: "Amazon Bedrock" };
+ export class ChatCompletionsSession extends BaseSession {
+     options;
+@@ -45,48 +49,103 @@ export class ChatCompletionsSession extends BaseSession {
+         const selectedModel = request.model ?? this.activeModel;
+         const configuration = this.options.modelConfigurations?.[selectedModel];
+         const tools = configuration?.tools ?? this.options.tools ?? [];
++        const { rankTools } = this.options;
++        const toolSearch = rankTools === undefined ? undefined : readChatToolSearch(tools);
++        const usedCallIds = new Set();
++        let context = configuration === undefined
++            ? request.context
++            : { ...request.context, instructions: configuration.instructions };
++        let searchRounds = 0;
+         let body;
+-        try {
+-            if (request.serviceTier !== undefined)
+-                throw new Error(`These ${this.vendor.name} models do not support inference speed tiers.`);
+-            body = createChatCompletionsRequest({
+-                context: configuration === undefined
+-                    ? request.context
+-                    : { ...request.context, instructions: configuration.instructions },
+-                model: this.options.resolveModel(selectedModel),
+-                tools,
+-                request,
+-                generation: this.options.generation(request),
+-                ...(this.options.reasoningField === undefined
+-                    ? {}
+-                    : { reasoningField: this.options.reasoningField }),
+-                vendor: this.vendor.name,
+-                ...(this.options.stripSchemaPatterns === undefined
+-                    ? {}
+-                    : { stripSchemaPatterns: this.options.stripSchemaPatterns }),
+-            });
+-        }
+-        catch (error) {
+-            yield errorDone(error, 1, this.vendor);
+-            return;
+-        }
+-        this.activeModel = selectedModel;
+         for (let attempt = 0;; attempt++) {
++            if (body === undefined) {
++                try {
++                    if (request.serviceTier !== undefined)
++                        throw new Error(`These ${this.vendor.name} models do not support inference speed tiers.`);
++                    body = createChatCompletionsRequest({
++                        context,
++                        model: this.options.resolveModel(selectedModel),
++                        tools: toolSearch?.wireTools ?? tools,
++                        request,
++                        generation: this.options.generation(request),
++                        ...(this.options.reasoningField === undefined
++                            ? {}
++                            : { reasoningField: this.options.reasoningField }),
++                        vendor: this.vendor.name,
++                        ...(this.options.stripSchemaPatterns === undefined
++                            ? {}
++                            : { stripSchemaPatterns: this.options.stripSchemaPatterns }),
++                    });
++                }
++                catch (error) {
++                    yield errorDone(error, 1, this.vendor);
++                    return;
++                }
++                this.activeModel = selectedModel;
++            }
++            const response = new SessionAssistantMessageAccumulator();
++            // A retry replays this response, so IDs it already claimed are free again.
++            const responseCallIds = new Set(usedCallIds);
+             yield { type: "block_start" };
+             try {
+                 let terminal;
+-                for await (const event of mapChatCompletionsStream(this.options.connection.run(body, signal), tools, this.vendor.name)) {
+-                    if (event.type === "done")
++                for await (const event of mapChatCompletionsStream(this.options.connection.run(body, signal), tools, this.vendor.name, toolSearch === undefined
++                    ? undefined
++                    : { tools: toolSearch, usedCallIds: responseCallIds })) {
++                    if (event.type === "done") {
+                         terminal = event;
+-                    else
+-                        yield event;
++                        continue;
++                    }
++                    if (toolSearch !== undefined)
++                        response.add(event);
++                    yield event;
+                 }
+                 if (signal.aborted)
+                     throw new DOMException("Request was aborted", "AbortError");
++                const calls = toolSearch === undefined || terminal?.state !== "tool_call"
++                    ? []
++                    : (response.message()?.content ?? []).filter((block) => block.type === "tool_call");
++                const searches = calls.filter((call) => call.server === true);
++                for (const search of searches) {
++                    const answer = answerChatToolSearch(toolSearch, search, rankTools, {
++                        stripSchemaPatterns: this.options.stripSchemaPatterns === true,
++                    });
++                    const events = [
++                        { type: "toolcall_result_start", callId: search.callId },
++                        {
++                            type: "toolcall_result_end",
++                            callId: search.callId,
++                            content: [{ type: "text", text: answer.text }],
++                            ...(answer.isError === undefined ? {} : { isError: true }),
++                        },
++                    ];
++                    for (const event of events) {
++                        response.add(event);
++                        yield event;
++                    }
++                }
+                 yield { type: "block_stop" };
+-                if (terminal !== undefined)
+-                    yield terminal;
+-                return;
++                if (searches.length === 0 || searches.length < calls.length) {
++                    if (terminal !== undefined)
++                        yield terminal;
++                    return;
++                }
++                // The model asked for nothing but searches, so it continues with their answers.
++                searchRounds += 1;
++                if (searchRounds > TOOL_SEARCH_MAX_ROUNDS) {
++                    yield {
++                        type: "done",
++                        state: "error",
++                        kind: "internal_error",
++                        message: `${this.vendor.name} kept searching for tools without using one.`,
++                    };
++                    return;
++                }
++                for (const id of responseCallIds)
++                    usedCallIds.add(id);
++                context = { ...context, messages: [...context.messages, response.message()] };
++                body = undefined;
++                attempt = -1;
+             }
+             catch (error) {
+                 yield { type: "block_reset" };
+@@ -201,6 +260,8 @@ export class ChatCompletionsSession extends BaseSession {
+ function retryable(error, vendor) {
+     if (error instanceof APIConnectionError || error instanceof EmptyResponseError)
+         return true;
++    if (readQuotaExhaustion(error) !== undefined)
++        return false;
+     if (error instanceof APIError)
+         return (error.status === 408 ||
+             error.status === 409 ||
+@@ -211,6 +272,20 @@ function retryable(error, vendor) {
+ }
+ function errorDone(error, attempts, vendor) {
+     const diagnostics = extractProviderErrorDiagnostics(error, { attempts });
++    const exhaustion = readQuotaExhaustion(error);
++    if (exhaustion !== undefined) {
++        return {
++            type: "done",
++            state: "error",
++            kind: "billing_error",
++            message: exhaustion.message,
++            providerError: {
++                type: "out_of_tokens",
++                ...(diagnostics === undefined ? {} : { diagnostics }),
++                ...(exhaustion.resetAt === undefined ? {} : { resetAt: exhaustion.resetAt }),
++            },
++        };
++    }
+     const status = error instanceof APIError ? error.status : undefined;
+     const message = error instanceof Error ? error.message : `The ${vendor.name} inference request failed.`;
+     const contextOverflow = /context[_ ](?:window|length|limit)|too many (?:input )?tokens|input is too long/iu.test(message);
+diff --git a/dist/protocol/chatCompletions/chatToolSearch.d.ts b/dist/protocol/chatCompletions/chatToolSearch.d.ts
+new file mode 100644
+index 0000000..2c37bd0
+--- /dev/null
++++ b/dist/protocol/chatCompletions/chatToolSearch.d.ts
+@@ -0,0 +1,46 @@
++import type { SessionToolCallBlock } from "../../core/SessionContext.js";
++import type { SessionTool } from "../../core/SessionTool.js";
++/** Ranks deferred tools against a query, best first. */
++export type ChatToolRanker = (tools: readonly SessionTool[], query: string, limit: number) => readonly SessionTool[];
++/**
++ * Tool search over a protocol that has none.
++ *
++ * The request's tool list precedes the conversation in the endpoint's prompt cache, so found tools
++ * are never added to it. The search result carries their definitions as text instead, and the model
++ * calls them through one fixed function that this protocol unwraps before the caller sees the call.
++ */
++export interface ChatToolSearch {
++    /** The tools the endpoint is given: the eager ones, the search, and the call function. */
++    readonly wireTools: readonly SessionTool[];
++    readonly search: SessionTool;
++    readonly call: SessionTool;
++    readonly deferred: readonly SessionTool[];
++    /** Every tool the caller executes, by wire name. */
++    readonly callable: ReadonlyMap<string, SessionTool>;
++}
++/** Reads the caller's search descriptors, or undefined when it supplied none. */
++export declare function readChatToolSearch(tools: readonly SessionTool[]): ChatToolSearch | undefined;
++/** The tool a call function's arguments name, with the arguments meant for it. */
++export declare function unwrapChatToolCall(toolSearch: ChatToolSearch, encoded: string): {
++    tool: SessionTool;
++    arguments: string;
++} | undefined;
++/** Answers a call this protocol owns: a search, or a call function that named no usable tool. */
++export declare function answerChatToolSearch(toolSearch: ChatToolSearch, call: SessionToolCallBlock, rank: ChatToolRanker, options?: {
++    stripSchemaPatterns?: boolean;
++}): {
++    text: string;
++    isError?: true;
++};
++/** Replay metadata for a call the model made through the call function. */
++export declare function chatToolCallVendor(call: SessionTool): object;
++/** Replay metadata for a call this protocol answers. */
++export declare function chatToolSearchVendor(round: string): object;
++/** The function call exactly as the model made it, which is what the endpoint has cached. */
++export declare function toChatFunctionCall(call: SessionToolCallBlock): {
++    name: string;
++    arguments: string;
++};
++/** The response a search was part of, when its metadata is still attached. */
++export declare function chatToolSearchRound(call: SessionToolCallBlock): string | undefined;
++//# sourceMappingURL=chatToolSearch.d.ts.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/chatToolSearch.js b/dist/protocol/chatCompletions/chatToolSearch.js
+new file mode 100644
+index 0000000..9ac1b10
+--- /dev/null
++++ b/dist/protocol/chatCompletions/chatToolSearch.js
+@@ -0,0 +1,141 @@
++import { Type } from "@sinclair/typebox";
++import { Value } from "@sinclair/typebox/value";
++import { toLlmParametersSchema } from "../../tools/sanitizeSchema.js";
++import { toolName } from "./toolName.js";
++const DEFAULT_RESULTS = 5;
++const searchArgumentsSchema = Type.Object({
++    query: Type.String({ minLength: 1, pattern: "\\S" }),
++    limit: Type.Optional(Type.Integer({ minimum: 1 })),
++});
++const callArgumentsSchema = Type.Object({
++    name: Type.String({ minLength: 1 }),
++    arguments: Type.Optional(Type.Unknown()),
++});
++const objectSchema = Type.Record(Type.String(), Type.Unknown());
++const vendorSchema = Type.Object({
++    provider: Type.Literal("chat_completions"),
++    /** The function the model called to reach this tool, when it was not the tool itself. */
++    via: Type.Optional(Type.String()),
++    /** Which response of the run a search belongs to: the ID of its first search. */
++    round: Type.Optional(Type.String()),
++});
++/** Reads the caller's search descriptors, or undefined when it supplied none. */
++export function readChatToolSearch(tools) {
++    const search = tools.find((tool) => isClientDescriptor(tool, "tool_search"));
++    const call = tools.find((tool) => isClientDescriptor(tool, "call_tool"));
++    if (search === undefined || call === undefined)
++        return undefined;
++    const deferred = tools.filter((tool) => tool.server === undefined && tool.defer === true);
++    const eager = tools.filter((tool) => tool !== search && tool !== call && !deferred.includes(tool));
++    const withoutDescriptor = ({ server: _server, ...tool }) => tool;
++    return {
++        wireTools: deferred.length === 0
++            ? eager
++            : [
++                ...eager,
++                {
++                    ...withoutDescriptor(search),
++                    description: `${search.description ?? ""}\n\nTools that can be found: ${deferred
++                        .map(toolName)
++                        .join(", ")}`.trim(),
++                },
++                withoutDescriptor(call),
++            ],
++        search,
++        call,
++        deferred,
++        callable: new Map(tools
++            .filter((tool) => tool.server === undefined)
++            .map((tool) => [toolName(tool), tool])),
++    };
++}
++/** The tool a call function's arguments name, with the arguments meant for it. */
++export function unwrapChatToolCall(toolSearch, encoded) {
++    const parsed = parseJson(encoded);
++    if (!Value.Check(callArgumentsSchema, parsed))
++        return undefined;
++    const tool = toolSearch.callable.get(parsed.name);
++    if (tool === undefined)
++        return undefined;
++    // Some models encode the inner arguments a second time.
++    const inner = typeof parsed.arguments === "string"
++        ? parseJson(parsed.arguments)
++        : (parsed.arguments ?? {});
++    return Value.Check(objectSchema, inner)
++        ? { tool, arguments: JSON.stringify(inner) }
++        : undefined;
++}
++/** Answers a call this protocol owns: a search, or a call function that named no usable tool. */
++export function answerChatToolSearch(toolSearch, call, rank, options = {}) {
++    const parsed = parseJson(call.arguments);
++    const callName = toolName(toolSearch.call);
++    if (call.name === toolSearch.call.name) {
++        if (!Value.Check(callArgumentsSchema, parsed))
++            return {
++                text: `${callName} needs the tool's name in "name" and its arguments in "arguments".`,
++                isError: true,
++            };
++        return {
++            text: toolSearch.callable.has(parsed.name)
++                ? `The "arguments" for "${parsed.name}" must be a JSON object.`
++                : `No tool is named "${parsed.name}". Use ${toolName(toolSearch.search)} to find the right name.`,
++            isError: true,
++        };
++    }
++    if (!Value.Check(searchArgumentsSchema, parsed))
++        return {
++            text: `${toolName(toolSearch.search)} needs search words in "query".`,
++            isError: true,
++        };
++    const found = rank(toolSearch.deferred, parsed.query, parsed.limit ?? DEFAULT_RESULTS);
++    if (found.length === 0)
++        return { text: "No tool matched. Search again with other words or an exact tool name." };
++    return {
++        text: [
++            `Call any of these with ${callName}, giving its name and arguments that fit its parameters.`,
++            ...found.map((tool) => JSON.stringify({
++                name: toolName(tool),
++                ...(tool.description === undefined ? {} : { description: tool.description }),
++                parameters: tool.parameters === undefined
++                    ? { type: "object", properties: {} }
++                    : options.stripSchemaPatterns === true
++                        ? toLlmParametersSchema(tool.parameters)
++                        : tool.parameters,
++            })),
++        ].join("\n"),
++    };
++}
++/** Replay metadata for a call the model made through the call function. */
++export function chatToolCallVendor(call) {
++    return { provider: "chat_completions", via: toolName(call) };
++}
++/** Replay metadata for a call this protocol answers. */
++export function chatToolSearchVendor(round) {
++    return { provider: "chat_completions", round };
++}
++/** The function call exactly as the model made it, which is what the endpoint has cached. */
++export function toChatFunctionCall(call) {
++    const via = Value.Check(vendorSchema, call.vendor) ? call.vendor.via : undefined;
++    if (via === undefined)
++        return { name: toolName(call), arguments: call.arguments };
++    return {
++        name: via,
++        arguments: JSON.stringify({ name: toolName(call), arguments: parseJson(call.arguments) }),
++    };
++}
++/** The response a search was part of, when its metadata is still attached. */
++export function chatToolSearchRound(call) {
++    return Value.Check(vendorSchema, call.vendor) ? call.vendor.round : undefined;
++}
++function isClientDescriptor(tool, type) {
++    return tool.server?.type === type && tool.server.execution === "client";
++}
++function parseJson(encoded) {
++    try {
++        return JSON.parse(encoded);
++    }
++    catch {
++        return undefined;
++    }
++}
++//# sourceMappingURL=chatToolSearch.js.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/createChatCompletionsRequest.d.ts b/dist/protocol/chatCompletions/createChatCompletionsRequest.d.ts
+index 5c1339f..77a083a 100644
+--- a/dist/protocol/chatCompletions/createChatCompletionsRequest.d.ts
++++ b/dist/protocol/chatCompletions/createChatCompletionsRequest.d.ts
+@@ -13,8 +13,4 @@ export declare function createChatCompletionsRequest(options: {
+     /** Strips regex patterns from tool and structured-output schemas the endpoint rejects. */
+     stripSchemaPatterns?: boolean;
+ }): object;
+-export declare function toolName(tool: {
+-    name: string;
+-    namespace?: string;
+-}): string;
+ //# sourceMappingURL=createChatCompletionsRequest.d.ts.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/createChatCompletionsRequest.js b/dist/protocol/chatCompletions/createChatCompletionsRequest.js
+index b0f5973..d69a006 100644
+--- a/dist/protocol/chatCompletions/createChatCompletionsRequest.js
++++ b/dist/protocol/chatCompletions/createChatCompletionsRequest.js
+@@ -2,6 +2,8 @@ import { toSessionAgentNotificationMessage } from "../../core/toSessionAgentNoti
+ import { toLlmParametersSchema, toLlmSchema } from "../../tools/sanitizeSchema.js";
+ import { Type } from "@sinclair/typebox";
+ import { Value } from "@sinclair/typebox/value";
++import { chatToolSearchRound, toChatFunctionCall } from "./chatToolSearch.js";
++import { toolName } from "./toolName.js";
+ const kimiSummarySchema = Type.Object({
+     type: Type.Literal("kimi_summary"),
+     continuation: Type.String(),
+@@ -21,36 +23,42 @@ export function createChatCompletionsRequest(options) {
+                 messages.push({ role: message.role, content: inputContent(message.content) });
+                 break;
+             case "assistant": {
+-                const textBlocks = message.content.filter((block) => block.type === "text");
+-                const reasoning = message.content
+-                    .filter((block) => block.type === "reasoning")
+-                    .map((block) => block.text ?? "")
+-                    .join("");
+-                const calls = message.content.filter((block) => block.type === "tool_call");
+-                if (calls.some((call) => call.server === true) ||
+-                    message.content.some((block) => block.type === "tool_result")) {
+-                    throw new Error("Chat Completions cannot replay provider-owned tool results.");
++                for (const response of splitResponses(message.content)) {
++                    const { blocks, results } = response;
++                    const textBlocks = blocks.filter((block) => block.type === "text");
++                    const reasoning = blocks
++                        .filter((block) => block.type === "reasoning")
++                        .map((block) => block.text ?? "")
++                        .join("");
++                    const calls = blocks.filter((block) => block.type === "tool_call");
++                    messages.push({
++                        role: "assistant",
++                        ...(textBlocks.length === 0 ||
++                            (calls.length > 0 && textBlocks.every((block) => !block.text.trim()))
++                            ? {}
++                            : { content: inputContent(textBlocks) }),
++                        ...(reasoningField === null ||
++                            (reasoningField !== "reasoning_content" && !reasoning)
++                            ? {}
++                            : { [reasoningField]: reasoning }),
++                        ...(calls.length === 0
++                            ? {}
++                            : {
++                                tool_calls: calls.map((call) => ({
++                                    id: call.callId,
++                                    type: "function",
++                                    function: toChatFunctionCall(call),
++                                })),
++                            }),
++                    });
++                    for (const result of results) {
++                        messages.push({
++                            role: "tool",
++                            tool_call_id: result.callId,
++                            content: inputContent(result.content),
++                        });
++                    }
+                 }
+-                messages.push({
+-                    role: "assistant",
+-                    ...(textBlocks.length === 0 ||
+-                        (calls.length > 0 && textBlocks.every((block) => !block.text.trim()))
+-                        ? {}
+-                        : { content: inputContent(textBlocks) }),
+-                    ...(reasoningField === null ||
+-                        (reasoningField !== "reasoning_content" && !reasoning)
+-                        ? {}
+-                        : { [reasoningField]: reasoning }),
+-                    ...(calls.length === 0
+-                        ? {}
+-                        : {
+-                            tool_calls: calls.map((call) => ({
+-                                id: call.callId,
+-                                type: "function",
+-                                function: { name: toolName(call), arguments: call.arguments },
+-                            })),
+-                        }),
+-                });
+                 break;
+             }
+             case "tool":
+@@ -112,8 +120,57 @@ export function createChatCompletionsRequest(options) {
+             }),
+     };
+ }
+-export function toolName(tool) {
+-    return tool.namespace === undefined ? tool.name : `${tool.namespace}__${tool.name}`;
++/**
++ * Separates the responses one assistant message holds.
++ *
++ * A tool search is answered inside the run, so the caller stores the searching response, its
++ * results, and the response that followed as one message. The endpoint saw them apart, and a call's
++ * result must directly follow the message that made it. A response interrupted before its search
++ * was answered keeps no trace of that search.
++ */
++function splitResponses(content) {
++    const answered = new Map();
++    for (const block of content) {
++        if (block.type !== "tool_result")
++            continue;
++        if (block.content.length === 0)
++            throw new Error("Chat Completions cannot replay another provider's tool results.");
++        answered.set(block.callId, block);
++    }
++    let current = {
++        blocks: [],
++        results: [],
++    };
++    const responses = [current];
++    let round;
++    let answeredCurrent = false;
++    let dropped = false;
++    for (const block of content) {
++        if (block.type === "tool_result") {
++            answeredCurrent = true;
++            continue;
++        }
++        const owned = block.type === "tool_call" && block.server === true;
++        const result = owned ? answered.get(block.callId) : undefined;
++        if (owned && result === undefined) {
++            dropped = true;
++            continue;
++        }
++        const nextRound = owned ? chatToolSearchRound(block) : undefined;
++        // Storage may pair each search with its result, so searches of one response can follow
++        // a result; anything else after a result was written by a later response.
++        if (answeredCurrent && (!owned || nextRound !== round)) {
++            current = { blocks: [], results: [] };
++            responses.push(current);
++            answeredCurrent = false;
++        }
++        if (owned)
++            round = nextRound;
++        current.blocks.push(block);
++        if (result !== undefined)
++            current.results.push(result);
++    }
++    return dropped ? responses.filter((response) => response.blocks.length > 0) : responses;
+ }
+ function inputContent(blocks) {
+     if (blocks.length === 1 && blocks[0]?.type === "text")
+diff --git a/dist/protocol/chatCompletions/mapChatCompletionsStream.d.ts b/dist/protocol/chatCompletions/mapChatCompletionsStream.d.ts
+index 24dad95..3ef26ac 100644
+--- a/dist/protocol/chatCompletions/mapChatCompletionsStream.d.ts
++++ b/dist/protocol/chatCompletions/mapChatCompletionsStream.d.ts
+@@ -1,5 +1,10 @@
+ import type { SessionEvent } from "../../core/SessionEvent.js";
+ import type { SessionTool } from "../../core/SessionTool.js";
+ import type { ChatCompletionsChunk } from "./ChatCompletionsConnection.js";
+-export declare function mapChatCompletionsStream(stream: AsyncIterable<ChatCompletionsChunk>, tools: readonly SessionTool[], vendor?: string): AsyncGenerator<SessionEvent>;
++import { type ChatToolSearch } from "./chatToolSearch.js";
++export declare function mapChatCompletionsStream(stream: AsyncIterable<ChatCompletionsChunk>, tools: readonly SessionTool[], vendor?: string, toolSearch?: {
++    readonly tools: ChatToolSearch;
++    /** Call IDs earlier responses of this run used; some endpoints restart theirs. */
++    readonly usedCallIds: Set<string>;
++}): AsyncGenerator<SessionEvent>;
+ //# sourceMappingURL=mapChatCompletionsStream.d.ts.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/mapChatCompletionsStream.js b/dist/protocol/chatCompletions/mapChatCompletionsStream.js
+index f49c72b..5e21239 100644
+--- a/dist/protocol/chatCompletions/mapChatCompletionsStream.js
++++ b/dist/protocol/chatCompletions/mapChatCompletionsStream.js
+@@ -1,12 +1,15 @@
+ import { EMPTY_SESSION_USAGE } from "../../core/SessionUsage.js";
+ import { EmptyResponseError } from "../../core/EmptyResponseError.js";
+-import { toolName } from "./createChatCompletionsRequest.js";
+-export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock") {
++import { chatToolCallVendor, chatToolSearchVendor, unwrapChatToolCall, } from "./chatToolSearch.js";
++import { toolName } from "./toolName.js";
++export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock", toolSearch) {
+     let active;
+     let finish;
+     let hasContent = false;
+     let usage = EMPTY_SESSION_USAGE;
+     const calls = new Map();
++    let searchRound;
++    const searchVendor = (callId) => chatToolSearchVendor((searchRound ??= callId));
+     const definitions = new Map(tools.map((tool) => [toolName(tool), tool]));
+     for await (const chunk of stream) {
+         if (chunk.usage) {
+@@ -48,11 +51,13 @@ export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock
+                 call = { name: "", arguments: "", started: false };
+                 calls.set(update.index, call);
+             }
+-            if (call.id !== undefined && update.id !== undefined && update.id !== call.id) {
++            if (call.wireId !== undefined && update.id && update.id !== call.wireId) {
+                 throw new Error(`${vendor} changed a tool call's identity while streaming.`);
+             }
+-            if (update.id !== undefined)
+-                call.id = update.id;
++            if (update.id && call.wireId === undefined) {
++                call.wireId = update.id;
++                call.id = distinctCallId(update.id, toolSearch?.usedCallIds);
++            }
+             if (update.function?.name) {
+                 if (call.started && update.function.name !== call.name)
+                     throw new Error(`${vendor} changed a tool call's name while streaming.`);
+@@ -68,6 +73,8 @@ export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock
+             }
+             else if (call.id &&
+                 definitions.has(call.name) &&
++                // Which tool this reaches is known only once its arguments are complete.
++                definitions.get(call.name) !== toolSearch?.tools.call &&
+                 !tools.some((tool) => toolName(tool) !== call.name && toolName(tool).startsWith(call.name))) {
+                 const definition = definitions.get(call.name);
+                 call.started = true;
+@@ -78,6 +85,9 @@ export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock
+                     ...(definition.namespace === undefined
+                         ? {}
+                         : { namespace: definition.namespace }),
++                    ...(definition === toolSearch?.tools.search
++                        ? { server: true, vendor: searchVendor(call.id) }
++                        : {}),
+                 };
+                 if (call.arguments)
+                     yield { type: "toolcall_delta", callId: call.id, delta: call.arguments };
+@@ -95,12 +105,27 @@ export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock
+         if (!call.id || !call.name)
+             throw new Error(`${vendor} returned a tool call without an identity or name.`);
+         if (!call.started) {
+-            const definition = definitions.get(call.name);
++            let definition = definitions.get(call.name);
++            let owned = definition !== undefined && definition === toolSearch?.tools.search;
++            let via;
++            if (toolSearch !== undefined && definition === toolSearch.tools.call) {
++                const unwrapped = unwrapChatToolCall(toolSearch.tools, call.arguments);
++                if (unwrapped === undefined) {
++                    owned = true;
++                }
++                else {
++                    definition = unwrapped.tool;
++                    call.arguments = unwrapped.arguments;
++                    via = chatToolCallVendor(toolSearch.tools.call);
++                }
++            }
+             yield {
+                 type: "toolcall_start",
+                 callId: call.id,
+                 name: definition?.name ?? call.name,
+                 ...(definition?.namespace === undefined ? {} : { namespace: definition.namespace }),
++                ...(owned ? { server: true, vendor: searchVendor(call.id) } : {}),
++                ...(via === undefined ? {} : { vendor: via }),
+             };
+             if (call.arguments)
+                 yield { type: "toolcall_delta", callId: call.id, delta: call.arguments };
+@@ -124,4 +149,13 @@ export async function* mapChatCompletionsStream(stream, tools, vendor = "Bedrock
+         tokens: { input: usage.input, output: usage.output },
+     };
+ }
++function distinctCallId(id, used) {
++    if (used === undefined)
++        return id;
++    let distinct = id;
++    for (let repeat = 2; used.has(distinct); repeat++)
++        distinct = `${id}_${repeat}`;
++    used.add(distinct);
++    return distinct;
++}
+ //# sourceMappingURL=mapChatCompletionsStream.js.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/readQuotaExhaustion.d.ts b/dist/protocol/chatCompletions/readQuotaExhaustion.d.ts
+new file mode 100644
+index 0000000..765b022
+--- /dev/null
++++ b/dist/protocol/chatCompletions/readQuotaExhaustion.d.ts
+@@ -0,0 +1,15 @@
++export interface QuotaExhaustion {
++    /** The vendor's own sentence, without the SDK's status prefix. */
++    readonly message: string;
++    /** Absolute reset time in epoch milliseconds. */
++    readonly resetAt?: number;
++}
++/**
++ * Tells a spent plan from a momentary throttle when both arrive as HTTP 429.
++ *
++ * The sentence decides, not the error code. Alibaba Cloud answers `insufficient_quota` both for a
++ * spent plan ("quota has been exhausted") and for a tokens-per-minute limit that clears by itself
++ * ("You exceeded your current quota"), so failing on the code would end turns a retry completes.
++ */
++export declare function readQuotaExhaustion(error: unknown, now?: number): QuotaExhaustion | undefined;
++//# sourceMappingURL=readQuotaExhaustion.d.ts.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/readQuotaExhaustion.js b/dist/protocol/chatCompletions/readQuotaExhaustion.js
+new file mode 100644
+index 0000000..4a36d66
+--- /dev/null
++++ b/dist/protocol/chatCompletions/readQuotaExhaustion.js
+@@ -0,0 +1,46 @@
++import { APIError } from "openai";
++import { Type } from "@sinclair/typebox";
++import { Value } from "@sinclair/typebox/value";
++import { extractProviderRetryResetAt } from "../../core/extractProviderErrorDiagnostics.js";
++const errorBodySchema = Type.Object({ message: Type.String({ minLength: 1, maxLength: 2_048 }) });
++/** "Your token-plan 1-month quota has been exhausted." */
++const EXHAUSTED = /\bquota (?:has been|is) (?:exhausted|used up)\b/iu;
++/** "The quota will reset at 01-19 16:00:00 UTC.", with or without a year. */
++const RESET_AT = /\bresets? at (?:(\d{4})-)?(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))? ?(?:UTC|Z)\b/iu;
++const DAY_MS = 24 * 60 * 60 * 1_000;
++/**
++ * Tells a spent plan from a momentary throttle when both arrive as HTTP 429.
++ *
++ * The sentence decides, not the error code. Alibaba Cloud answers `insufficient_quota` both for a
++ * spent plan ("quota has been exhausted") and for a tokens-per-minute limit that clears by itself
++ * ("You exceeded your current quota"), so failing on the code would end turns a retry completes.
++ */
++export function readQuotaExhaustion(error, now = Date.now()) {
++    // An error reported inside an open stream carries no status.
++    if (!(error instanceof APIError) || (error.status !== undefined && error.status !== 429))
++        return undefined;
++    const message = Value.Check(errorBodySchema, error.error) ? error.error.message.trim() : "";
++    if (!EXHAUSTED.test(message))
++        return undefined;
++    const resetAt = readResetTime(message, now) ?? extractProviderRetryResetAt(error, () => now);
++    return { message, ...(resetAt === undefined ? {} : { resetAt }) };
++}
++function readResetTime(message, now) {
++    const match = RESET_AT.exec(message);
++    if (match === null)
++        return undefined;
++    const [month, day, hour, minute, second] = match.slice(2).map((part) => Number(part ?? 0));
++    const at = (year) => {
++        const time = Date.UTC(year, month - 1, day, hour, minute, second);
++        const date = new Date(time);
++        // Date.UTC rolls an impossible date over instead of refusing it.
++        return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? time : undefined;
++    };
++    if (match[1] !== undefined)
++        return at(Number(match[1]));
++    // Without a year, the reset is the next such date; a day of slack covers a skewed clock.
++    const year = new Date(now).getUTCFullYear();
++    const thisYear = at(year);
++    return thisYear !== undefined && thisYear >= now - DAY_MS ? thisYear : at(year + 1);
++}
++//# sourceMappingURL=readQuotaExhaustion.js.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/toolName.d.ts b/dist/protocol/chatCompletions/toolName.d.ts
+new file mode 100644
+index 0000000..3a9ea63
+--- /dev/null
++++ b/dist/protocol/chatCompletions/toolName.d.ts
+@@ -0,0 +1,6 @@
++/** The one flat name a namespaced tool has on the wire. */
++export declare function toolName(tool: {
++    name: string;
++    namespace?: string;
++}): string;
++//# sourceMappingURL=toolName.d.ts.map
+\ No newline at end of file
+diff --git a/dist/protocol/chatCompletions/toolName.js b/dist/protocol/chatCompletions/toolName.js
+new file mode 100644
+index 0000000..5a74f6e
+--- /dev/null
++++ b/dist/protocol/chatCompletions/toolName.js
+@@ -0,0 +1,5 @@
++/** The one flat name a namespaced tool has on the wire. */
++export function toolName(tool) {
++    return tool.namespace === undefined ? tool.name : `${tool.namespace}__${tool.name}`;
++}
++//# sourceMappingURL=toolName.js.map
+\ No newline at end of file
 diff --git a/dist/vendors/bedrock/impl/anthropicBedrockThinkingBinding.js b/dist/vendors/bedrock/impl/anthropicBedrockThinkingBinding.js
 index 50962840fa1485f027d76eb20f6ce1137b18fb3e..10c8af299745a7f177cb2f14b173eb092a2b537b 100644
 --- a/dist/vendors/bedrock/impl/anthropicBedrockThinkingBinding.js
@@ -122,3 +984,23 @@ index 19f7ccfb40b20b150b6b52686217f21288d436e1..138d1c5680ddec2358997bbba8459b9d
      model("sonnet", "Claude Code · Sonnet"),
      model("haiku", "Claude Code · Haiku"),
  ];
+diff --git a/dist/vendors/openaiCompatible/OpenAICompatibleProvider.js b/dist/vendors/openaiCompatible/OpenAICompatibleProvider.js
+index 1d2d171..e037f5d 100644
+--- a/dist/vendors/openaiCompatible/OpenAICompatibleProvider.js
++++ b/dist/vendors/openaiCompatible/OpenAICompatibleProvider.js
+@@ -2,6 +2,7 @@ import { BaseProvider } from "../../core/BaseProvider.js";
+ import { createInferenceMaxRetriesResolver, sessionInferenceMaxRetriesResolver, } from "../../core/inferenceRetrySettings.js";
+ import { ChatCompletionsConnection } from "../../protocol/chatCompletions/ChatCompletionsConnection.js";
+ import { ChatCompletionsSession } from "../../protocol/chatCompletions/ChatCompletionsSession.js";
++import { searchCodexTools } from "../../vendors/codex/impl/searchCodexTools.js";
+ import { createGlmCompactedContext } from "../../vendors/glm/impl/createGlmCompactedContext.js";
+ import { glmCompactionInstructions } from "../../vendors/glm/prompts/glm_compaction_instructions.js";
+ /** Fields the Chat Completions protocol owns; configured extras never replace them. */
+@@ -80,6 +81,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
+             createCompactedContext: createGlmCompactedContext,
+             reasoningField: this.options.reasoningField ?? null,
+             vendor: { name: vendor, fullName: vendor },
++            rankTools: searchCodexTools,
+         });
+     }
+ }

@@ -705,6 +705,7 @@ const partialValuesSchema = Type.Object(
             Type.Object(
                 {
                     cross_workspace: Type.Optional(Type.Boolean()),
+                    // Accepted and ignored: the feature was removed, and saved files still name it.
                     workflows: Type.Optional(Type.Boolean()),
                     workspaces: Type.Optional(Type.Boolean()),
                 },
@@ -1159,7 +1160,6 @@ const resolvedValuesSchema = Type.Object(
         features: Type.Object(
             {
                 crossWorkspace: Type.Boolean(),
-                workflows: Type.Boolean(),
                 workspaces: Type.Boolean(),
             },
             { additionalProperties: false },
@@ -1614,7 +1614,6 @@ const DEFAULT_VALUES: HappyAgentConfigValues = {
     },
     features: {
         crossWorkspace: true,
-        workflows: true,
         workspaces: true,
     },
     feature: {
@@ -5432,7 +5431,6 @@ function normalizeGemini(value: NonNullable<PartialValues["gemini"]>): Record<st
 function normalizeFeatures(value: NonNullable<PartialValues["features"]>): Record<string, unknown> {
     return {
         ...(value.cross_workspace === undefined ? {} : { crossWorkspace: value.cross_workspace }),
-        ...(value.workflows === undefined ? {} : { workflows: value.workflows }),
         ...(value.workspaces === undefined ? {} : { workspaces: value.workspaces }),
     };
 }
@@ -6143,7 +6141,6 @@ function calculateProvenance(...sources: readonly PartialValues[]): Record<strin
         },
         features: {
             cross_workspace: "crossWorkspace",
-            workflows: "workflows",
             workspaces: "workspaces",
         },
         observation: {

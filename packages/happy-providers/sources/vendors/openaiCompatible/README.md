@@ -20,7 +20,10 @@ for text-only models.
 Compaction uses Claude Code's non-Claude summary prompt and continuation, the same contract GLM
 uses, because Rig gives these models Claude Code's harness shape.
 
-Not supported: the Responses API, server tools, and grammar tools.
+Deferred tools are found through the shared protocol's `tool_search` and `call_tool` functions when the
+caller supplies them, ranked by the BM25 index Codex uses; otherwise they are sent eagerly.
+
+Not supported: the Responses API, other server tools, and grammar tools.
 
 Live coverage: `tests/openAICompatible.live.test.ts` with `RIG_LIVE_TEST=1` and
 `OPENROUTER_API_KEY`; `OPENROUTER_LIVE_MODELS` selects other models.

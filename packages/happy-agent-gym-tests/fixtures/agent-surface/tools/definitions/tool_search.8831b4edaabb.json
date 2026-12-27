@@ -1,0 +1,35 @@
+{
+  "autoReview": "never",
+  "description": "Find tools that are available but not listed among your functions, and get their descriptions and parameters. Search before concluding that you cannot do something, then use what you found with call_tool.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "description": "Maximum number of tools to return. Defaults to 5.",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "query": {
+        "description": "An exact tool name, or words describing what you need to do.",
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "query"
+    ],
+    "type": "object"
+  },
+  "name": "tool_search",
+  "persistInHistory": false,
+  "returnType": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "server": {
+    "execution": "client",
+    "type": "tool_search"
+  },
+  "visibleToUser": false
+}

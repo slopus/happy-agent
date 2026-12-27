@@ -140,7 +140,7 @@ durableOperationId(ctx, "task-create", idFactory);
 
 The helper must use the call's durable KV, never heap state or a provider call
 ID. It would reduce repeated identity plumbing across Tasks, User Input,
-Collaboration, Applets, Worklets, Workflows, and Image Generation.
+Collaboration, Applets, Worklets, and Image Generation.
 
 ## Agent creation staging
 

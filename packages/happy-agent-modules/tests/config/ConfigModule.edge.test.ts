@@ -642,7 +642,7 @@ describe("ConfigModule edge coverage", () => {
                         providerId: "codex",
                         serviceTier: "fast",
                     },
-                    features: { crossWorkspace: true, workflows: false, workspaces: false },
+                    features: { crossWorkspace: true, workspaces: false },
                     docker: {
                         environment: { NODE_ENV: "test" },
                         image: "node:22",

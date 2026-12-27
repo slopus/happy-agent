@@ -252,6 +252,77 @@ describe("OpenAI-compatible Chat Completions provider", () => {
         }
     });
 
+    it("reads a tool call whose later pieces carry null for the fields already sent", async () => {
+        // The shape River AI streams for Qwen/Qwen4-35B-A3B-FP8, observed on 2026-12-26.
+        const piece = (call: object) => chunk({ tool_calls: [{ index: 0, ...call }] });
+        const transport = mockTransport(() =>
+            sse([
+                chunk({ role: "assistant", content: null, tool_calls: null }),
+                piece({
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "Read", arguments: "" },
+                }),
+                piece({ function: { name: null, arguments: '{"file_path":' } }),
+                piece({ id: null, function: { name: null, arguments: '"a.ts"}' } }),
+                piece({ function: { name: null, arguments: null } }),
+                chunk({}, "tool_calls"),
+                usage(),
+            ]),
+        );
+        const session = await provider(transport.fetch).session("null-fields", {
+            instructions: "",
+            tools,
+        });
+        try {
+            const events = await collect(session.run(testContext, { context }));
+            expect(events.at(-1)).toMatchObject({ type: "done", state: "tool_call" });
+            expect(assistantMessageFromEvents(committedSessionEvents(events))?.content).toEqual([
+                expect.objectContaining({
+                    type: "tool_call",
+                    callId: "call_1",
+                    name: "Read",
+                    arguments: '{"file_path":"a.ts"}',
+                }),
+            ]);
+        } finally {
+            session.destroy();
+        }
+    });
+
+    it("reads a tool call whose later pieces carry an empty ID", async () => {
+        // The shape Alibaba Model Studio streams for Qwen models.
+        const piece = (call: object) =>
+            chunk({ tool_calls: [{ index: 0, type: "function", ...call }] });
+        const transport = mockTransport(() =>
+            sse([
+                piece({ id: "call_1", function: { name: "Read", arguments: "" } }),
+                piece({ id: "", function: { name: "", arguments: '{"file_path":' } }),
+                piece({ id: "", function: { arguments: '"a.ts"}' } }),
+                chunk({}, "tool_calls"),
+                usage(),
+            ]),
+        );
+        const session = await provider(transport.fetch).session("empty-id", {
+            instructions: "",
+            tools,
+        });
+        try {
+            const events = await collect(session.run(testContext, { context }));
+            expect(events.at(-1)).toMatchObject({ type: "done", state: "tool_call" });
+            expect(assistantMessageFromEvents(committedSessionEvents(events))?.content).toEqual([
+                expect.objectContaining({
+                    type: "tool_call",
+                    callId: "call_1",
+                    name: "Read",
+                    arguments: '{"file_path":"a.ts"}',
+                }),
+            ]);
+        } finally {
+            session.destroy();
+        }
+    });
+
     it("keeps caller regex patterns on tool and structured-output schemas", async () => {
         const transport = mockTransport(() => answer('{"title":"Done"}'));
         const title = Type.Object({ title: Type.String({ pattern: "^(?=.*\\S).+$" }) });

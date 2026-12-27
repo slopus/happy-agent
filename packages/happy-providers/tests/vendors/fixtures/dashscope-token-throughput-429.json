@@ -1,0 +1,13 @@
+{
+    "provenance": "reconstructed-from-vendor-documentation",
+    "note": "Alibaba Cloud documents this message, under the same insufficient_quota code as a spent plan, for a momentary tokens-per-second or tokens-per-minute limit: https://www.alibabacloud.com/help/en/model-studio/error-code. The envelope follows dashscope-token-plan-exhausted-429.json.",
+    "status": 429,
+    "headers": { "content-type": "application/json" },
+    "body": {
+        "error": {
+            "message": "You exceeded your current quota, please check your plan and billing details.",
+            "type": "insufficient_quota",
+            "code": "insufficient_quota"
+        }
+    }
+}

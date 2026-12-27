@@ -17,7 +17,7 @@ still settles under the native pool's existing request watchdog.
 Windows retains the existing GNU-built worker that avoids `VCRUNTIME140.dll`; the Unix owner
 watcher does not apply there. The build verifies that the Windows worker imports only system DLLs.
 
-Build once before source workflows, Monty Code Mode, or tests that execute Python:
+Build once before Monty Code Mode or tests that execute Python:
 
 ```sh
 pnpm --filter @slopus/happy-agent build:native:monty

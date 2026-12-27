@@ -79,9 +79,8 @@ child's final output. Choose foreground only when you cannot continue without th
 result.
 
 **Permissions**: every agent an agent creates runs in its creator's current
-permission mode — a `create_agent` collaborator, a `create_subtask` subtask, and
-every agent a workflow starts. `full_mode: true` on `create_agent` and
-`create_subtask` runs the child in Full access, and is accepted only while the
+permission mode — a `create_agent` collaborator and a `create_subtask` subtask.
+`full_mode: true` on `create_agent` and `create_subtask` runs the child in Full access, and is accepted only while the
 creator is in Full access itself; the daemon checks this when the child is
 created, before anything exists. "The creator's mode" is
 always its persistent mode: Full access that an Auto review lent one action does
@@ -101,7 +100,7 @@ selected provider supports it.
 
 A background subagent notifies its parent when it finishes, even while the parent
 is idle. `TaskOutput` therefore defaults to a one-hour wait for agents (30 seconds
-for shell tasks and workflows). Wait once for a long time, or simply end the turn.
+for shell tasks). Wait once for a long time, or simply end the turn.
 Every short wait that times out costs a full model turn over the whole context and
 teaches you nothing.
 

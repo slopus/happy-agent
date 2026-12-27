@@ -1,7 +1,10 @@
 import type {
+    SessionAssistantBlock,
     SessionContext,
     SessionInputBlock,
     SessionOutputBlock,
+    SessionToolCallBlock,
+    SessionToolResultBlock,
 } from "@/core/SessionContext.js";
 import type { SessionTool } from "@/core/SessionTool.js";
 import type { SessionRunRequest } from "@/core/SessionRunRequest.js";
@@ -9,6 +12,8 @@ import { toSessionAgentNotificationMessage } from "@/core/toSessionAgentNotifica
 import { toLlmParametersSchema, toLlmSchema } from "@/tools/sanitizeSchema.js";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
+import { chatToolSearchRound, toChatFunctionCall } from "./chatToolSearch.js";
+import { toolName } from "./toolName.js";
 
 const kimiSummarySchema = Type.Object({
     type: Type.Literal("kimi_summary"),
@@ -43,38 +48,42 @@ export function createChatCompletionsRequest(options: {
                 messages.push({ role: message.role, content: inputContent(message.content) });
                 break;
             case "assistant": {
-                const textBlocks = message.content.filter((block) => block.type === "text");
-                const reasoning = message.content
-                    .filter((block) => block.type === "reasoning")
-                    .map((block) => block.text ?? "")
-                    .join("");
-                const calls = message.content.filter((block) => block.type === "tool_call");
-                if (
-                    calls.some((call) => call.server === true) ||
-                    message.content.some((block) => block.type === "tool_result")
-                ) {
-                    throw new Error("Chat Completions cannot replay provider-owned tool results.");
+                for (const response of splitResponses(message.content)) {
+                    const { blocks, results } = response;
+                    const textBlocks = blocks.filter((block) => block.type === "text");
+                    const reasoning = blocks
+                        .filter((block) => block.type === "reasoning")
+                        .map((block) => block.text ?? "")
+                        .join("");
+                    const calls = blocks.filter((block) => block.type === "tool_call");
+                    messages.push({
+                        role: "assistant",
+                        ...(textBlocks.length === 0 ||
+                        (calls.length > 0 && textBlocks.every((block) => !block.text.trim()))
+                            ? {}
+                            : { content: inputContent(textBlocks) }),
+                        ...(reasoningField === null ||
+                        (reasoningField !== "reasoning_content" && !reasoning)
+                            ? {}
+                            : { [reasoningField]: reasoning }),
+                        ...(calls.length === 0
+                            ? {}
+                            : {
+                                  tool_calls: calls.map((call) => ({
+                                      id: call.callId,
+                                      type: "function",
+                                      function: toChatFunctionCall(call),
+                                  })),
+                              }),
+                    });
+                    for (const result of results) {
+                        messages.push({
+                            role: "tool",
+                            tool_call_id: result.callId,
+                            content: inputContent(result.content),
+                        });
+                    }
                 }
-                messages.push({
-                    role: "assistant",
-                    ...(textBlocks.length === 0 ||
-                    (calls.length > 0 && textBlocks.every((block) => !block.text.trim()))
-                        ? {}
-                        : { content: inputContent(textBlocks) }),
-                    ...(reasoningField === null ||
-                    (reasoningField !== "reasoning_content" && !reasoning)
-                        ? {}
-                        : { [reasoningField]: reasoning }),
-                    ...(calls.length === 0
-                        ? {}
-                        : {
-                              tool_calls: calls.map((call) => ({
-                                  id: call.callId,
-                                  type: "function",
-                                  function: { name: toolName(call), arguments: call.arguments },
-                              })),
-                          }),
-                });
                 break;
             }
             case "tool":
@@ -141,8 +150,56 @@ export function createChatCompletionsRequest(options: {
     };
 }
 
-export function toolName(tool: { name: string; namespace?: string }): string {
-    return tool.namespace === undefined ? tool.name : `${tool.namespace}__${tool.name}`;
+/**
+ * Separates the responses one assistant message holds.
+ *
+ * A tool search is answered inside the run, so the caller stores the searching response, its
+ * results, and the response that followed as one message. The endpoint saw them apart, and a call's
+ * result must directly follow the message that made it. A response interrupted before its search
+ * was answered keeps no trace of that search.
+ */
+function splitResponses(
+    content: readonly SessionAssistantBlock[],
+): { blocks: SessionAssistantBlock[]; results: SessionToolResultBlock[] }[] {
+    const answered = new Map<string, SessionToolResultBlock>();
+    for (const block of content) {
+        if (block.type !== "tool_result") continue;
+        if (block.content.length === 0)
+            throw new Error("Chat Completions cannot replay another provider's tool results.");
+        answered.set(block.callId, block);
+    }
+    let current: { blocks: SessionAssistantBlock[]; results: SessionToolResultBlock[] } = {
+        blocks: [],
+        results: [],
+    };
+    const responses = [current];
+    let round: string | undefined;
+    let answeredCurrent = false;
+    let dropped = false;
+    for (const block of content) {
+        if (block.type === "tool_result") {
+            answeredCurrent = true;
+            continue;
+        }
+        const owned = block.type === "tool_call" && block.server === true;
+        const result = owned ? answered.get(block.callId) : undefined;
+        if (owned && result === undefined) {
+            dropped = true;
+            continue;
+        }
+        const nextRound = owned ? chatToolSearchRound(block as SessionToolCallBlock) : undefined;
+        // Storage may pair each search with its result, so searches of one response can follow
+        // a result; anything else after a result was written by a later response.
+        if (answeredCurrent && (!owned || nextRound !== round)) {
+            current = { blocks: [], results: [] };
+            responses.push(current);
+            answeredCurrent = false;
+        }
+        if (owned) round = nextRound;
+        current.blocks.push(block);
+        if (result !== undefined) current.results.push(result);
+    }
+    return dropped ? responses.filter((response) => response.blocks.length > 0) : responses;
 }
 
 function inputContent(

@@ -12,7 +12,7 @@ There are five extension surfaces, ordered by how much they let you change:
 | **Skills**                             | Instructions a model loads on demand from a `SKILL.md` file                             | You or the user         |
 | **MCP servers**                        | Tools, resources, and prompts from an external process or HTTP service                  | The user, in config     |
 | **Happy Agent Connect / integrations** | External apps that read Happy Agent's live state and drive it                           | An application author   |
-| **Subagents and workflows**            | Extra agents and deterministic multi-agent scripts, at runtime                          | You, per task           |
+| **Subagents**                          | Extra agents, at runtime                                                                | You, per task           |
 
 ---
 
@@ -572,19 +572,17 @@ non-goals, not gaps to fill.
 
 ---
 
-## Subagents and workflows
+## Subagents
 
 The lightest extension mechanism is runtime, not installed: spawn a subagent with
-its own model and effort, or run a deterministic multi-agent workflow. Nothing is
-compiled and nothing persists — it is how you extend a single task rather than
-the product.
+its own model and effort. Nothing is compiled and nothing persists — it is how
+you extend a single task rather than the product.
 
-Use it when work is bounded and parallelizable (research, review, verification),
-or when a job is genuinely a pipeline over many items. Every subagent needs an
-explicit model and effort; nothing is inherited.
+Use it when work is bounded and parallelizable (research, review, verification).
+Every subagent needs an explicit model and effort; nothing is inherited.
 
 Full guidance — when to delegate, choosing models and effort, background agents,
-agent-to-agent messaging, and workflow scripting — is in
+and agent-to-agent messaging — is in
 [`agents-and-collaboration.md`](agents-and-collaboration.md).
 
 ---

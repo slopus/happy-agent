@@ -97,33 +97,19 @@ async function main() {
                 }
                 inferenceStep += 1;
                 sendInference(response, {
-                    content: [
-                        {
-                            arguments: {
-                                input: {
-                                    script: "log('workflow-monty-ok')\n{'ok': True}",
-                                },
-                            },
-                            callId: "binary-workflow-run",
-                            name: "run_workflow",
-                            type: "tool_call",
-                        },
-                    ],
+                    content: [{ type: "text", text: "Binary compute is healthy." }],
+                    stopReason: "stop",
                 });
                 return;
             }
             if (inferenceStep === 2) {
-                const workflowId = findWorkflowId(body);
-                if (workflowId === undefined) {
-                    throw new Error("The workflow launch result did not contain its ID.");
-                }
                 inferenceStep += 1;
                 sendInference(response, {
                     content: [
                         {
-                            arguments: { id: workflowId },
-                            callId: "binary-workflow-wait",
-                            name: "wait_workflow",
+                            arguments: { code: "print('monty-ok-' + str(6 * 7))" },
+                            callId: "binary-monty-python",
+                            name: "python",
                             type: "tool_call",
                         },
                     ],
@@ -131,13 +117,12 @@ async function main() {
                 return;
             }
             if (inferenceStep === 3) {
-                const serialized = JSON.stringify(body);
-                if (!serialized.includes("is completed")) {
-                    throw new Error("The Bun Monty workflow did not complete.");
+                if (!JSON.stringify(body).includes("monty-ok-42")) {
+                    throw new Error("The Monty Python result did not reach inference.");
                 }
                 inferenceStep += 1;
                 sendInference(response, {
-                    content: [{ type: "text", text: "Binary compute is healthy." }],
+                    content: [{ type: "text", text: "Binary Python is healthy." }],
                     stopReason: "stop",
                 });
                 return;
@@ -159,12 +144,15 @@ async function main() {
         : ["run"];
     const target = { host: "127.0.0.1", port: await loopbackTestPort() };
     const team = testTeamJwt(target.port);
-    if (!standalone) {
-        const config = `${root}/${process.platform === "darwin" ? "Happy/Config" : "happy/config"}`;
-        await mkdir(config, { recursive: true });
-        await writeFile(`${config}/happy.toml`, team.config, { mode: 0o600 });
-    }
-    const daemon = spawn(binary, daemonArguments, {
+    const configDirectory = `${root}/${process.platform === "darwin" ? "Happy/Config" : "happy/config"}`;
+    const writeConfig = async (extra) => {
+        const text = [...(standalone ? [] : [team.config]), ...extra].join("\n");
+        if (text.length === 0) return;
+        await mkdir(configDirectory, { recursive: true });
+        await writeFile(`${configDirectory}/happy.toml`, text, { mode: 0o600 });
+    };
+    await writeConfig([]);
+    const daemonOptions = {
         cwd: workspacePath,
         env: {
             ...env,
@@ -180,9 +168,14 @@ async function main() {
             USERPROFILE: root,
         },
         stdio: ["ignore", "pipe", "pipe"],
-    });
-    daemon.stdout.on("data", (chunk) => daemonOutput.push(chunk.toString("utf8")));
-    daemon.stderr.on("data", (chunk) => daemonOutput.push(chunk.toString("utf8")));
+    };
+    const startDaemon = () => {
+        const started = spawn(binary, daemonArguments, daemonOptions);
+        started.stdout.on("data", (chunk) => daemonOutput.push(chunk.toString("utf8")));
+        started.stderr.on("data", (chunk) => daemonOutput.push(chunk.toString("utf8")));
+        return started;
+    };
+    let daemon = startDaemon();
 
     let client;
     let fixture;
@@ -357,39 +350,16 @@ async function main() {
             process.stdout.write("File search loaded the embedded fff library.\n");
         }
 
-        process.stdout.write("Checking Agent compute and workflows.\n");
-        const agent = (
-            await client.createAgent({
-                title: "Binary compatibility",
-                workspaceId: project.id,
-            })
-        ).agent;
-        await client.sendMessage(agent.id, {
-            mode: {
-                effort: "off",
-                modelId: "openai/gym",
-                permissionMode: "full_access",
-                providerId: "gym",
-                serviceTier: null,
-            },
-            text: "Run the binary compute PTY check and a workflow.",
+        process.stdout.write("Checking Agent compute.\n");
+        await runAgent(client, daemon, {
+            projectId: project.id,
+            text: "Run the binary compute PTY check.",
+            title: "Binary compatibility",
         });
-        const finished = await waitFor(async () => {
-            const events = await client.getEvents({ limit: 10_000 });
-            return events.events.find(
-                (event) => event.type === "run.finished" && event.payload.agentId === agent.id,
-            );
-        }, daemon);
-        if (finished.type !== "run.finished" || finished.payload.run.status !== "completed") {
-            const history = await client.getMessages(agent.id, { limit: 100 });
-            throw new Error(
-                `The Agent compute compatibility run did not complete at inference step ${String(inferenceStep)}: ${JSON.stringify(history.runs)}`,
-            );
-        }
-        if (inferenceStep !== 4) {
+        if (inferenceStep !== 2) {
             throw new Error("The Agent compute compatibility run ended before every check.");
         }
-        process.stdout.write("Agent compute and workflows are healthy.\n");
+        process.stdout.write("Agent compute is healthy.\n");
 
         const transportFailures = [];
         process.stdout.write("Checking Agent terminal transport.\n");
@@ -449,6 +419,24 @@ async function main() {
                 "The Agent daemon's raw transports are not healthy.",
             );
         }
+
+        // Code Mode replaces every other tool, so its Python check needs a daemon of its own.
+        process.stdout.write("Checking Agent Python.\n");
+        await client.stopTerminal(terminal.workspaceId, terminal.id).catch(() => undefined);
+        terminal = undefined;
+        await stopDaemon(client, daemon);
+        await writeConfig(["[feature.codemode]", "enabled = true", 'engine = "monty"', ""]);
+        daemon = startDaemon();
+        await waitFor(async () => ((await client.getHealth()).ready ? true : undefined), daemon);
+        await runAgent(client, daemon, {
+            projectId: project.id,
+            text: "Run the binary Python check.",
+            title: "Binary Python",
+        });
+        if (inferenceStep !== 4) {
+            throw new Error("The Agent Python compatibility run ended before every check.");
+        }
+        process.stdout.write("Agent Python is healthy.\n");
     } catch (error) {
         const output = daemonOutput.join("").trim();
         if (output.length > 0) process.stderr.write(`Agent daemon output:\n${output}\n`);
@@ -462,19 +450,56 @@ async function main() {
         if (terminal !== undefined && client !== undefined) {
             await client.stopTerminal(terminal.workspaceId, terminal.id).catch(() => undefined);
         }
-        await client?.shutdown().catch(() => undefined);
         await closeHttp(fixture).catch(() => undefined);
         await closeHttp(inferenceFixture).catch(() => undefined);
-        daemon.kill("SIGTERM");
-        await Promise.race([
-            new Promise((resolveExit) => daemon.once("exit", resolveExit)),
-            new Promise((resolveTimeout) => setTimeout(resolveTimeout, 2_000)),
-        ]);
-        if (daemon.exitCode === null) daemon.kill("SIGKILL");
+        await stopDaemon(client, daemon);
         // Windows keeps a folder busy for a moment after the process using it exits, so removal
         // retries EBUSY and EPERM with a growing delay instead of failing a passing smoke.
         await rm(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 200 });
     }
+}
+
+/** Sends one message to a new agent and requires its run to complete. */
+async function runAgent(client, daemon, { projectId, text, title }) {
+    const { agent } = await client.createAgent({ title, workspaceId: projectId });
+    await client.sendMessage(agent.id, {
+        mode: {
+            effort: "off",
+            modelId: "openai/gym",
+            permissionMode: "full_access",
+            providerId: "gym",
+            serviceTier: null,
+        },
+        text,
+    });
+    const finished = await waitFor(async () => {
+        const events = await client.getEvents({ limit: 10_000 });
+        return events.events.find(
+            (event) => event.type === "run.finished" && event.payload.agentId === agent.id,
+        );
+    }, daemon);
+    if (finished.payload.run.status !== "completed") {
+        const history = await client.getMessages(agent.id, { limit: 100 });
+        throw new Error(
+            `The Agent run "${title}" did not complete: ${JSON.stringify(history.runs)}`,
+        );
+    }
+}
+
+async function stopDaemon(client, daemon) {
+    const exited =
+        daemon.exitCode !== null || daemon.signalCode !== null
+            ? Promise.resolve()
+            : new Promise((resolveExit) => daemon.once("exit", resolveExit));
+    await client?.shutdown().catch(() => undefined);
+    daemon.kill("SIGTERM");
+    await Promise.race([
+        exited,
+        new Promise((resolveTimeout) => setTimeout(resolveTimeout, 2_000)),
+    ]);
+    if (daemon.exitCode !== null || daemon.signalCode !== null) return;
+    daemon.kill("SIGKILL");
+    await exited;
 }
 
 async function readTerminalOutput(options) {
@@ -861,40 +886,6 @@ async function readRequestBody(request) {
 function sendInference(response, body) {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
-}
-
-function findWorkflowId(value) {
-    if (typeof value === "string") {
-        if (!value.includes("workflow")) return undefined;
-        const rendered = /\(([a-z][a-z0-9]*)\) is (?:running|completed|failed|paused)/u.exec(value);
-        if (rendered?.[1] !== undefined) return rendered[1];
-        try {
-            return findWorkflowId(JSON.parse(value));
-        } catch {
-            return undefined;
-        }
-    }
-    if (Array.isArray(value)) {
-        for (const item of value) {
-            const found = findWorkflowId(item);
-            if (found !== undefined) return found;
-        }
-        return undefined;
-    }
-    if (value === null || typeof value !== "object") return undefined;
-    if (
-        typeof value.id === "string" &&
-        (typeof value.workflow === "string" ||
-            value.status === "running" ||
-            value.status === "completed")
-    ) {
-        return value.id;
-    }
-    for (const item of Object.values(value)) {
-        const found = findWorkflowId(item);
-        if (found !== undefined) return found;
-    }
-    return undefined;
 }
 
 await main();

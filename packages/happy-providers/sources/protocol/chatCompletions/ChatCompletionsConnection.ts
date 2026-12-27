@@ -10,7 +10,10 @@ import {
 } from "@/vendors/bedrock/impl/bedrockEndpointOptions.js";
 import { readServerSentEvents } from "./readServerSentEvents.js";
 
-/** Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice. */
+/**
+ * Gateways may omit `choices` on a usage-only chunk and `delta` or `finish_reason` on a choice.
+ * Some, such as River AI, send null for a tool call's fields once an earlier piece carried them.
+ */
 const chunkSchema = Type.Object({
     choices: Type.Optional(
         Type.Array(
@@ -23,18 +26,25 @@ const chunkSchema = Type.Object({
                         /** OpenRouter and several gateways stream reasoning under this name. */
                         reasoning: Type.Optional(Type.Union([Type.String(), Type.Null()])),
                         tool_calls: Type.Optional(
-                            Type.Array(
-                                Type.Object({
-                                    index: Type.Integer(),
-                                    id: Type.Optional(Type.String()),
-                                    function: Type.Optional(
-                                        Type.Object({
-                                            name: Type.Optional(Type.String()),
-                                            arguments: Type.Optional(Type.String()),
-                                        }),
-                                    ),
-                                }),
-                            ),
+                            Type.Union([
+                                Type.Null(),
+                                Type.Array(
+                                    Type.Object({
+                                        index: Type.Integer(),
+                                        id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+                                        function: Type.Optional(
+                                            Type.Object({
+                                                name: Type.Optional(
+                                                    Type.Union([Type.String(), Type.Null()]),
+                                                ),
+                                                arguments: Type.Optional(
+                                                    Type.Union([Type.String(), Type.Null()]),
+                                                ),
+                                            }),
+                                        ),
+                                    }),
+                                ),
+                            ]),
                         ),
                     }),
                 ),

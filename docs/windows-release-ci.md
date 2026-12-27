@@ -11,7 +11,7 @@ native build jobs use the source revisions, patches, and Rust toolchain pinned
 in the repository. A fresh Windows runner then builds the standalone executable,
 checks libsql lifetimes, native file indexing, named-pipe transports, and sandbox
 enforcement, and runs the packaged daemon through the scripted inference smoke
-(commands, PTY, Monty workflow, images, indexing, and terminal/proxy transports).
+(commands, PTY, Monty Python, images, indexing, and terminal/proxy transports).
 These are deterministic checks; they do not call a paid inference provider.
 
 The disposable hosted runner provisions Happy's sandbox once, then disables all

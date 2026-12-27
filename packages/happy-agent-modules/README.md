@@ -112,7 +112,7 @@ model-facing wrapper over the method a direct caller would use.
   finishes.
 - **Isolation.** A module imports Happy Agent from nowhere and reaches for no global. Where two capabilities
   must meet, one module takes the other: `ModelSwitchModule` takes `HistoryModule`, `WorkspacesModule`
-  takes `ProjectsModule`, `TerminalsModule` takes both, `WorkflowsModule` takes `CollaborationModule`.
+  takes `ProjectsModule`, `TerminalsModule` takes both.
 
 [NICE_TO_HAVE.md](./NICE_TO_HAVE.md) records Agent Base improvements that would make modules smaller
 — none are blockers, and none may be worked around inside a module.
@@ -160,7 +160,6 @@ its public methods, and its storage and event contracts.
 | [Tasks](sources/tasks/README.md)                  | Persistent owned conversations with dedicated folders, created by bots and rooting their own subtasks.           |
 | [Artifacts](sources/artifacts/README.md)          | A global, versioned catalog of published Markdown and HTML bundles, images, image series, videos, and documents. |
 | [Scheduling](sources/scheduling/README.md)        | Durable waits an agent can take, and messages it asks to be delivered to itself later.                           |
-| [Workflows](sources/workflows/README.md)          | Run a sandboxed Python script that orchestrates agents, and inspect, wait for, resume or cancel it.              |
 | [Usage](sources/usage/README.md)                  | Advisory token and timing accounting for one agent and its tree, which never fails a turn.                       |
 | [Provider usage](sources/providerUsage/README.md) | Memory-only vendor quota readings for every configured provider, measured in band, polled hourly, and pushed.    |
 | [Compactions](sources/compactions/README.md)      | Durable manual and automatic context-compaction lifecycle, run association, recovery, and measurements.          |
@@ -192,7 +191,7 @@ its public methods, and its storage and event contracts.
 
 Modules owning tables through their own migrations: artifacts, auto, collaboration,
 compactions, events, exported bots, goal, history, mcp, presence, profile, projects, scheduling, secrets, tasks,
-usage, user input, user settings, workflows, and workspaces. The rest own none: abort, compute, config, files, gemini, git, image
+usage, user input, user settings, and workspaces. The rest own none: abort, compute, config, files, gemini, git, image
 generation, model switch, observation, permissions, search, skills, system prompt, titles, and code mode.
 Compute uses per-agent and shared Agent KV, while system prompt and titles use Agent KV only;
 terminals stores nothing anywhere because a terminal ends with the process behind it, and
@@ -219,8 +218,8 @@ an existing one.
 
 ## Development
 
-Python workflows and Monty Code Mode use the module's native worker. Build it once on this
-computer before their tests or source-mode execution; the standalone Agent embeds this same worker:
+Monty Code Mode uses the module's native worker. Build it once on this
+computer before its tests or source-mode execution; the standalone Agent embeds this same worker:
 
 ```sh
 pnpm --filter @slopus/happy-agent build:native:monty

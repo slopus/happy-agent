@@ -99,6 +99,22 @@ describe("ToolDiscoveryModule", () => {
         expect(tools[0]?.defer).toBeUndefined();
     });
 
+    it.each(["qwen/qwen4-35b", "any/configured-model"])(
+        "selects function-based search for the OpenAI-compatible model %s",
+        (model) => {
+            const tools = toolDiscoveryTools({ providerKind: "openai_compatible", model });
+
+            expect(tools).toMatchObject([
+                { name: "tool_search", server: { type: "tool_search", execution: "client" } },
+                { name: "call_tool", server: { type: "call_tool", execution: "client" } },
+            ]);
+            for (const tool of tools) {
+                expect(tool).toMatchObject({ persistInHistory: false, visibleToUser: false });
+                expect(tool.defer).toBeUndefined();
+            }
+        },
+    );
+
     it.each([
         { providerKind: "grok" as const, model: "xai/grok-4.7" },
         { providerKind: "grok" as const, model: "xai/grok-4.6" },

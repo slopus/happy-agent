@@ -207,7 +207,7 @@ A provider may independently narrow delegation with `include_subagent_models` an
 `exclude_subagent_models`. These use the same exact model IDs and exclusion precedence as
 `include_models` and `exclude_models`, but they do not change the ordinary catalog or model picker.
 Collaboration applies them when it builds the model-facing creation tool and again when it validates
-every new collaborator, including one started by a workflow.
+every new collaborator.
 
 When a scan first detects credentials, configuration writes `auto_enable = true` into that
 provider's generated runtime table. The value remains true across later missing scans. A person may

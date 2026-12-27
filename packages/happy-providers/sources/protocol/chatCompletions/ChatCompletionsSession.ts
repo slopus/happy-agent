@@ -19,8 +19,10 @@ import {
 } from "@/core/extractProviderErrorDiagnostics.js";
 import { waitForInferenceRetry } from "@/core/waitForInferenceRetry.js";
 import { ChatCompletionsConnection } from "./ChatCompletionsConnection.js";
+import { answerChatToolSearch, readChatToolSearch, type ChatToolRanker } from "./chatToolSearch.js";
 import { createChatCompletionsRequest } from "./createChatCompletionsRequest.js";
 import { mapChatCompletionsStream } from "./mapChatCompletionsStream.js";
+import { readQuotaExhaustion } from "./readQuotaExhaustion.js";
 
 export interface ChatCompletionsSessionOptions extends SessionOptions, InferenceRetryOptions {
     connection: ChatCompletionsConnection;
@@ -38,6 +40,11 @@ export interface ChatCompletionsSessionOptions extends SessionOptions, Inference
     vendor?: ChatCompletionsVendor;
     /** Strips regex patterns from schemas; Bedrock rejects look-around for Kimi and GLM. */
     stripSchemaPatterns?: boolean;
+    /**
+     * Ranks deferred tools, which lets the caller's `tool_search` and `call_tool` descriptors work.
+     * When omitted, deferred tools are sent eagerly and those descriptors are refused.
+     */
+    rankTools?: ChatToolRanker;
 }
 
 /** The vendor's short name for sentences and its full name for headline failures. */
@@ -45,6 +52,9 @@ export interface ChatCompletionsVendor {
     readonly name: string;
     readonly fullName: string;
 }
+
+/** How many responses in a row may only search before the run gives up. */
+const TOOL_SEARCH_MAX_ROUNDS = 8;
 
 const BEDROCK_VENDOR: ChatCompletionsVendor = { name: "Bedrock", fullName: "Amazon Bedrock" };
 
@@ -85,35 +95,45 @@ export class ChatCompletionsSession extends BaseSession {
         const selectedModel = request.model ?? this.activeModel;
         const configuration = this.options.modelConfigurations?.[selectedModel];
         const tools = configuration?.tools ?? this.options.tools ?? [];
-        let body: object;
-        try {
-            if (request.serviceTier !== undefined)
-                throw new Error(
-                    `These ${this.vendor.name} models do not support inference speed tiers.`,
-                );
-            body = createChatCompletionsRequest({
-                context:
-                    configuration === undefined
-                        ? request.context
-                        : { ...request.context, instructions: configuration.instructions },
-                model: this.options.resolveModel(selectedModel),
-                tools,
-                request,
-                generation: this.options.generation(request),
-                ...(this.options.reasoningField === undefined
-                    ? {}
-                    : { reasoningField: this.options.reasoningField }),
-                vendor: this.vendor.name,
-                ...(this.options.stripSchemaPatterns === undefined
-                    ? {}
-                    : { stripSchemaPatterns: this.options.stripSchemaPatterns }),
-            });
-        } catch (error) {
-            yield errorDone(error, 1, this.vendor);
-            return;
-        }
-        this.activeModel = selectedModel;
+        const { rankTools } = this.options;
+        const toolSearch = rankTools === undefined ? undefined : readChatToolSearch(tools);
+        const usedCallIds = new Set<string>();
+        let context: SessionContext =
+            configuration === undefined
+                ? request.context
+                : { ...request.context, instructions: configuration.instructions };
+        let searchRounds = 0;
+        let body: object | undefined;
         for (let attempt = 0; ; attempt++) {
+            if (body === undefined) {
+                try {
+                    if (request.serviceTier !== undefined)
+                        throw new Error(
+                            `These ${this.vendor.name} models do not support inference speed tiers.`,
+                        );
+                    body = createChatCompletionsRequest({
+                        context,
+                        model: this.options.resolveModel(selectedModel),
+                        tools: toolSearch?.wireTools ?? tools,
+                        request,
+                        generation: this.options.generation(request),
+                        ...(this.options.reasoningField === undefined
+                            ? {}
+                            : { reasoningField: this.options.reasoningField }),
+                        vendor: this.vendor.name,
+                        ...(this.options.stripSchemaPatterns === undefined
+                            ? {}
+                            : { stripSchemaPatterns: this.options.stripSchemaPatterns }),
+                    });
+                } catch (error) {
+                    yield errorDone(error, 1, this.vendor);
+                    return;
+                }
+                this.activeModel = selectedModel;
+            }
+            const response = new SessionAssistantMessageAccumulator();
+            // A retry replays this response, so IDs it already claimed are free again.
+            const responseCallIds = new Set(usedCallIds);
             yield { type: "block_start" };
             try {
                 let terminal: Extract<SessionEvent, { type: "done" }> | undefined;
@@ -121,14 +141,63 @@ export class ChatCompletionsSession extends BaseSession {
                     this.options.connection.run(body, signal),
                     tools,
                     this.vendor.name,
+                    toolSearch === undefined
+                        ? undefined
+                        : { tools: toolSearch, usedCallIds: responseCallIds },
                 )) {
-                    if (event.type === "done") terminal = event;
-                    else yield event;
+                    if (event.type === "done") {
+                        terminal = event;
+                        continue;
+                    }
+                    if (toolSearch !== undefined) response.add(event);
+                    yield event;
                 }
                 if (signal.aborted) throw new DOMException("Request was aborted", "AbortError");
+                const calls =
+                    toolSearch === undefined || terminal?.state !== "tool_call"
+                        ? []
+                        : (response.message()?.content ?? []).filter(
+                              (block) => block.type === "tool_call",
+                          );
+                const searches = calls.filter((call) => call.server === true);
+                for (const search of searches) {
+                    const answer = answerChatToolSearch(toolSearch!, search, rankTools!, {
+                        stripSchemaPatterns: this.options.stripSchemaPatterns === true,
+                    });
+                    const events: SessionEvent[] = [
+                        { type: "toolcall_result_start", callId: search.callId },
+                        {
+                            type: "toolcall_result_end",
+                            callId: search.callId,
+                            content: [{ type: "text", text: answer.text }],
+                            ...(answer.isError === undefined ? {} : { isError: true }),
+                        },
+                    ];
+                    for (const event of events) {
+                        response.add(event);
+                        yield event;
+                    }
+                }
                 yield { type: "block_stop" };
-                if (terminal !== undefined) yield terminal;
-                return;
+                if (searches.length === 0 || searches.length < calls.length) {
+                    if (terminal !== undefined) yield terminal;
+                    return;
+                }
+                // The model asked for nothing but searches, so it continues with their answers.
+                searchRounds += 1;
+                if (searchRounds > TOOL_SEARCH_MAX_ROUNDS) {
+                    yield {
+                        type: "done",
+                        state: "error",
+                        kind: "internal_error",
+                        message: `${this.vendor.name} kept searching for tools without using one.`,
+                    };
+                    return;
+                }
+                for (const id of responseCallIds) usedCallIds.add(id);
+                context = { ...context, messages: [...context.messages, response.message()!] };
+                body = undefined;
+                attempt = -1;
             } catch (error) {
                 yield { type: "block_reset" };
                 if (signal.aborted) {
@@ -245,6 +314,7 @@ export class ChatCompletionsSession extends BaseSession {
 
 function retryable(error: unknown, vendor: string): boolean {
     if (error instanceof APIConnectionError || error instanceof EmptyResponseError) return true;
+    if (readQuotaExhaustion(error) !== undefined) return false;
     if (error instanceof APIError)
         return (
             error.status === 408 ||
@@ -264,6 +334,20 @@ function errorDone(
     vendor: ChatCompletionsVendor,
 ): Extract<SessionEvent, { type: "done"; state: "error" }> {
     const diagnostics = extractProviderErrorDiagnostics(error, { attempts });
+    const exhaustion = readQuotaExhaustion(error);
+    if (exhaustion !== undefined) {
+        return {
+            type: "done",
+            state: "error",
+            kind: "billing_error",
+            message: exhaustion.message,
+            providerError: {
+                type: "out_of_tokens",
+                ...(diagnostics === undefined ? {} : { diagnostics }),
+                ...(exhaustion.resetAt === undefined ? {} : { resetAt: exhaustion.resetAt }),
+            },
+        };
+    }
     const status = error instanceof APIError ? error.status : undefined;
     const message =
         error instanceof Error ? error.message : `The ${vendor.name} inference request failed.`;

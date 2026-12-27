@@ -9,6 +9,7 @@ import {
 } from "@/core/inferenceRetrySettings.js";
 import { ChatCompletionsConnection } from "@/protocol/chatCompletions/ChatCompletionsConnection.js";
 import { ChatCompletionsSession } from "@/protocol/chatCompletions/ChatCompletionsSession.js";
+import { searchCodexTools } from "@/vendors/codex/impl/searchCodexTools.js";
 import { createGlmCompactedContext } from "@/vendors/glm/impl/createGlmCompactedContext.js";
 import { glmCompactionInstructions } from "@/vendors/glm/prompts/glm_compaction_instructions.js";
 
@@ -136,6 +137,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
             createCompactedContext: createGlmCompactedContext,
             reasoningField: this.options.reasoningField ?? null,
             vendor: { name: vendor, fullName: vendor },
+            rankTools: searchCodexTools,
         });
     }
 }

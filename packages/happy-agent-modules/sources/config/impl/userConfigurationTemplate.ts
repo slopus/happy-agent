@@ -49,7 +49,6 @@ export const HAPPY_TOML_TEMPLATE = `# Happy configuration for Happy Agent.
 
 # [features]
 # cross_workspace = true
-# workflows = true
 # workspaces = true
 
 # [feature.codemode]

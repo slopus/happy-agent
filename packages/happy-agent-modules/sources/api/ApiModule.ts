@@ -11507,7 +11507,8 @@ export class ApiModule implements AgentModule {
                 effort: defaultModel?.defaultEffort ?? values.defaults.effort,
                 permissionMode: values.defaults.permissionMode,
             },
-            features: values.features,
+            // Workflows were removed; the published field stays and always reads as off.
+            features: { ...values.features, workflows: false },
             mcpServers: Object.fromEntries(
                 Object.entries(this.#config.mcpServers).map(([name, server]) => [
                     name,
