@@ -156,10 +156,14 @@ visualizations, separated by spacing and hairlines, with no frame and no
 background of its own. A stack of rounded cards, tinted callout boxes, and a
 coloured stripe down a block's left edge are never acceptable (§16).
 
-Wherever it opens, the body is inset by the app's content inset. Give `html`
-and `body` no margin or padding of your own and the page fits every place it
-is shown. To adapt a layout, use `--happy-page-inset` as a `padding` value; it
-may hold two lengths. This replaces the §2.5 gutters for an artifact page.
+Wherever it opens, the body is inset by the app's content inset, at every page
+width: in Happy Desktop, 24 px above and below and 32 px at the sides; on a phone,
+less at the sides. Give `html` and `body` no margin or padding of your own, and no
+outer padding to the wrapper inside them, and the page fits every place it is
+shown. Only app mode (§1.8) and a page that sets `body { padding: 0; }` (§1.7) go
+without it. To adapt a layout, use `--happy-page-inset` as a whole `padding`
+value: it holds one to four lengths, so `calc()` with it is invalid and leaves no
+padding at all. This replaces the §2.5 gutters for an artifact page.
 
 ### 1.6 Content arrives without moving the page
 
@@ -170,27 +174,30 @@ take the space the populated view will use rather than a smaller block. Do not
 reach that room with blank padding: a large fixed `height` or `min-height` that
 leaves empty space reads as a broken page.
 
-### 1.7 The host centres the page in Happy's content column
+### 1.7 The page takes the whole width; cap the text yourself
 
-Happy uses one content width everywhere, and artifact pages share it. Beside
-the chat and on a page of its own, Happy Desktop centres every artifact page in
-a 912 px column — the 880 px content column plus a 16 px gutter on each side —
-by adding `padding-inline: max(0px, (100% - 912px) / 2) !important` to the
-page's root element. After the standard 32 px inline inset
-(`--happy-page-inset`), the text column is 848 px. The page can read the value
-as `--happy-host-page-measure`.
+Beside the chat, on a page of its own, and on a phone, an artifact page spans the
+whole width of the frame it is shown in. The host adds the inset (§1.5) and
+nothing else: it does not centre the page or give it a column.
 
-- Do not centre the page yourself: no `max-width` with `margin: auto` on `body`
-  or a page wrapper. The host already does it, and a second cap only narrows
-  the page further.
-- Content narrower than the column is fine; it sits inside the column.
-- Because the host uses padding, not `max-width`, a background colour or
-  gradient a page does paint (rare; see §7.1) still covers the whole frame.
-- A dashboard, a wide table, a canvas, or another app that needs the full
-  width opts out with `<meta name="happy-page-width" content="full">` in its
-  `<head>`. The host reads it before the content arrives, so nothing jumps.
-- Do not size anything with `width: 100vw` unless the page has opted out; it
-  ignores the column and overflows it.
+- **Something to read** (a document, a report, a list) goes in one wrapper you
+  cap and centre yourself: `main { max-width: 880px; margin-inline: auto; }`.
+  Without it, lines run the whole width of a wide window.
+- **Something wide** (a dashboard, a wide table, a board, a slide deck) uses the
+  width, with a larger cap or none.
+- Give the wrapper no padding of its own. The body's inset already holds it off
+  every edge, and a second gutter only adds to the first.
+- A cap is not a gutter. `max-width` with `margin-inline: auto` leaves no space
+  at the sides once the frame is narrower than the cap, so never remove the
+  body's inset because the wrapper is centred.
+- **Full bleed**, such as a map, or a landing page whose background runs to the
+  edges, sets `body { padding: 0; }` and then pads its own text by
+  `var(--happy-page-inset)`.
+- Do not size anything with `width: 100vw`; inside the inset it overflows. Use
+  `100%`.
+- `<meta name="happy-page-width" content="full">` was the way out of a centred
+  column the host no longer has. It changes nothing now, the inset included;
+  leave it out.
 
 ### 1.8 App mode: a full-screen page that does not scroll
 
@@ -200,13 +207,12 @@ one screen, opts into app mode with
 `<meta name="happy-page-mode" content="app">` in its `<head>`. The host reads
 it before the content arrives, so nothing jumps; any other value, or no tag,
 is an ordinary scrolling page. App mode is only for such pages. A document, a
-report, or a dashboard meant to be read stays an ordinary page, and one that
-needs the full width uses `happy-page-width: full` (§1.7) and still scrolls.
+report, or a dashboard meant to be read stays an ordinary page, which already has
+the full width (§1.7) and still scrolls.
 
 What the host does:
 
-- App mode implies `happy-page-width: full`: no content column and no host
-  inset. The page is drawn edge to edge.
+- App mode has no host inset. The page is drawn edge to edge.
 - It adds `html, body { height: 100%; margin: 0; overflow: hidden }` with
   `overscroll-behavior: none`, and turns off the web view's own scrolling and
   bounce. On mobile it also turns off pinch and double-tap zoom, the text
@@ -405,9 +411,8 @@ The document supplies its own gutter:
 Never use an outer gutter larger than 24 px. Never use 0 — content must not
 touch the frame edge.
 
-An artifact page does not cap or centre its own width: the host centres it in
-Happy's content column (§1.7). Content narrower than that column is fine and
-sits inside it.
+An artifact page takes its outer gutter from the host (§1.5) and adds none of
+these. It caps and centres its own text (§1.7).
 
 ---
 
@@ -2314,9 +2319,12 @@ in **both** light and dark, at **three** container widths: **400**, **640**, and
       it comes from §9 verbatim.)
 - [ ] No rule anywhere uses `vh` units. (An app-mode page may use `100dvh`,
       §1.8.)
-- [ ] An artifact page sets no `max-width` with `margin: auto` on `body` or a
-      page wrapper, and uses `width: 100vw` only when it opts out with
-      `<meta name="happy-page-width" content="full">` (§1.7).
+- [ ] An artifact page's text touches no edge of the frame at 400, 640, and
+      1180 px: `body` has its computed `padding` from `--happy-page-inset`, or
+      the page is full bleed or an app on purpose and pads its own text (§1.7).
+- [ ] An artifact page has that gutter once: its wrapper adds no outer padding.
+- [ ] An artifact page meant to be read caps and centres its wrapper, and
+      nothing uses `width: 100vw` (§1.7).
 - [ ] A page with `<meta name="happy-page-mode" content="app">` is a game,
       canvas, or other single-screen app, not a document; it fills the
       viewport after a resize and a rotation with no page scrollbar, keeps

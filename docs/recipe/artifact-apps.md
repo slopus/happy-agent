@@ -76,15 +76,15 @@ with Happy Agent too:
   `--happy-font`, `--happy-mono`, `--happy-font-size`, and `--happy-line-height` for type; and
   `--happy-scrollbar-thumb`, `--happy-scrollbar-thumb-hover`, and `--happy-scrollbar-size` for a
   scrollbar you draw yourself.
-- The body is inset by `--happy-page-inset`: the app's content inset, beside the chat or on a page
-  of its own. Give it no outer margin of its own.
-- Happy Desktop centres the page in Happy's content column beside the chat and on a page of its
-  own: a 912 px column, the 880 px content column plus a 16 px gutter on each side, added as
-  `padding-inline` on the root element, so the text column is 848 px after the inset. The value
-  is `--happy-host-page-measure`. So do not centre the page yourself with a `max-width` and `margin: auto` on `body`; content
-  narrower than the column simply sits inside it. A dashboard, wide table, canvas, or other
-  full-width app opts out with `<meta name="happy-page-width" content="full">` in its `<head>`,
-  and only such a page may use `width: 100vw`. `../DESIGN.md` §1.7 has the details.
+- The body is inset by `--happy-page-inset`: the app's content inset, at every width, beside the
+  chat, on a page of its own and on a phone. Add no outer margin or padding of your own, on `body`
+  or on the wrapper inside it. It holds one to four lengths, so use it only as a whole `padding`
+  value, never in `calc()`.
+- The page spans the whole width it is shown at; the host does not centre it. Cap and centre
+  something to read yourself, with `main { max-width: 880px; margin-inline: auto; }`, and let a
+  dashboard or a wide table use the width. A full-bleed page sets `body { padding: 0; }` and pads
+  its own text by `var(--happy-page-inset)`. Never use `width: 100vw`. `../DESIGN.md` §1.7 has the
+  details.
 - A game, canvas, drawing pad, or other single-screen app that page scrolling would fight opts into
   app mode with `<meta name="happy-page-mode" content="app">` in its `<head>`: the host shows it
   full screen and edge to edge, with no scrolling or zoom, and owns the close control. The page fills the viewport, handles resize and rotation,
@@ -96,7 +96,7 @@ with Happy Agent too:
   `-height` give its exact box. An exit the page draws, such as Quit in a pause menu, calls
   `window.happyApp.close()`, looked up when the person acts, since the host may define it after
   `<head>` scripts run, and never kept from page load. `none` hides the "×" and is discouraged: use it only with an exit of
-  your own that is always clearly visible. A document or dashboard meant to be read is not an app; use `happy-page-width: full` for it. `../DESIGN.md` §1.8 has the details, and
+  your own that is always clearly visible. A document or dashboard meant to be read is not an app; leave it an ordinary page. `../DESIGN.md` §1.8 has the details, and
   [An app-mode game](#an-app-mode-game) below is a skeleton.
 - `/api/v1/components.js`, last. It defines five elements that read what they show from the page.
   In Happy Desktop, diffs and code are drawn with the renderer and styling it uses for them;

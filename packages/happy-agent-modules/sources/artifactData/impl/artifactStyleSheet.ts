@@ -61,9 +61,10 @@ export const ARTIFACT_STYLE_SHEET = String.raw`/* Happy standard styles, served 
 }
 
 /* Scrollbars are the app's: a thin rounded thumb on a clear track, held off the far edge by a
-   clear border. Chromium and WebKit draw them from the pseudo-elements, which an element's own
-   scrollbar-color turns off in Chromium, so a page restyles them either way; Firefox, which has no
-   pseudo-elements, gets the thumb's colour. */
+   clear border. That border is on one side only, so the corners beside it take the cap plus the
+   border: one radius for all four would slant the painted thumb. Chromium and WebKit draw them from
+   the pseudo-elements, which an element's own scrollbar-color turns off in Chromium, so a page
+   restyles them either way; Firefox, which has no pseudo-elements, gets the thumb's colour. */
 :where(*)::-webkit-scrollbar {
     width: var(--happy-scrollbar-size);
     height: var(--happy-scrollbar-size);
@@ -73,17 +74,22 @@ export const ARTIFACT_STYLE_SHEET = String.raw`/* Happy standard styles, served 
     background: transparent;
 }
 :where(*)::-webkit-scrollbar-thumb {
+    --happy-scrollbar-cap: calc((var(--happy-scrollbar-size) - 2px) / 2);
+    --happy-scrollbar-outer-cap: calc(var(--happy-scrollbar-cap) + 2px);
     border: 0 solid transparent;
-    border-radius: var(--happy-scrollbar-size);
     background: var(--happy-scrollbar-thumb) padding-box;
 }
 :where(*)::-webkit-scrollbar-thumb:vertical {
     min-height: 24px;
     border-right-width: 2px;
+    border-radius: var(--happy-scrollbar-cap) var(--happy-scrollbar-outer-cap)
+        var(--happy-scrollbar-outer-cap) var(--happy-scrollbar-cap) / var(--happy-scrollbar-cap);
 }
 :where(*)::-webkit-scrollbar-thumb:horizontal {
     min-width: 24px;
     border-bottom-width: 2px;
+    border-radius: var(--happy-scrollbar-cap) / var(--happy-scrollbar-cap)
+        var(--happy-scrollbar-cap) var(--happy-scrollbar-outer-cap) var(--happy-scrollbar-outer-cap);
 }
 :where(*)::-webkit-scrollbar-thumb:hover,
 :where(*)::-webkit-scrollbar-thumb:active {
