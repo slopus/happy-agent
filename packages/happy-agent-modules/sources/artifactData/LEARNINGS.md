@@ -105,7 +105,9 @@ origin for a page that does not link it, so it must never hold `!important` or a
 Scrollbars are styled at the least specificity from `--happy-scrollbar-size`, `-thumb`, and
 `-thumb-hover`, through the WebKit pseudo-elements where they exist and `scrollbar-color`
 elsewhere; a page's own `scrollbar-color` turns the pseudo-elements off in Chromium, so either way
-of restyling them works. Kirill also asked that the same page sit flush inline but inset beside the
+of restyling them works. Kirill found the thumb looked cut off: its clear border is on one side
+only, so a single radius for all four corners painted it slanted. The corners beside the border now
+take the cap plus the border, as in the app's own `scrollbar.css`. Kirill also asked that the same page sit flush inline but inset beside the
 chat or on its own page: the body's padding is `--happy-page-inset`, which the host sets to its
 content inset there and to nothing inline, so one page fits every place it is shown.
 
