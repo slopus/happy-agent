@@ -111,6 +111,12 @@ No real WorkOS account or external WorkOS request is used.
 
 ## Native Windows 11 x64
 
+The standalone binary uses Bun FFI and the system Windows DLLs to set directory
+permissions before loading any embedded library. `ensureWindowsPrivateDirectory.ts`
+checks existing executable caches without repairing them. The Windows build adapter
+also uses this helper to restrict private daemon state in place of the compute SDK's
+PowerShell implementation. `test:bun:runtime` exercises both policies on Windows.
+
 All platforms build the pinned Python worker before Monty Code Mode tests or
 standalone compilation:
 

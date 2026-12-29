@@ -616,6 +616,28 @@ export function resolveSourceAdapters(target: BinaryTarget): Map<string, SourceA
     const justBashRoot = packageDependencyRoot(computeRoot, "just-bash");
     const justBashChunks = join(justBashRoot, "dist", "bundle", "chunks");
 
+    if (target.platform === "win32") {
+        // The pinned compute SDK uses PowerShell for daemon state. Keep its socket
+        // naming intact and use the same native bootstrap as the executable cache.
+        const helper = join(happyAgentRoot, "scripts", "ensureWindowsPrivateDirectory.ts");
+        addAdapter(adapters, join(computeRoot, "dist", "host", "localAgentPaths.js"), {
+            name: "Windows private directory permissions",
+            required: true,
+            adapt(source) {
+                const pattern =
+                    /^export async function ensurePrivateDirectory\(directory\) \{[^]*?^\}/gm;
+                const matches = source.match(pattern);
+                if (matches?.length !== 1 || !matches[0]?.includes("powershell.exe")) {
+                    throw new Error("The compute private directory setup changed.");
+                }
+                return source.replace(
+                    pattern,
+                    () => `export { ensurePrivateDirectory } from ${JSON.stringify(helper)};`,
+                );
+            },
+        });
+    }
+
     addAdapter(
         adapters,
         join(computeRoot, "dist", "processes", "impl", "startProcessTransport.js"),

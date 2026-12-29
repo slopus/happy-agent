@@ -25,8 +25,6 @@ export interface EmbeddedFile {
 const materializedRoots = new Map<string, string>();
 /** Groups this process already resolved, by name and layout. Embedded bytes cannot change. */
 const resolvedGroups = new Map<string, string>();
-/** Windows directories this process already secured; each check starts PowerShell. */
-const securedWindowsDirectories = new Set<string>();
 
 /**
  * Materializes Bun-embedded files when a native loader or executable needs an ordinary path.
@@ -75,10 +73,7 @@ export function ensurePrivateDistDirectory(happyHome: string, name: string): str
     const dist = join(happyHome, "dist");
     ensureOwnedDirectory(dist);
     const directory = join(dist, name);
-    if (process.platform === "win32" && !securedWindowsDirectories.has(directory)) {
-        ensureWindowsPrivateDirectory(directory);
-        securedWindowsDirectories.add(directory);
-    }
+    if (process.platform === "win32") ensureWindowsPrivateDirectory(directory);
     ensureOwnedDirectory(directory);
     return directory;
 }
