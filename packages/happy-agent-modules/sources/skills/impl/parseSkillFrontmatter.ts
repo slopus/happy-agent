@@ -356,8 +356,10 @@ function foldPlainLines(lines: readonly string[]): string {
     for (const line of lines) {
         if (result.length === 0) {
             result = line;
-        } else if (line.length === 0 || result.endsWith("\n")) {
-            result += `\n${line}`;
+        } else if (line.length === 0) {
+            result += "\n";
+        } else if (result.endsWith("\n")) {
+            result += line;
         } else {
             result += ` ${line}`;
         }
@@ -366,19 +368,31 @@ function foldPlainLines(lines: readonly string[]): string {
 }
 
 /**
- * Fold a block scalar's lines the way YAML does: every line ends in a break, a break between two
- * non-empty lines becomes one space, and every other break is kept. Chomping then decides what
- * happens to the breaks left at the end.
+ * Fold a block scalar's lines the way YAML does: a single break between two lines of text becomes
+ * one space, and when blank lines separate them the first break is dropped, so each blank line
+ * reads as one break. Breaks beside a line indented further than the block are all kept. Chomping
+ * then decides what happens to the breaks left at the end.
  */
 function foldBlockLines(lines: readonly string[]): string {
     let result = "";
-    for (let index = 0; index < lines.length; index += 1) {
-        const line = lines[index]!;
-        const next = lines[index + 1];
+    let previous: string | undefined;
+    let breaks = 0;
+    for (const line of lines) {
+        if (line.length === 0) {
+            breaks += 1;
+            continue;
+        }
+        const folds = previous !== undefined && !/^[ \t]/u.test(previous) && !/^[ \t]/u.test(line);
+        if (folds) {
+            result += breaks === 1 ? " " : "\n".repeat(breaks - 1);
+        } else {
+            result += "\n".repeat(breaks);
+        }
         result += line;
-        result += next !== undefined && line.length > 0 && next.length > 0 ? " " : "\n";
+        previous = line;
+        breaks = 1;
     }
-    return result;
+    return result + "\n".repeat(breaks);
 }
 
 function stripInlineComment(value: string): string {
