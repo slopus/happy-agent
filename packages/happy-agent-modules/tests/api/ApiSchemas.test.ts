@@ -1,7 +1,7 @@
 import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
 
-import { messageSendBodySchema } from "../../sources/api/ApiSchemas.js";
+import { messageSendBodySchema, projectCloneBodySchema } from "../../sources/api/ApiSchemas.js";
 
 const message = {
     mode: {
@@ -69,5 +69,48 @@ describe("messageSendBodySchema", () => {
         expect(Value.Check(messageSendBodySchema, { ...message, profile: "x".repeat(513) })).toBe(
             false,
         );
+    });
+});
+
+describe("projectCloneBodySchema", () => {
+    it("accepts HTTPS and SSH Git remote addresses", () => {
+        for (const url of [
+            "https://git.example.test/team/example.git",
+            "ssh://git@git.example.test/team/example.git",
+            "git@git.example.test:team/example.git",
+        ]) {
+            expect(
+                Value.Check(projectCloneBodySchema, {
+                    name: "example",
+                    source: { kind: "git", url },
+                }),
+            ).toBe(true);
+        }
+    });
+
+    it("rejects username and password clone credentials", () => {
+        expect(
+            Value.Check(projectCloneBodySchema, {
+                credentials: { username: "user", password: "token" },
+                name: "private",
+                source: { kind: "git", url: "https://git.example.test/team/private.git" },
+            }),
+        ).toBe(false);
+    });
+
+    it.each([
+        "file:///tmp/repository",
+        "https://token:secret@git.example.test/team/private.git",
+        "https://git.example.test/team/private.git?ref=main",
+        "ssh://git:secret@git.example.test/team/private.git",
+        "git@git.example.test:",
+        "ext::sh",
+    ])("rejects an invalid remote before project creation: %s", (url) => {
+        expect(
+            Value.Check(projectCloneBodySchema, {
+                name: "private",
+                source: { kind: "git", url },
+            }),
+        ).toBe(false);
     });
 });

@@ -63,14 +63,18 @@ const PROJECT_ABSOLUTE_PATH_PATTERN =
     "(?:/(?:[^/]+/)*[^/]+|[A-Za-z]:[/\\\\](?:[^/\\\\]+[/\\\\])*[^/\\\\]+)$";
 
 /**
- * An HTTPS remote with no credentials in it, which is the only thing the clone boundary will
- * actually run. A URL the catalog accepts but the clone refuses is a project that can never
- * finish being set up. The host may carry a port, and a port is digits: anything else there is a
- * URL a clone cannot resolve.
+ * Remote forms the clone boundary can run. HTTPS has no embedded credentials, SSH URLs may have
+ * a username but no password, and SCP-style SSH remotes use `user@host:path`. A URL the catalog
+ * accepts but the clone refuses is a project that can never finish being set up.
  */
 const PROJECT_REMOTE_URL_PATTERN =
-    "^https://(?![^/?#]*@)[^\\u0000-\\u0020\\u007F/?#:@]+(?::[0-9]+)?" +
-    "(?:[/?#][^\\u0000-\\u0020\\u007F]*)?$";
+    "^(?:https://(?![^/?#]*@)[^\\u0000-\\u0020\\u007F/?#:@]+(?::[0-9]+)?/" +
+    "[^\\u0000-\\u0020\\u007F?#]+|" +
+    "ssh://(?:[^@:/\\u0000-\\u0020\\u007F]+@)?(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)" +
+    "(?::[0-9]+)?/[^\\u0000-\\u0020\\u007F?#]+|" +
+    "(?!(?:[A-Za-z][A-Za-z0-9+.-]*):[/]{2})(?!(?:[A-Za-z]:[/\\\\]))" +
+    "(?:[A-Za-z0-9._-]+@)?" +
+    "(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+):[^:\\u0000-\\u0020\\u007F\\\\][^\\u0000-\\u0020\\u007F\\\\]*)$";
 
 function projectVisibleIdentifierSchemaFor(maxLength: number) {
     return Type.String({

@@ -18,6 +18,7 @@ export {
 } from "@slopus/happy-agent-client";
 
 import { fileRequestBlockSchema } from "../attachments/index.js";
+import { projectRemoteSourceSchema } from "../projects/Project.js";
 import { createTerminalInputSchema, resizeTerminalInputSchema } from "../terminals/index.js";
 import { acceptedPermissionModeSchema } from "../impl/permissionModes.js";
 import { userSettingValueSchema } from "../userSettings/index.js";
@@ -50,30 +51,13 @@ export const projectRegisterBodySchema = Type.Object(
     { additionalProperties: false },
 );
 
-const remoteSourceSchema = Type.Union([
-    Type.Object(
-        {
-            kind: Type.Literal("github"),
-            repository: Type.String({ minLength: 3, maxLength: 201 }),
-        },
-        { additionalProperties: false },
-    ),
-    Type.Object(
-        {
-            kind: Type.Literal("git"),
-            url: Type.String({ minLength: 1, maxLength: 2_048 }),
-        },
-        { additionalProperties: false },
-    ),
-]);
-
 export const projectCloneBodySchema = Type.Object(
     {
         mutationId: Type.Optional(mutationIdSchema),
         name: Type.String({ minLength: 1, maxLength: 500 }),
         projectId: Type.Optional(apiIdSchema),
         runnerId: Type.Optional(runnerIdSchema),
-        source: remoteSourceSchema,
+        source: projectRemoteSourceSchema,
     },
     { additionalProperties: false },
 );

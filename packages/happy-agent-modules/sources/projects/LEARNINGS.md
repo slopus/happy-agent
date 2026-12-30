@@ -19,11 +19,12 @@ These installation-wide operations require Auto review or Full access; review di
 filesystem, background setup, and network boundaries. Subagents and the
 cross-workspace opt-out retain no project tools.
 
-## Projects do not own GitHub credentials
+## Projects use the machine's Git authentication
 
-Projects no longer select, register, persist requirements for, or proxy GitHub tokens. Clones
-and foreground Git use normal machine Git authentication. Historical credential requirements
-are ignored when reading project rows, so an existing project cannot remain credential-gated.
+Projects do not select, register, persist requirements for, or proxy hosting credentials. HTTPS
+and SSH clones use the Git credential helper, SSH agent, and SSH configuration already available
+on the machine that runs Git. Historical credential requirements are ignored when reading project
+rows, so an existing project cannot remain credential-gated.
 
 ## The root catalog is available by default
 
