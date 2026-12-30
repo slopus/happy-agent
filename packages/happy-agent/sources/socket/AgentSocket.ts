@@ -1,5 +1,5 @@
 import { chmod, mkdir, unlink } from "node:fs/promises";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { dirname } from "node:path";
 import {
@@ -23,6 +23,11 @@ export interface AgentDaemonPaths {
     readonly tokenPath: string;
 }
 
+/** What a listener serves, and who hears about each request once it is answered. */
+export interface AgentTransportRuntime extends PreparedHappyAgentRuntime {
+    readonly onAnswered?: (request: IncomingMessage, response: ServerResponse) => void;
+}
+
 export interface BoundAgentSocket {
     readonly socketPath: string;
     close(): Promise<void>;
@@ -43,9 +48,7 @@ export function resolveAgentDaemonPaths(configuration: HappyAgentConfiguration):
     };
 }
 
-export async function bindAgentSocket(
-    prepared: PreparedHappyAgentRuntime,
-): Promise<BoundAgentSocket> {
+export async function bindAgentSocket(prepared: AgentTransportRuntime): Promise<BoundAgentSocket> {
     const paths = resolveAgentDaemonPaths(prepared.configuration);
     if ("bun" in process.versions) {
         const { bindBunAgentSocket } = await import("./bindBunAgentSocket.js");
@@ -55,7 +58,7 @@ export async function bindAgentSocket(
 }
 
 export async function bindNodeAgentSocket(
-    prepared: PreparedHappyAgentRuntime,
+    prepared: AgentTransportRuntime,
     socketPath: string,
 ): Promise<BoundAgentSocket> {
     await prepareAgentSocketPath(socketPath);
@@ -84,7 +87,7 @@ export async function bindNodeAgentSocket(
 
 /** Bind the team API to an authenticated TCP HTTP listener. */
 export async function bindAgentHttpServer(
-    prepared: PreparedHappyAgentRuntime,
+    prepared: AgentTransportRuntime,
     host: string,
     port: number,
 ): Promise<BoundAgentHttpServer> {
@@ -97,7 +100,7 @@ export async function bindAgentHttpServer(
 
 /** Internal HTTP handler listener, also used behind Bun's native transport. */
 export async function bindNodeAgentHttpServer(
-    prepared: PreparedHappyAgentRuntime,
+    prepared: AgentTransportRuntime,
     host: string,
     port: number,
 ): Promise<BoundAgentHttpServer> {
@@ -127,7 +130,7 @@ export async function bindNodeAgentHttpServer(
     };
 }
 
-function createAgentHttpServer(prepared: PreparedHappyAgentRuntime): {
+function createAgentHttpServer(prepared: AgentTransportRuntime): {
     readonly connections: Set<Socket>;
     readonly server: Server;
 } {
@@ -135,6 +138,7 @@ function createAgentHttpServer(prepared: PreparedHappyAgentRuntime): {
     const server = createServer((request, response) => {
         void prepared.api
             .handleRequest(prepared.context("http-request"), request, response)
+            .then(() => prepared.onAnswered?.(request, response))
             .catch((error: unknown) => {
                 sendUnexpectedError(response, error);
             });

@@ -34,6 +34,7 @@ import {
     bindNodeAgentSocket,
     prepareAgentSocketPath,
     type AgentDaemonPaths,
+    type AgentTransportRuntime,
     type BoundAgentSocket,
 } from "./AgentSocket.js";
 import {
@@ -110,7 +111,7 @@ interface BunRuntime extends BunSocketRuntime {
 }
 
 export async function bindBunAgentSocket(
-    prepared: PreparedHappyAgentRuntime,
+    prepared: AgentTransportRuntime,
     paths: AgentDaemonPaths,
 ): Promise<BoundAgentSocket> {
     const bun = bunRuntime();

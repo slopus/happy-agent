@@ -12,10 +12,12 @@ import { dirname } from "node:path";
 
 import { removeDaemonPid, writeDaemonPid } from "./lifecycle/daemonPid.js";
 import { recordDaemonStopIntent } from "./lifecycle/daemonStopIntent.js";
+import { createLinuxUpdateNotice } from "./linuxUpdateNotice/createLinuxUpdateNotice.js";
 import {
     bindAgentHttpServer,
     bindAgentSocket,
     removeInactiveAgentSocket,
+    type AgentTransportRuntime,
     type BoundAgentHttpServer,
     type BoundAgentSocket,
 } from "./socket/AgentSocket.js";
@@ -70,7 +72,7 @@ export type BindExternalListener = (
 export async function startDaemonWithListener(
     options: StartHappyAgentDaemonOptions,
     bindStandalone: (
-        prepared: PreparedHappyAgentRuntime,
+        prepared: AgentTransportRuntime,
     ) => Promise<BoundAgentSocket | BoundAgentHttpServer>,
     bindExternal: BindExternalListener = bindAgentHttpServer,
 ): Promise<HappyAgentDaemon> {
@@ -85,6 +87,7 @@ export async function startDaemonWithListener(
     let pidWritten = false;
     let shutdownRequested = false;
     let runtime: HappyAgentRuntime | undefined;
+    let linuxUpdateNotice: ReturnType<typeof createLinuxUpdateNotice> | undefined;
     let resolveClosed!: () => void;
     let rejectClosed!: (error: unknown) => void;
     const closed = new Promise<void>((resolve, reject) => {
@@ -103,7 +106,11 @@ export async function startDaemonWithListener(
                     // without ever opening a local connection surface for the team deployment.
                     await removeInactiveAgentSocket(prepared.configuration.paths.socketPath);
                 } else {
-                    bound = await bindStandalone(prepared);
+                    bound = await bindStandalone({
+                        ...prepared,
+                        onAnswered: (request, response) =>
+                            void linuxUpdateNotice?.(request, response),
+                    });
                 }
                 if (persistPid) {
                     pidPath = prepared.configuration.paths.pidPath;
@@ -132,6 +139,13 @@ export async function startDaemonWithListener(
         }
         if (bound === undefined) {
             throw new Error("The Happy Agent API transport was not ready.");
+        }
+        if (preparedRuntime !== undefined && !runtime.configuration.values.feature.team.enabled) {
+            linuxUpdateNotice = createLinuxUpdateNotice({
+                agentHome: runtime.configuration.paths.agentHome,
+                context: preparedRuntime.context,
+                modules: runtime.modules,
+            });
         }
         await runtime.modules.tailcat.attachTransport(
             runtime.ctx.named("tailcat-transport"),
