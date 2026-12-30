@@ -122,7 +122,9 @@ workspace of the project. Anything else is rejected.
 
 Four durable, provider-neutral tools are available:
 
-- `list_projects` lists projects in their independent main-list order in bounded cursor pages.
+- `list_projects` lists projects in their independent main-list order in bounded cursor pages. Each
+  row says what is recorded about Git worktrees: that the project can create them, that it cannot
+  and why, or that this has not been checked yet.
 - `set_project_avatar` takes a project ID and a PNG, JPEG, or WebP path inside that project's
   folder, then stores the normalized picture as a generated avatar.
 - `create_project` registers an existing local folder; a new folder is created with the ordinary

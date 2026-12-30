@@ -122,6 +122,7 @@ export function projectRow(project: Project): string {
         `Folder: ${project.repositoryRef}`,
         `Status: ${project.status === "archived" ? "Archived" : "Active"}`,
         `Setup: ${initializationText(project)}`,
+        `Workspaces: ${worktreeText(project)}`,
         `Version: ${String(project.version)}`,
     ].join(" | ");
 }
