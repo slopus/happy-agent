@@ -54,16 +54,24 @@ conversion has the same per-tool failure boundary, matching Codex's behavior of 
 skipping a tool whose spec cannot be built. MCP JSON values permit twelve nested collections;
 deeper values remain excluded so validation work stays finite.
 
+A tool's input schema has its own finite bound of thirty-six, a margin rather than a derived limit.
+It used to share the values' twelve, but a JSON Schema nests deeper than the value it describes: an
+object level adds two collections and a union two more. A usable tool past twelve was therefore
+missing from `list_mcp_tools` and the direct tools while `call_mcp_tool` still ran it, the symptom
+issue #220 reports for Notion's `notion-create-pages`. Arguments keep twelve, so the deepest
+arguments an offered tool describes can still be refused.
+
 ## Bounded JSON schemas serialize compactly
 
 The depth-bounded JSON value schema shares one child between its array and record branches at
-each of its twelve levels. In memory that is small, but JSON serialization expands the sharing:
+each of its levels. In memory that is small, but JSON serialization expands the sharing:
 one direct tool's result schema was 12 million characters. Claude keyed its live query on
 `JSON.stringify` of the tools, so with about sixty MCP tools every turn spent some 25 seconds of
 main-thread CPU and each live session kept a 700 MB key, freezing the daemon and growing it to
 gigabytes. Each level now serializes as a flat description of its collections, so the
 serialized form no longer grows with depth, while TypeBox validation still walks the real levels
-and enforces the bound.
+and enforces the bound. Check these schemas with `Value.Check`: `TypeCompiler` expands the sharing,
+so its work doubles with every level.
 
 ## Each connection lists its tools once
 

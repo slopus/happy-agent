@@ -46,13 +46,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                           name: "nested",
                           description:
                               "A valid tool whose schema reaches the supported JSON depth.",
-                          inputSchema: nestedObjectInputSchema(6),
+                          inputSchema: nestedObjectInputSchema(18),
                       },
                       {
                           name: "too_deep",
                           description:
                               "A broken tool whose schema exceeds the supported JSON depth.",
-                          inputSchema: nestedObjectInputSchema(7),
+                          inputSchema: nestedObjectInputSchema(19),
                       },
                   ]
                 : label === "elicitation"
@@ -165,7 +165,8 @@ function emptyForm() {
 
 /**
  * Each object-schema level contributes its schema object and its `properties` object to JSON
- * nesting. Six levels therefore reach twelve collections below the MCP input-schema root.
+ * nesting. Eighteen levels therefore reach the thirty-six collections allowed below the MCP
+ * input-schema root.
  */
 function nestedObjectInputSchema(levels) {
     let schema = { type: "string" };
