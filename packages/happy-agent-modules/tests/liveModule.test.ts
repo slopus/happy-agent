@@ -222,6 +222,7 @@ async function fixture(startDurable = true) {
     const titles = new Map<string, string>();
     const eventsModule = {
         activeRunId: vi.fn((agentId: string) => (working.has(agentId) ? "run" : undefined)),
+        activeAgentIds: vi.fn(() => [...working]),
     } as unknown as EventsModule;
     const team = { enabled: false } as unknown as TeamModule;
     const created = new Set<string>();
@@ -431,6 +432,42 @@ async function fixture(startDurable = true) {
         });
         return { frames, binding, close };
     };
+    /** An unfinished part of a block, as it streams. */
+    const delta = (agentId: string, text: string) =>
+        emit(agentId, { type: "text_delta", delta: text });
+    /** The rest of a text block, then its durable append, as Agent Base orders them. */
+    const block = async (agentId: string, text: string, streamed = "") => {
+        await delta(agentId, text.slice(streamed.length));
+        await emit(agentId, { type: "text_end" });
+        await db.context.inTx(async (tx) => {
+            const messages = conversations.get(agentId) ?? [];
+            messages.push({ role: "assistant", text, at: Date.now() });
+            conversations.set(agentId, messages);
+            await hooks.onEventTransact?.(tx, scope(agentId), {
+                type: "text_end",
+                block: { type: "text", text },
+            } as never);
+        });
+    };
+    /** A completed tool call's durable append. */
+    const toolCall = async (agentId: string) =>
+        await db.context.inTx(async (tx) => {
+            await hooks.onEventTransact?.(tx, scope(agentId), {
+                type: "toolcall_end",
+                callId: "call",
+                arguments: "{}",
+                block: { type: "tool_call", callId: "call", name: "read", arguments: "{}" },
+            } as never);
+        });
+    const begin = async (agentId: string) => {
+        await hooks.beforeAgentLoop?.(db.context, scope(agentId), {} as never);
+        working.add(agentId);
+        await hooks.messageAccepted?.(db.context, scope(agentId), { id: "message" } as never);
+    };
+    const settle = async (agentId: string, error?: string) => {
+        working.delete(agentId);
+        await hooks.afterAgentSettled?.(db.context, scope(agentId), { error } as never);
+    };
     const records = () => info.mock.calls.map((args) => JSON.parse(args.at(-1)!));
     return {
         live,
@@ -447,6 +484,11 @@ async function fixture(startDurable = true) {
         conversations,
         titles,
         working,
+        delta,
+        block,
+        toolCall,
+        begin,
+        settle,
         eventsModule,
         team,
         agents,
@@ -1826,11 +1868,8 @@ describe("what voice is told", () => {
             );
         await expect.poll(() => quietAppends(f).length).toBe(5);
         for (const id of ["one", "five"]) {
-            await f.hooks.onEvent?.(f.db.context, f.scope(id), {
-                type: "text_delta",
-                delta: `Reply from ${id}.`,
-            });
-            await f.hooks.afterAgentSettled?.(f.db.context, f.scope(id), {} as never);
+            await f.block(id, `Reply from ${id}.`);
+            await f.settle(id);
         }
         call.turn("Anything new?");
         await expect.poll(() => quietAppends(f).length).toBe(6);
@@ -1929,16 +1968,14 @@ describe("what voice is told", () => {
         });
         expect(JSON.parse(quiet(f)[2]!.text)).not.toHaveProperty("turns");
 
-        // Words before a step go when the step comes; the last words when the run settles.
-        const emit = (event: SessionEvent) =>
-            f.hooks.onEvent?.(f.db.context, f.scope("release-agent"), event);
-        await emit({ type: "text_delta", delta: "Checking the changelog." });
-        await emit({ type: "done", state: "tool_call", tokens });
-        await emit({ type: "text_delta", delta: "Release 2.4 is out." });
-        await f.hooks.afterAgentSettled?.(f.db.context, f.scope("release-agent"), {} as never);
-        await f.hooks.afterAgentSettled?.(f.db.context, f.scope("release-agent"), {
-            error: "The provider stopped.",
-        } as never);
+        // Each piece is told whole once its block is complete; only the last ends the turn.
+        await new Promise((resolve) => setTimeout(resolve, 1600));
+        await f.block("release-agent", "Checking the changelog.");
+        await f.toolCall("release-agent");
+        await f.block("release-agent", "Release 2.4 is out.");
+        await f.settle("release-agent");
+        await f.settle("release-agent", "The provider stopped.");
+        call.turn("Is it out?");
         await expect.poll(() => quiet(f).length).toBe(6);
         const lines = quiet(f)
             .slice(3)
@@ -1968,11 +2005,8 @@ describe("what voice is told", () => {
             },
         ]);
         // A conversation nobody followed tells nothing.
-        await f.hooks.onEvent?.(f.db.context, f.scope("happy-agent"), {
-            type: "text_delta",
-            delta: "Unrelated.",
-        });
-        await f.hooks.afterAgentSettled?.(f.db.context, f.scope("happy-agent"), {} as never);
+        await f.block("happy-agent", "Unrelated.");
+        await f.settle("happy-agent");
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(quiet(f)).toHaveLength(6);
     });
@@ -2174,6 +2208,384 @@ describe("what voice is told", () => {
             );
         },
     );
+});
+
+const onScreen = (sessionId: string, id = "liveone"): CreateLiveSessionRequest => {
+    const body = { ...voiceRequest(), id };
+    body.context.activeTarget = {
+        kind: "session",
+        connectionId: "local",
+        groupId: "g",
+        sessionId,
+    };
+    return body;
+};
+/** A call with the named bots listed, in directory order, and the first of them on screen. */
+const listedCall = async (f: Fixture, ids: readonly string[]) => {
+    f.outline.rows = ids.map((id) => ({ name: `Bot ${id}`, agentId: id }));
+    for (const id of ids) f.conversations.set(id, []);
+    return await activeCall(f, onScreen(ids[0]!));
+};
+const show = (
+    call: { binding: { message(text: string): void } },
+    revision: number,
+    sessionId: string,
+) =>
+    call.binding.message(
+        JSON.stringify({ type: "desktopContext", revision, context: onScreen(sessionId).context }),
+    );
+const settled = (ms = 1_250) => new Promise((resolve) => setTimeout(resolve, ms));
+const updates = (f: Fixture, event?: string) =>
+    quietAppends(f)
+        .map((input) => JSON.parse(input.text))
+        .filter((line) => event === undefined || line.event === event);
+const texts = (f: Fixture) => updates(f, "assistant_text").map((line) => line.text);
+/** What voice now holds of each conversation's work, the newest line about it winning. */
+const known = (f: Fixture) => {
+    const state = new Map<string, boolean>();
+    for (const line of updates(f))
+        for (const item of line.event === "status" ? line.changes : [line])
+            if (typeof item.working === "boolean") state.set(item.title, item.working);
+    return Object.fromEntries(state);
+};
+
+describe("voice hears every complete piece of a followed conversation's text once", () => {
+    it("V5: tells text before a tool call while the run goes on, once", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        await f.begin("one");
+        // The provider runs this tool itself, so the response has not ended.
+        await f.block("one", "Reading the changelog.");
+        await f.toolCall("one");
+        call.turn("How is it going?");
+        await settled(60);
+        expect(texts(f)).toEqual(["Reading the changelog."]);
+        expect(updates(f, "assistant_text")[0]).not.toHaveProperty("finishedTurn");
+        await f.hooks.onEvent?.(f.db.context, f.scope("one"), {
+            type: "done",
+            state: "tool_call",
+            tokens,
+        });
+        await f.settle("one");
+        call.turn("And now?");
+        await settled(60);
+        expect(texts(f)).toEqual(["Reading the changelog."]);
+    });
+
+    it("V6: tells several progress posts of one run apart, in order, and marks only the last", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        await f.begin("one");
+        const posts = ["Read the code.", "Found the race.", "Fixed it."];
+        for (const post of posts) await f.block("one", post);
+        await f.settle("one");
+        call.turn("What happened?");
+        await settled(60);
+        expect(texts(f)).toEqual(posts);
+        expect(updates(f, "assistant_text").map((line) => line.finishedTurn)).toEqual([
+            undefined,
+            undefined,
+            true,
+        ]);
+    });
+
+    it("never repeats words a retry threw away", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        await f.begin("one");
+        await f.delta("one", "Checking the");
+        await f.hooks.onEvent?.(f.db.context, f.scope("one"), { type: "block_reset" } as never);
+        await f.block("one", "Checking the cache.");
+        await f.settle("one");
+        call.turn("What happened?");
+        await settled(60);
+        expect(texts(f)).toEqual(["Checking the cache."]);
+    });
+
+    it("never tells half a sentence an abort left behind", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        await f.begin("one");
+        await f.delta("one", "Next I will");
+        await f.settle("one");
+        call.turn("What happened?");
+        await settled(60);
+        expect(texts(f)).toEqual([]);
+    });
+
+    it("tells a piece whole when its conversation is followed halfway through it", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.begin("two");
+        await f.delta("two", "The build ");
+        show(call, 2, "two");
+        await settled(60);
+        await f.block("two", "The build is green.", "The build ");
+        await f.settle("two");
+        call.turn("How is the build?");
+        await settled(60);
+        expect(texts(f)).toEqual(["The build is green."]);
+    });
+
+    it("tells a piece written while its conversation is being followed once, never twice", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        const read = vi.mocked(f.history.read);
+        const reads = read.getMockImplementation()!;
+        read.mockImplementation(async (...args) => {
+            const page = await reads(...args);
+            await settled(80);
+            return page;
+        });
+        show(call, 2, "two");
+        await settled(30);
+        await f.block("two", "Half way there.");
+        await f.settle("two");
+        await settled(250);
+        call.turn("How is it?");
+        await settled(300);
+        expect(JSON.stringify(updates(f)).split("Half way there.")).toHaveLength(2);
+    });
+
+    it("tells what a conversation wrote between the first context and the call's start", async () => {
+        const f = await fixture();
+        f.outline.rows = [{ name: "Bot one", agentId: "one" }];
+        f.conversations.set("one", []);
+        await f.start(onScreen("one"));
+        await f.attach();
+        await f.block("one", "Started on it.");
+        await f.settle("one");
+        f.calls[0]!.onEvent({ type: "ready" });
+        await expect.poll(() => f.append.mock.calls.length).toBe(1);
+        f.calls[0]!.onEvent({ type: "transcript", role: "user", text: "Hello." });
+        await settled(60);
+        expect(texts(f)).toEqual(["Started on it."]);
+    });
+
+    it("V6: loses no text to other updates while the person is silent", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        const posts = Array.from({ length: 60 }, (_, index) => `Post ${String(index)}.`);
+        for (const post of posts) {
+            await f.block("one", post);
+            await f.toolCall("one");
+            await f.hooks.onEvent?.(f.db.context, f.scope("one"), {
+                type: "done",
+                state: "tool_call",
+                tokens,
+            });
+        }
+        for (let revision = 2; revision < 42; revision++)
+            show(call, revision, revision % 2 === 0 ? "two" : "one");
+        await settled(400);
+        call.turn("What happened?");
+        await settled(400);
+        expect(texts(f)).toEqual(posts);
+        // The screen as it is now survives, whatever gave way.
+        expect(updates(f, "focus").at(-1)).toMatchObject({ focusRevision: 41, title: "Bot one" });
+    });
+
+    it("V6: counts the oldest pieces that cannot fit and keeps the newest in order", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        const posts = Array.from({ length: 70 }, (_, index) => `Post ${String(index)}.`);
+        for (const post of posts) await f.block("one", post);
+        call.turn("What happened?");
+        await expect.poll(() => texts(f).length).toBe(64);
+        expect(texts(f)).toEqual(posts.slice(6));
+        expect(updates(f, "assistant_text").filter((line) => line.omitted)).toEqual([
+            expect.objectContaining({ omitted: 6, text: "Post 6." }),
+        ]);
+    });
+
+    it("V8: a new call after a dropped one replays nothing and misses nothing written since", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        await f.begin("one");
+        await f.block("one", "Before the drop.");
+        call.turn("Go on.");
+        await settled(60);
+        call.binding.closed();
+        await expect.poll(() => call.status()).toBe("failed");
+        await f.block("one", "While away.");
+        const before = f.append.mock.calls.length;
+        const again = await activeCall(f, { ...onScreen("one", "livetwo"), id: "livetwo" });
+        expect(f.calls[1]!.initialContext).toContain("While away.");
+        expect(f.calls[1]!.initialContext).toMatch(/Bot one[^\n]*working/u);
+        await f.block("one", "After the drop.");
+        await f.settle("one");
+        await settled();
+        again.turn("And?");
+        await settled(60);
+        const lines = f.append.mock.calls
+            .slice(before)
+            .map(([input]) => input.text)
+            .filter((text) => text.startsWith("{"))
+            .map((text) => JSON.parse(text));
+        expect(lines.filter((line) => line.event === "assistant_text")).toEqual([
+            expect.objectContaining({ text: "After the drop.", finishedTurn: true }),
+        ]);
+        expect(lines.filter((line) => line.event === "status")).toEqual([
+            { event: "status", changes: [expect.objectContaining({ working: false })] },
+        ]);
+    });
+
+    it("V10: gives voice nothing until the person speaks, and nothing it is asked to say", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.block("one", "Working on it.");
+        await f.settle("one", "It broke.");
+        show(call, 2, "two");
+        f.outline.rows[0]!.name = "Bot renamed";
+        f.emitSidebar();
+        await settled();
+        expect(f.append.mock.calls.map(([input]) => input.text)).toEqual([LIVE_GREETING_CUE]);
+        call.turn("Hm, let me think.");
+        await settled(60);
+        expect(
+            updates(f)
+                .map((line) => line.event)
+                .sort(),
+        ).toEqual(["assistant_text", "directory", "focus", "session_error", "status"]);
+        expect(f.append.mock.calls.filter(([input]) => input.speakable)).toHaveLength(1);
+        expect(f.sends).toEqual([]);
+    });
+});
+
+describe("voice's status follows the run", () => {
+    it("V7: tells working and stopped for a followed and an unfollowed conversation", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        for (const id of ["one", "two"]) await f.begin(id);
+        await settled();
+        call.turn("Anything running?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot one": true, "Bot two": true });
+        for (const id of ["one", "two"]) await f.settle(id);
+        await settled();
+        call.turn("Still?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot one": false, "Bot two": false });
+    });
+
+    it("V7: tells a run that began between the first context and the call's start", async () => {
+        const f = await fixture();
+        f.outline.rows = [{ name: "Bot one", agentId: "one" }];
+        f.conversations.set("one", []);
+        await f.start(onScreen("one"));
+        await f.attach();
+        await f.begin("one");
+        f.calls[0]!.onEvent({ type: "ready" });
+        await settled(1_400);
+        f.calls[0]!.onEvent({ type: "transcript", role: "user", text: "Hello." });
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot one": true });
+    });
+
+    it("V7: tells a start whose message is accepted long after its loop began", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.hooks.beforeAgentLoop?.(f.db.context, f.scope("two"), {} as never);
+        await settled();
+        f.working.add("two");
+        await f.hooks.messageAccepted?.(f.db.context, f.scope("two"), { id: "late" } as never);
+        await settled();
+        call.turn("Is it working?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot two": true });
+    });
+
+    it("V7: tells every change when more than a line's worth change at once", async () => {
+        const f = await fixture();
+        const ids = Array.from({ length: 30 }, (_, index) => `many-${String(index)}`);
+        const call = await listedCall(f, ids);
+        for (const id of ids) await f.begin(id);
+        await settled();
+        call.turn("What is running?");
+        await settled(100);
+        expect(Object.keys(known(f))).toHaveLength(30);
+        for (const line of updates(f, "status")) {
+            expect(line.changes.length).toBeLessThanOrEqual(20);
+            expect(Buffer.byteLength(JSON.stringify(line))).toBeLessThanOrEqual(4096);
+        }
+        expect(updates(f, "status").map((line) => line.more)).toEqual([10, undefined]);
+    });
+
+    it("V7: tells only where a conversation stands when it changed while the person was silent", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.begin("one");
+        await f.begin("two");
+        await settled();
+        await f.settle("one");
+        await settled();
+        call.turn("What is running?");
+        await settled(60);
+        expect(updates(f, "status")).toEqual([
+            {
+                event: "status",
+                changes: [expect.objectContaining({ title: "Bot two", working: true })],
+            },
+        ]);
+    });
+
+    it("V7: corrects what the focus said once the run stops", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.begin("two");
+        show(call, 2, "two");
+        call.turn("Open two.");
+        await settled(100);
+        expect(known(f)).toEqual({ "Bot two": true });
+        await f.settle("two");
+        await settled();
+        call.turn("Is it still going?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot two": false });
+    });
+
+    it("V7: never lets an older focus line undo a newer status", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        await f.begin("two");
+        await settled();
+        show(call, 2, "two");
+        await settled(60);
+        await f.settle("two");
+        await settled();
+        call.turn("Is it still going?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot two": false });
+    });
+
+    it("V7, V9: tells that a conversation new in the sidebar is working", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one"]);
+        // The read every call makes once it is active is over.
+        await settled();
+        f.outline.rows.push({ name: "Bot new", agentId: "new" });
+        await f.begin("new");
+        await settled(100);
+        f.emitSidebar();
+        await settled(2_300);
+        call.turn("What is new?");
+        await settled(60);
+        expect(updates(f, "directory")[0].added).toEqual([
+            expect.objectContaining({ title: "Bot new" }),
+        ]);
+        expect(known(f)).toEqual({ "Bot new": true });
+    });
+
+    it("V7: keeps a change it could not read and tells it once it can", async () => {
+        const f = await fixture();
+        const call = await listedCall(f, ["one", "two"]);
+        vi.mocked(f.userInput.list).mockRejectedValueOnce(new Error("busy"));
+        await f.begin("two");
+        await settled(2_300);
+        call.turn("Is it working?");
+        await settled(60);
+        expect(known(f)).toEqual({ "Bot two": true });
+    });
 });
 
 describe("window-owned Live sessions", () => {

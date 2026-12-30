@@ -35,7 +35,7 @@ import {
     type LiveDesktopContext,
     type LiveSessionRef,
 } from "@slopus/happy-agent-client";
-import type { SessionEvent, SessionProviderError } from "@slopus/happy-providers";
+import type { SessionProviderError } from "@slopus/happy-providers";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { afterCommit, asyncQueue, detach, shutdown, type Context } from "@steve.kite/stdlib";
@@ -154,6 +154,8 @@ const VOICE_SIDEBAR_BYTES = 24 * 1024;
 const VOICE_UPDATE_BYTES = 16 * 1024;
 /** Background lines go only this soon after a person's turn begins: its first words are the cue. */
 const PERSON_TURN_MS = 1_500;
+/** Retain a bounded amount of silent context until the next turn. */
+const BACKLOG_LINES = 64;
 /** How long voice's goodbye is given before a call the person asked to end is closed. */
 const END_CALL_DELAY_MS = 2_000;
 /** How long a stopped Voice turn is given to settle before the next request reaches Voice. */
@@ -190,6 +192,23 @@ interface ActionState {
     startedAt: number;
     resolve: (result: LiveDesktopActionResult) => void;
     timer: ReturnType<typeof setTimeout>;
+}
+/** One complete block of an agent's public text. */
+interface VoicePiece {
+    readonly text: string;
+    readonly at: number;
+    readonly truncated: boolean;
+    /** Set when its run settles; a line that already went leaves that to the status. */
+    finishedTurn?: true;
+}
+/** A held background line; one with nothing left to say when it goes renders nothing. */
+interface BacklogLine {
+    readonly kind: LiveContextKind;
+    readonly render: () => string | undefined;
+    /** The conversation it is about. */
+    readonly agentId?: string;
+    /** It says only what is on screen, which a newer focus replaces. */
+    readonly screenOnly?: true;
 }
 interface Call {
     ownerId: string;
@@ -235,12 +254,19 @@ interface Call {
      * Background lines wait, in order, for the person's next turn and while a request lacks its
      * delivered outcome. Each is rendered when it goes, so its times are said as of then.
      */
-    backlog: { kind: LiveContextKind; render: () => string }[];
+    backlog: BacklogLine[];
+    /** How many of a conversation's lines gave way to the backlog's bound, until voice is told. */
+    omitted: Map<string, number>;
     /** When the person last spoke; background lines go only while they are taking a turn. */
     personSpokeAt?: number;
-    /** Each conversation's status as voice was last told it, and those that may have changed. */
+    /**
+     * Each conversation's status as voice was last told it, those that may have changed, the
+     * newest one read of each, and those whose newest one is still to be told.
+     */
     toldStatus: Map<string, string>;
     statusDirty: Set<string>;
+    status: Map<string, { readonly title: string; readonly state: VoiceRowState }>;
+    statusPending: Set<string>;
     flushing?: true;
     /** Lines voice was told since Voice's last request, so Voice starts from the same context. */
     updates: string[];
@@ -248,8 +274,10 @@ interface Call {
     onScreen: string | null;
     /** The last four conversations on screen or messaged, newest first; their replies are told. */
     followed: string[];
-    /** Each followed conversation's words since its last step, until they are complete. */
-    pieces: Map<string, string>;
+    /** The pieces written while a conversation's turns are read, before it is followed. */
+    held: Set<{ readonly agentId: string; readonly pieces: VoicePiece[]; omitted: number }>;
+    /** The last piece of each conversation's run, until the run settles and makes it the last. */
+    lastPiece: Map<string, VoicePiece>;
     /** The newest message time voice was told of each conversation, so nothing is replayed. */
     toldAt: Map<string, number>;
     /** What was said aloud in this call, for the next call's recap. */
@@ -466,6 +494,9 @@ export class LiveModule implements AgentModule {
                 await this.#requireAgents().abort(hookCtx, scope.agent.id);
             },
             messageAccepted: (_hookCtx, scope, accepted) => {
+                // The run is known once its message is accepted, which may be long after its loop
+                // began.
+                this.#statusChanged(scope.agent.id);
                 const request = this.#requests.get(scope.agent.id);
                 if (request?.messageId === accepted.id) request.accepted = true;
             },
@@ -485,8 +516,15 @@ export class LiveModule implements AgentModule {
                         .catch(() => undefined);
                 }
             },
+            // A text block is complete exactly when it joins the conversation's history.
+            onEventTransact: (hookCtx, scope, event) => {
+                if (event.type !== "text_end" || this.#calls.size === 0) return;
+                const { text } = event.block;
+                afterCommit(hookCtx, () => {
+                    this.#pieceWritten(scope.agent.id, text);
+                });
+            },
             onEvent: (_hookCtx, scope, event) => {
-                this.#followedEvent(scope.agent.id, event);
                 const request = this.#requests.get(scope.agent.id);
                 if (request === undefined || !request.accepted) return;
                 if (event.type === "text_delta") {
@@ -843,12 +881,16 @@ export class LiveModule implements AgentModule {
                 listed: new Set(),
                 contextText: "",
                 backlog: [],
+                omitted: new Map(),
                 toldStatus: new Map(),
                 statusDirty: new Set(),
+                status: new Map(),
+                statusPending: new Set(),
                 updates: [],
                 onScreen: null,
                 followed: [],
-                pieces: new Map(),
+                held: new Set(),
+                lastPiece: new Map(),
                 toldAt: new Map(),
                 slots: [],
                 personTurns: [],
@@ -1305,8 +1347,9 @@ export class LiveModule implements AgentModule {
             if (call.session.status === "starting") {
                 await this.#change(call, { status: "active" });
                 await this.#greet(call);
-                // A directory that changed during startup reaches voice once it can be told.
+                // What changed during startup reaches voice once it can be told.
                 this.#queueDirectory(call);
+                this.#queueStatus(call);
             }
         } else if (event.type === "usage") {
             await this.#change(call, {
@@ -1883,7 +1926,11 @@ export class LiveModule implements AgentModule {
             // What comes next is a new message; the turns already sent are not sent again.
             call.personTurns = [];
             const agentId = await this.#localAgent(call, action.target);
-            if (agentId !== undefined) await this.#follow(call, agentId);
+            if (agentId !== undefined) {
+                // What is there when a conversation is first followed counts as known.
+                if (call.toldAt.has(agentId)) this.#follow(call, agentId);
+                else (await this.#catchUp(call, agentId)).follow();
+            }
         }
         return result;
     }
@@ -2148,13 +2195,12 @@ export class LiveModule implements AgentModule {
                 kind: "subtask" as const,
                 parents: [],
             };
-            const [turns, state] = await Promise.all([
-                this.#turns(onScreen),
+            const [{ turns, follow }, state] = await Promise.all([
+                this.#catchUp(call, onScreen),
                 this.#rowState(onScreen, runs),
             ]);
             screen = { row, ref: call.refs.ref(onScreen), state, turns };
-            this.#told(call, onScreen, turns);
-            await this.#follow(call, onScreen);
+            follow();
         }
         const rows = await this.#rankedRows(call, directory, runs);
         for (const { row, state } of rows)
@@ -2265,9 +2311,14 @@ export class LiveModule implements AgentModule {
         }
     }
 
-    async #turns(agentId: string): Promise<VoiceTurns> {
+    /** `read` runs in the read's own transaction, so nothing commits between the two. */
+    async #turns(agentId: string, read?: () => void): Promise<VoiceTurns> {
         try {
-            return await readVoiceTurns(this.#context(), this.#history, agentId, 5);
+            return await this.#context().inTx(async (tx) => {
+                const turns = await readVoiceTurns(tx, this.#history, agentId, 5);
+                read?.();
+                return turns;
+            });
         } catch {
             return { turns: [], older: false, lastPersonAt: undefined, lastReplyAt: undefined };
         }
@@ -2323,21 +2374,59 @@ export class LiveModule implements AgentModule {
         return config === undefined ? undefined : agentId;
     }
 
-    /** Make a conversation the newest of the four whose replies voice hears. */
-    async #follow(call: Call, agentId: string): Promise<void> {
-        if (agentId === call.voiceAgentId) return;
-        if (!call.followed.includes(agentId) && !call.toldAt.has(agentId)) {
-            // What is there when a conversation is first followed counts as known.
+    /**
+     * A conversation's recent turns, and what follows it from exactly there: a piece written
+     * after they were read is told as a line, and one they already hold is not told again.
+     */
+    async #catchUp(
+        call: Call,
+        agentId: string,
+    ): Promise<{ turns: VoiceTurns; known: number | undefined; follow: () => void }> {
+        if (call.followed.includes(agentId)) {
+            // Its pieces are told as they come, those written during this read included.
             const turns = await this.#turns(agentId);
-            this.#told(call, agentId, turns);
+            return {
+                turns,
+                known: call.toldAt.get(agentId),
+                follow: () => {
+                    this.#told(call, agentId, turns);
+                    this.#follow(call, agentId);
+                },
+            };
         }
+        const known = call.toldAt.get(agentId);
+        const held = { agentId, pieces: [] as VoicePiece[], omitted: 0 };
+        call.held.add(held);
+        const turns = await this.#turns(agentId, () => {
+            // These blocks are in the snapshot. Keep only those committed after it.
+            held.pieces.length = 0;
+            held.omitted = 0;
+        });
+        return {
+            turns,
+            known,
+            follow: () => {
+                call.held.delete(held);
+                const followed = call.followed.includes(agentId);
+                this.#told(call, agentId, turns);
+                this.#follow(call, agentId);
+                if (followed || !call.followed.includes(agentId)) return;
+                if (held.omitted > 0)
+                    call.omitted.set(agentId, (call.omitted.get(agentId) ?? 0) + held.omitted);
+                for (const piece of held.pieces) this.#tellPiece(call, agentId, piece);
+            },
+        };
+    }
+
+    /** Make a conversation the newest of the four whose replies voice hears. */
+    #follow(call: Call, agentId: string): void {
+        if (agentId === call.voiceAgentId) return;
         call.followed = [agentId, ...call.followed.filter((id) => id !== agentId)];
         while (call.followed.length > 4) {
             const dropped = call.followed.findLast((id) => id !== call.onScreen);
             if (dropped === undefined) break;
-            call.followed = call.followed.filter((id) => id !== dropped);
             // One that drops out and comes back is never replayed what it was already told.
-            call.pieces.delete(dropped);
+            call.followed = call.followed.filter((id) => id !== dropped);
         }
     }
 
@@ -2351,32 +2440,27 @@ export class LiveModule implements AgentModule {
         if (agentId === call.onScreen) return;
         call.onScreen = agentId;
         if (agentId === null) {
-            this.#push(
-                call,
-                "focus",
-                sortedJson({ event: "focus", focusRevision: revision, title: null }),
-            );
+            const text = sortedJson({ event: "focus", focusRevision: revision, title: null });
+            this.#push(call, { kind: "focus", screenOnly: true, render: () => text });
             return;
         }
-        const known = call.toldAt.get(agentId);
-        const turns = await this.#turns(agentId);
+        const { turns, known, follow } = await this.#catchUp(call, agentId);
         const fresh = turns.turns.filter((turn) =>
             [turn.message?.at, turn.reply?.at].some(
                 (at) => known === undefined || (at !== undefined && at > known),
             ),
         );
-        this.#told(call, agentId, turns);
-        await this.#follow(call, agentId);
         const row = call.directory.rows.find((item) => item.agentId === agentId);
-        const state = await this.#rowState(agentId).catch(() => undefined);
+        const read = await this.#rowState(agentId).catch(() => undefined);
         const when = (at: number | undefined) =>
             at === undefined ? {} : { at: this.#when(call, at) };
         const title = row?.title ?? (await this.#title(agentId));
-        const line = (shown: typeof fresh) =>
+        if (read !== undefined) call.status.set(agentId, { title, state: read });
+        const line = (shown: typeof fresh, naming: object, state: VoiceRowState | undefined) =>
             sortedJson({
                 event: "focus",
                 focusRevision: revision,
-                ...this.#naming(call, agentId, row),
+                ...naming,
                 title,
                 ...(state === undefined
                     ? {}
@@ -2409,12 +2493,29 @@ export class LiveModule implements AgentModule {
                       }),
             });
         // An update is at most 16 KiB, as the phones bound theirs; the oldest turns give way.
-        this.#push(call, "focus", () => {
-            let shown = fresh;
-            while (shown.length > 0 && Buffer.byteLength(line(shown)) > VOICE_UPDATE_BYTES)
-                shown = shown.slice(1);
-            return line(shown);
+        this.#push(call, {
+            kind: "focus",
+            agentId,
+            ...(fresh.length === 0 ? { screenOnly: true as const } : {}),
+            render: () => {
+                // The status as last read when the line goes, so it never undoes a newer one.
+                const state = call.status.get(agentId)?.state;
+                if (state !== undefined) call.toldStatus.set(agentId, statusKey(state));
+                const naming = {
+                    ...this.#naming(call, agentId, row),
+                    ...this.#omission(call, agentId),
+                };
+                this.#introduce(call, agentId, row);
+                let shown = fresh;
+                while (
+                    shown.length > 0 &&
+                    Buffer.byteLength(line(shown, naming, state)) > VOICE_UPDATE_BYTES
+                )
+                    shown = shown.slice(1);
+                return line(shown, naming, state);
+            },
         });
+        follow();
     }
 
     /** A time as voice says it, as of now, with the exact minute on the person's clock. */
@@ -2422,78 +2523,110 @@ export class LiveModule implements AgentModule {
         return { ago: voiceAgo(Date.now() - at), at: voiceClock(at, call.timeZone) };
     }
 
-    /** A conversation's parents and reference, as updates name it. */
     /**
-     * How a line names a conversation. One voice was never shown is introduced: told with its kind
-     * beside its title, then listed, so voice holds every reference it hears and the directory's
-     * later changes include it.
+     * How a line names a conversation. One voice was never shown is told with its kind beside its
+     * title; the line that goes then introduces it.
      */
     #naming(call: Call, agentId: string, row: VoiceDirectoryRow | undefined) {
         const ref = call.refs.ref(agentId);
-        const introduced = row !== undefined && ref !== undefined && !call.listed.has(agentId);
-        if (introduced) {
-            call.listed.add(agentId);
-            call.toldRows = call.directory.rows.filter((item) => call.listed.has(item.agentId));
-        }
         return {
-            ...(introduced ? { kind: row.kind } : {}),
+            ...(row !== undefined && ref !== undefined && !call.listed.has(agentId)
+                ? { kind: row.kind }
+                : {}),
             ...(row === undefined || row.parents.length === 0 ? {} : { parents: row.parents }),
             ...(ref === undefined ? {} : { ref }),
         };
     }
 
-    /** A followed conversation's words: each piece is told once, when it is complete. */
-    #followedEvent(agentId: string, event: SessionEvent): void {
+    /**
+     * List a conversation a line has named, so voice holds every reference it hears and the
+     * directory's later changes include it.
+     */
+    #introduce(call: Call, agentId: string, row: VoiceDirectoryRow | undefined): void {
+        if (row === undefined || call.listed.has(agentId) || call.refs.ref(agentId) === undefined)
+            return;
+        call.listed.add(agentId);
+        call.toldRows = [...call.toldRows, row];
+    }
+
+    /** How many earlier lines about a conversation gave way, told once. */
+    #omission(call: Call, agentId: string): { omitted?: number } {
+        const omitted = call.omitted.get(agentId);
+        call.omitted.delete(agentId);
+        return omitted === undefined ? {} : { omitted };
+    }
+
+    /** A complete block of a conversation's public text: a followed one's is told, once. */
+    #pieceWritten(agentId: string, block: string): void {
+        const trimmed = block.trim();
+        if (trimmed === "") return;
         for (const call of this.#calls.values()) {
-            if (!call.followed.includes(agentId) || call.session.status !== "active") continue;
-            if (event.type === "text_delta") {
-                const piece = call.pieces.get(agentId) ?? "";
-                if (piece.length < VOICE_REPLY_BYTES * 4)
-                    call.pieces.set(agentId, piece + event.delta);
-            } else if (event.type === "done" && event.state === "tool_call") {
-                this.#tellPiece(call, agentId, false);
+            if (!underway(call.session)) continue;
+            const followed = call.followed.includes(agentId);
+            const held = [...call.held].filter((entry) => entry.agentId === agentId);
+            if (!followed && held.length === 0) continue;
+            const text = cutWords(trimmed, VOICE_REPLY_BYTES);
+            const piece: VoicePiece = { text, truncated: text !== trimmed, at: Date.now() };
+            for (const entry of held) {
+                if (entry.pieces.length >= BACKLOG_LINES) {
+                    entry.pieces.shift();
+                    entry.omitted++;
+                }
+                entry.pieces.push(piece);
             }
+            if (followed) this.#tellPiece(call, agentId, piece);
+            call.lastPiece.set(agentId, piece);
         }
     }
 
     #followedSettled(agentId: string, error: string | undefined): void {
         for (const call of this.#calls.values()) {
-            if (!call.followed.includes(agentId) || call.session.status !== "active") continue;
-            this.#tellPiece(call, agentId, true);
-            if (error === undefined) continue;
-            const row = call.directory.rows.find((item) => item.agentId === agentId);
+            if (!underway(call.session)) continue;
+            const last = call.lastPiece.get(agentId);
+            if (last !== undefined) last.finishedTurn = true;
+            call.lastPiece.delete(agentId);
+            if (error === undefined || !call.followed.includes(agentId)) continue;
             const at = Date.now();
-            this.#push(call, "error", () =>
-                sortedJson({
-                    at: this.#when(call, at),
-                    event: "session_error",
-                    ...this.#naming(call, agentId, row),
-                    reason: cutWords(error, 1024),
-                    title: row?.title ?? "Untitled",
-                }),
-            );
+            this.#push(call, {
+                kind: "error",
+                agentId,
+                render: () =>
+                    this.#conversationLine(call, agentId, {
+                        at: this.#when(call, at),
+                        event: "session_error",
+                        reason: cutWords(error, 1024),
+                    }),
+            });
         }
     }
 
-    #tellPiece(call: Call, agentId: string, finishedTurn: boolean): void {
-        const text = call.pieces.get(agentId)?.trim() ?? "";
-        call.pieces.delete(agentId);
-        if (text === "") return;
-        call.toldAt.set(agentId, Date.now());
+    #tellPiece(call: Call, agentId: string, piece: VoicePiece): void {
+        call.toldAt.set(agentId, Math.max(call.toldAt.get(agentId) ?? 0, piece.at));
+        this.#push(call, {
+            kind: "reply",
+            agentId,
+            render: () =>
+                this.#conversationLine(call, agentId, {
+                    at: this.#when(call, piece.at),
+                    event: "assistant_text",
+                    ...(piece.finishedTurn === undefined ? {} : { finishedTurn: true }),
+                    text: piece.text,
+                    ...(piece.truncated ? { truncated: true } : {}),
+                }),
+        });
+    }
+
+    /** A followed conversation's line, named as the directory names it when the line goes. */
+    #conversationLine(call: Call, agentId: string, line: Record<string, unknown>): string {
         const row = call.directory.rows.find((item) => item.agentId === agentId);
-        const cut = cutWords(text, VOICE_REPLY_BYTES);
-        const at = Date.now();
-        this.#push(call, "reply", () =>
-            sortedJson({
-                at: this.#when(call, at),
-                event: "assistant_text",
-                ...(finishedTurn ? { finishedTurn: true } : {}),
-                ...this.#naming(call, agentId, row),
-                text: cut,
-                title: row?.title ?? "Untitled",
-                ...(cut === text ? {} : { truncated: true }),
-            }),
-        );
+        const text = sortedJson({
+            ...line,
+            ...this.#naming(call, agentId, row),
+            ...this.#omission(call, agentId),
+            title: row?.title ?? "Untitled",
+        });
+        this.#introduce(call, agentId, row);
+        return text;
     }
 
     /** Directory changes settle for a second from the first; a request holds them. */
@@ -2517,10 +2650,23 @@ export class LiveModule implements AgentModule {
             // unlisted, so voice only ever hears of references it holds.
             for (const agentId of call.refs.place(directory.rows.map((row) => row.agentId)))
                 if (!known.has(agentId)) call.listed.add(agentId);
-            const current = directory.rows.filter((row) => call.listed.has(row.agentId));
-            const update = voiceDirectoryUpdate(call.toldRows, current, call.refs);
-            call.toldRows = current;
-            if (update !== undefined) this.#push(call, "directory", update);
+            // One line holds every change until it goes, so none ever gives way.
+            if (!call.backlog.some((line) => line.kind === "directory"))
+                this.#push(call, {
+                    kind: "directory",
+                    render: () => {
+                        const current = call.directory.rows.filter((row) =>
+                            call.listed.has(row.agentId),
+                        );
+                        const update = voiceDirectoryUpdate(call.toldRows, current, call.refs);
+                        call.toldRows = current;
+                        return update;
+                    },
+                });
+            // One that began work before the sidebar listed it could not be named until now.
+            for (const row of directory.rows)
+                if (!known.has(row.agentId)) call.statusDirty.add(row.agentId);
+            this.#queueStatus(call);
         } catch {
             // The directory is background context; a failed read never fails the call.
         }
@@ -2529,79 +2675,146 @@ export class LiveModule implements AgentModule {
     /** A conversation started or settled a run, or asked or stopped asking the person. */
     #statusChanged(agentId: string): void {
         for (const call of this.#calls.values()) {
-            if (call.session.status !== "active" || agentId === call.voiceAgentId) continue;
+            if (!underway(call.session) || agentId === call.voiceAgentId) continue;
             call.statusDirty.add(agentId);
-            if (call.statusTimer !== undefined) continue;
-            call.statusTimer = setTimeout(() => {
-                delete call.statusTimer;
-                void this.#tellStatus(call);
-            }, 1000);
-            call.statusTimer.unref();
+            this.#queueStatus(call);
         }
     }
 
+    /** Status changes settle for a second from the first; those during startup wait for it. */
+    #queueStatus(call: Call): void {
+        if (
+            call.session.status !== "active" ||
+            call.statusTimer !== undefined ||
+            call.statusDirty.size === 0
+        )
+            return;
+        call.statusTimer = setTimeout(() => {
+            delete call.statusTimer;
+            void this.#tellStatus(call);
+        }, 1000);
+        call.statusTimer.unref();
+    }
+
     /**
-     * Keep voice's status current, so a status question is answered from context: one silent
-     * `status` line of what changed since voice was told, at most 20 changes within 4 KiB.
+     * Keep voice's status current, so a status question is answered from context. The newest
+     * status of each conversation waits in one line, which says only what differs from what voice
+     * was told when it goes.
      */
     async #tellStatus(call: Call): Promise<void> {
         const dirty = [...call.statusDirty];
         call.statusDirty.clear();
-        const changes: Record<string, unknown>[] = [];
+        // Status lines omit activity timestamps. Skip the run-history lookup for this batch.
+        const noActivity = new Map<string, { at: number }>();
         for (const agentId of dirty) {
             const row = call.directory.rows.find((item) => item.agentId === agentId);
-            if (row === undefined) continue;
-            const state = await this.#rowState(agentId).catch(() => undefined);
-            if (state === undefined) continue;
-            const key = statusKey(state);
-            if (call.toldStatus.get(agentId) === key) continue;
+            // One the sidebar does not list is told only when voice was, as the one on screen.
+            if (row === undefined && !call.toldStatus.has(agentId)) continue;
+            try {
+                const title = row?.title ?? (await this.#title(agentId));
+                call.status.set(agentId, {
+                    title,
+                    state: await this.#rowState(agentId, noActivity),
+                });
+                call.statusPending.add(agentId);
+            } catch {
+                // It is read again in a second.
+                call.statusDirty.add(agentId);
+            }
+        }
+        if (call.session.status !== "active") return;
+        this.#queueStatus(call);
+        if (call.statusPending.size > 0) this.#pushStatus(call);
+    }
+
+    /** The one held status line, behind everything told so far. */
+    #pushStatus(call: Call): void {
+        call.backlog = call.backlog.filter((line) => line.kind !== "status");
+        this.#push(call, { kind: "status", render: () => this.#statusLine(call) });
+    }
+
+    /** One silent `status` line, at most 20 changes within 4 KiB; the rest go in the next. */
+    #statusLine(call: Call): string | undefined {
+        const changes: Record<string, unknown>[] = [];
+        const render = (more: number) =>
+            sortedJson({ changes, event: "status", ...(more === 0 ? {} : { more }) });
+        const waiting: string[] = [];
+        for (const agentId of call.statusPending) {
+            const { state, title } = call.status.get(agentId)!;
+            const row = call.directory.rows.find((item) => item.agentId === agentId);
             // An unlisted conversation is worth naming only once it works, needs the person, or
             // fails; naming it introduces it.
             if (
-                !call.listed.has(agentId) &&
-                !state.working &&
-                !state.needsPerson &&
-                state.failed === undefined
+                statusKey(state) === (call.toldStatus.get(agentId) ?? IDLE) ||
+                (row !== undefined &&
+                    !call.listed.has(agentId) &&
+                    !state.working &&
+                    !state.needsPerson &&
+                    state.failed === undefined)
             )
                 continue;
-            call.toldStatus.set(agentId, key);
+            if (waiting.length > 0 || changes.length === 20) {
+                waiting.push(agentId);
+                continue;
+            }
             changes.push({
                 ...this.#naming(call, agentId, row),
-                title: row.title,
+                title,
                 working: state.working,
                 needsPerson: state.needsPerson,
                 ...(state.question === undefined ? {} : { asks: cutWords(state.question, 512) }),
                 ...(state.failed === undefined ? {} : { failed: cutWords(state.failed, 512) }),
             });
-        }
-        if (changes.length === 0) return;
-        const kept: Record<string, unknown>[] = [];
-        const render = (more: number) =>
-            sortedJson({ changes: kept, event: "status", ...(more === 0 ? {} : { more }) });
-        for (const change of changes.slice(0, 20)) {
-            kept.push(change);
-            if (Buffer.byteLength(render(0)) > 4096) {
-                kept.pop();
-                break;
+            // Leaves room for the count of the rest.
+            if (Buffer.byteLength(render(9999)) > 4096) {
+                changes.pop();
+                if (changes.length > 0) {
+                    waiting.push(agentId);
+                    continue;
+                }
+                // A single deeply nested name can exceed the whole limit. Keep the reference
+                // and status even when the path or the full question would not fit.
+                changes.push({
+                    ref: call.refs.ref(agentId),
+                    title: cutWords(title, 384),
+                    working: state.working,
+                    needsPerson: state.needsPerson,
+                    ...(state.failed === undefined ? {} : { failed: cutWords(state.failed, 128) }),
+                });
             }
+            call.toldStatus.set(agentId, statusKey(state));
+            this.#introduce(call, agentId, row);
         }
-        if (kept.length > 0) this.#push(call, "status", render(changes.length - kept.length));
+        call.statusPending = new Set(waiting);
+        if (waiting.length > 0) this.#pushStatus(call);
+        return changes.length === 0 ? undefined : render(waiting.length);
     }
 
     /**
      * Background context is silent and goes in order. Any append may still make GPT-Live speak, so
      * lines wait for the person's next turn, when voice is about to answer anyway, and while a
-     * request lacks its outcome.
+     * request lacks its outcome. At most 64 wait: a screen the person has left gives way first,
+     * then the oldest line, and the conversation's next line says how many did.
      */
-    #push(call: Call, kind: LiveContextKind, render: string | (() => string)): void {
-        if (call.backlog.length >= 64) call.backlog.shift();
-        call.backlog.push({ kind, render: typeof render === "string" ? () => render : render });
+    #push(call: Call, line: BacklogLine): void {
+        call.backlog.push(line);
+        if (call.backlog.length > BACKLOG_LINES) {
+            const focus = call.backlog.findLast((held) => held.kind === "focus");
+            const left = call.backlog.findIndex((held) => held.screenOnly && held !== focus);
+            const oldest = call.backlog.findIndex(
+                (held) => held !== focus && held.kind !== "status" && held.kind !== "directory",
+            );
+            const [dropped] = call.backlog.splice(left === -1 ? oldest : left, 1);
+            if (dropped?.agentId !== undefined && !dropped.screenOnly)
+                call.omitted.set(dropped.agentId, (call.omitted.get(dropped.agentId) ?? 0) + 1);
+        }
         void this.#flush(call);
     }
 
     async #flush(call: Call): Promise<void> {
         if (
             call.flushing ||
+            call.session.status !== "active" ||
             call.requests > 0 ||
             Date.now() - (call.personSpokeAt ?? -Infinity) > PERSON_TURN_MS
         )
@@ -2613,8 +2826,9 @@ export class LiveModule implements AgentModule {
                 if (call.session.status !== "active" || transport === undefined) return;
                 const line = call.backlog.shift()!;
                 const text = line.render();
+                if (text === undefined) continue;
                 await transport.append({ delegationId: null, text, speakable: false });
-                if (call.updates.length >= 64) call.updates.shift();
+                if (call.updates.length >= BACKLOG_LINES) call.updates.shift();
                 call.updates.push(text);
                 this.#contextPushed(call, line.kind, [text], false);
             }
@@ -2922,6 +3136,13 @@ function namesTask(context: LiveDesktopContext): boolean {
 /** What voice was told of a conversation's status, compared to tell only changes. */
 function statusKey(state: VoiceRowState): string {
     return JSON.stringify([state.working, state.needsPerson, state.question, state.failed]);
+}
+/** The status of a conversation voice was told nothing about. */
+const IDLE = statusKey({ working: false, needsPerson: false, lastActivityAt: undefined });
+
+/** Starting or active: what happens now is still to be told in this call. */
+function underway(session: LiveSession): boolean {
+    return session.status === "starting" || session.status === "active";
 }
 
 function terminal(session: LiveSession): boolean {

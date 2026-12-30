@@ -171,12 +171,17 @@ delivered outcome. Times in them are `{ago, at}`, rendered when they go.
 - `focus`: the conversation in front, with turns voice has not been told, at most 16 KiB, or
   `"title":null`.
 - `status`: conversations whose working, needs-the-person, question or failure changed, settled
-  for a second, at most 20 within 4 KiB. An unlisted conversation is told only once it works,
+  for a second, at most 20 within 4 KiB per line. Further changes go on the next line.
+  An unlisted conversation is told only once it works,
   needs the person or fails, and then with its `kind`, which introduces it.
 - `assistant_text` and `session_error`: complete pieces of the four conversations most recently on
   screen or sent to, newest first, each piece once; a piece over 8 KiB is cut with
   `"truncated":true`, an error at 1 KiB. What a conversation held when first followed counts as
-  known, and nothing is ever replayed.
+  known. A committed text block is ready immediately. If the run settles before the line goes,
+  the last block has `finishedTurn:true`. Otherwise the status reports completion.
+
+Up to 64 background lines wait. A newer screen replaces an older one without turns first. If
+more text arrives than fits, its conversation’s next line counts the `omitted` lines.
 
 ## Lifecycle
 

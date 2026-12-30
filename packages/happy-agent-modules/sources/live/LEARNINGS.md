@@ -183,6 +183,19 @@ eight-second window let a click made while the person was still speaking land mi
 are rendered as `{ago, at}` when the line goes, so "ago" is true then. `sessionUpdate` frames are
 validated and ignored; the daemon follows its own agents instead.
 
+## Follow committed replies and report the latest run state
+
+Collecting deltas until the next step lost intermediate text and repeated abandoned attempts.
+Live now queues each complete public text block after it commits, including while the provider
+connects. The history snapshot that starts a follow separates what voice already knows from
+new blocks. A run can settle after its last words have gone. Its status then says it ended.
+
+A run can become active after the first loop notification, and an old focus line used to undo a
+newer status. Check again on message acceptance and when a conversation joins the directory.
+Compare the newest state against what voice heard, including focus, when the line goes. Send
+any changes that did not fit in the next line. Keep directory and status changes together during
+silence so they leave room for replies.
+
 ## Outcomes come from verified results
 
 Two-action requests spoke a generic "Done" before staging finished, because a background push
