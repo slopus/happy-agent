@@ -553,23 +553,6 @@ export class ClaudeSession extends BaseSession {
                     yield { type: "block_reset" };
                     return;
                 }
-                // A context Claude cannot replay fails this run like any other error, rather than
-                // escaping the stream before it reports an outcome.
-                const replay = createClaudeSessionReplay({
-                    ...(options.compaction ? { compaction: true } : {}),
-                    context: {
-                        ...configuredContext,
-                        messages: fittedMessages,
-                    },
-                    // The replayed environment must name the directory the live query runs in.
-                    ...(cwd === undefined ? {} : { cwd }),
-                    env: this.env,
-                    model: options.model,
-                    sessionId: this.sdkSessionId,
-                });
-                // System notices replay as reminder turns, so anything before the prompt is
-                // history — including a compaction summary followed only by a notice.
-                const hasReplayHistory = replay.entries().length > 0;
                 const promptQueue = new ClaudePromptQueue();
                 const toolBridge = new ClaudeToolBridge();
                 const sdkOptions = toClaudeSdkOptions({
@@ -591,6 +574,24 @@ export class ClaudeSession extends BaseSession {
                     ...(this.userAgent === undefined ? {} : { userAgent: this.userAgent }),
                     callTool: (toolUseId) => toolBridge.execute(toolUseId),
                 });
+                // A context Claude cannot replay fails this run like any other error, rather than
+                // escaping the stream before it reports an outcome.
+                const replay = createClaudeSessionReplay({
+                    ...(options.compaction ? { compaction: true } : {}),
+                    context: {
+                        ...configuredContext,
+                        messages: fittedMessages,
+                    },
+                    // The replayed environment must name the directory the live query runs in.
+                    ...(cwd === undefined ? {} : { cwd }),
+                    // The CLI's own environment: it decides the account and shell the CLI names.
+                    env: sdkOptions.env ?? this.env,
+                    model: options.model,
+                    sessionId: this.sdkSessionId,
+                });
+                // System notices replay as reminder turns, so anything before the prompt is
+                // history — including a compaction summary followed only by a notice.
+                const hasReplayHistory = replay.entries().length > 0;
                 if (hasReplayHistory) {
                     delete sdkOptions.sessionId;
                     Object.assign(sdkOptions, replay.options);

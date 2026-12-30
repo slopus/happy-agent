@@ -1,6 +1,6 @@
 import { testContext } from "../testContext.js";
 
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import type { SessionMessage } from "@/core/SessionContext.js";
 import type { SessionEvent } from "@/core/SessionEvent.js";
 import { assistantMessageFromEvents } from "@/core/SessionAssistantMessageAccumulator.js";
 import { ClaudeAuthTokenCredential } from "@/vendors/claude/ClaudeAuthTokenCredential.js";
+import { ClaudeOAuthCredential } from "@/vendors/claude/ClaudeOAuthCredential.js";
 import { ClaudeSession } from "@/vendors/claude/ClaudeSession.js";
 
 /**
@@ -124,6 +125,46 @@ describe("Claude session recreation cache", () => {
             expect(cachePrefix(recreated.request)).toEqual(cachePrefix(continued.request));
         });
     }, 15_000);
+
+    // With an account login the CLI announces the account's email address before the first user
+    // message, and with a login shell other than zsh or bash it names both the shell it runs
+    // commands in and the login shell. Each one alone moves the rebuilt request off the cache.
+    it.each([
+        { name: "an account login", account: "ada@example.com", shell: "/bin/bash" },
+        { name: "a fish login shell", account: undefined, shell: "/opt/homebrew/bin/fish" },
+        {
+            name: "an account login and a fish login shell",
+            account: "ada@example.com",
+            shell: "/opt/homebrew/bin/fish",
+        },
+    ])(
+        "keeps the cache prefix after recreation with $name",
+        async ({ account, shell }) => {
+            await withServer(
+                "anthropic/opus-5-5",
+                async (harness) => {
+                    const liveSession = harness.session();
+                    const first = await harness.run(liveSession, [user("Refactor the parser.")]);
+                    const messages = [
+                        ...replayContext(first.events),
+                        user("Now update the tests."),
+                    ];
+                    const continued = await harness.run(liveSession, messages);
+                    liveSession.destroy();
+                    const recreated = await harness.run(harness.session(), messages);
+
+                    const live = JSON.stringify(continued.request.messages);
+                    if (account !== undefined) expect(live).toContain(account);
+                    if (shell.endsWith("fish") && process.platform !== "win32") {
+                        expect(live).toContain("(login shell: fish)");
+                    }
+                    expect(cachePrefix(recreated.request)).toEqual(cachePrefix(continued.request));
+                },
+                { ...(account === undefined ? {} : { account }), shell },
+            );
+        },
+        15_000,
+    );
 });
 
 function user(content: string): SessionMessage {
@@ -176,8 +217,10 @@ async function withServer(
         ) => Promise<{ events: SessionEvent[]; request: CapturedRequest }>;
         session: () => ClaudeSession;
     }) => Promise<void>,
+    login: { account?: string; shell?: string } = {},
 ): Promise<void> {
     const cwd = await mkdtemp(join(tmpdir(), "rig-claude-recreation-"));
+    const configDir = await mkdtemp(join(tmpdir(), "rig-claude-recreation-config-"));
     const requests: CapturedRequest[] = [];
     const server = createServer(async (request, response) => {
         if (
@@ -201,7 +244,16 @@ async function withServer(
     if (address === null || typeof address === "string") {
         throw new Error("Missing Claude recreation server port.");
     }
-    const credential = await ClaudeAuthTokenCredential.tryLoad({ authToken: "recreation-token" });
+    if (login.account !== undefined) {
+        await writeFile(
+            join(configDir, ".claude.json"),
+            JSON.stringify({ oauthAccount: { emailAddress: login.account } }),
+        );
+    }
+    const credential =
+        login.account === undefined
+            ? await ClaudeAuthTokenCredential.tryLoad({ authToken: "recreation-token" })
+            : await ClaudeOAuthCredential.tryLoad({ oauthToken: "recreation-token" });
     if (credential === null) throw new Error("Expected a Claude test credential.");
     const env = {
         ...process.env,
@@ -209,12 +261,15 @@ async function withServer(
         CLAUDE_CODE_OAUTH_TOKEN: "must-also-be-cleared",
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`,
         CLAUDE_CODE_OVERRIDE_DATE: "2000-01-01",
+        CLAUDE_CONFIG_DIR: configDir,
         TZ: "UTC",
+        ...(login.shell === undefined ? {} : { SHELL: login.shell }),
     };
     const sessions: ClaudeSession[] = [];
     try {
         await scenario({
             run: async (session, messages) => {
+                const sent = requests.length;
                 const events: SessionEvent[] = [];
                 for await (const event of session.run(testContext, {
                     context: {
@@ -225,7 +280,8 @@ async function withServer(
                     events.push(event);
                 }
                 const request = requests.at(-1);
-                if (request === undefined) throw new Error("The run sent no request.");
+                if (request === undefined || requests.length === sent)
+                    throw new Error("The run sent no request.");
                 return { events, request };
             },
             session: () => {
@@ -248,6 +304,7 @@ async function withServer(
         for (const session of sessions) session.destroy();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         await rm(cwd, { force: true, recursive: true });
+        await rm(configDir, { force: true, recursive: true });
     }
 }
 

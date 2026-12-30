@@ -229,8 +229,9 @@ summary and the next prompt as one user turn.
 Claude Code 2.1.280 no longer folds the current-date reminder into the first user turn. On the
 first prompt of a session it records four transcript attachments, an environment snapshot
 (working directory, git repository and worktree flags, platform, shell, OS version), the model
-identity (wire ID without the `[1m]` suffix, marketing name, knowledge cutoff), an empty session context, and the calendar
-date, and renders them as one `system`-role message placed directly after the first user turn.
+identity (wire ID without the `[1m]` suffix, marketing name, knowledge cutoff), the session context, and the calendar
+date. It renders the session context as a reminder at the start of the first user turn, or not at
+all when it is empty, and the others as one `system`-role message placed directly after that turn.
 The first cache breakpoint sits on that message. The rendering is model-dependent: models on the
 CLI's lean prompt (Opus 4.8 onward, Fable, Sonnet 5.5, and Haiku 5.5) receive one merged
 plain-text block,
@@ -249,6 +250,22 @@ for every curated model; `tests/vendors/claudeSessionRecreationCache.test.ts` pr
 the real binary for each one. Capturing the CLI's own entries instead was rejected: the SDK
 refuses a session store unless local persistence is on, and that would write Rig conversations
 into the user's Claude configuration directory.
+
+The session context holds the account's email address when the session runs on an account login (a
+stored Claude Code login or an OAuth token), read from `oauthAccount.emailAddress` in the CLI's
+`.claude.json`. With an API key, an auth token, or `ANTHROPIC_UNIX_SOCKET` it is empty, whatever
+that file says. A replay that
+recorded it as always empty lost the cache from the first message on for every account login: the
+reminder was missing there, and the CLI appended it to the last turn instead. The replay reads the
+address again for each rebuild and hands it only to the CLI, which reads the same file and sends the
+same reminder itself, so it is never stored in Rig's history.
+
+The shell in the environment snapshot is the one the CLI runs commands in, always a zsh or bash, by
+its file name. A different login shell follows it, as in `zsh (login shell: fish)`; naming the login
+shell alone broke the prefix at the second message for everyone who uses fish.
+
+One difference remains: the CLI replaces a very large tool result with a short preview when it
+arrives live, and a replay sends the full result. The prefix up to that result still matches.
 
 The date attachment is the local calendar date at replay time, as it is in the CLI. A session
 rebuilt after midnight therefore differs from the one it replaces; the CLI itself reports a
