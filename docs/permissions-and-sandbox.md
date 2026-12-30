@@ -109,6 +109,13 @@ That transcript covers only the reviewed agent since its last compaction, and
 messages other agents sent it are not in it. A person who asked a parent agent
 to "sync to main" is therefore invisible to the child that runs the push.
 
+Compaction keeps one thing in that transcript: the person's answers to
+interactive questions. History records such an answer only as tool output, so
+nothing else could show later that it was theirs. Each answer is kept with the
+question it answers, together with everything else the person said, so a later
+limit or correction stays with it. If any of that cannot be kept whole, or no
+longer fits beside what the person has said since, none of it is shown.
+
 When the reviewed agent was created by another agent, the reviewer gets
 `ask_parent`, and its prompt makes that the first step: before it denies a
 medium- or higher-risk action for missing or unclear authorization, it asks the

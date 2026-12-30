@@ -54,11 +54,22 @@ export function assistantTextEvidence(text: string): AutoEvidenceEntry {
     return untrustedAgentEntry("message", { role: "agent", blocks: [{ type: "text", text }] });
 }
 
-/** One completed assistant tool call, always untrusted. */
-export function assistantToolCallEvidence(name: string, argumentsJson: string): AutoEvidenceEntry {
+/** One completed assistant tool call, always untrusted. Base's call ID ties a result to it. */
+export function assistantToolCallEvidence(
+    name: string,
+    argumentsJson: string,
+    callId?: string,
+): AutoEvidenceEntry {
     return untrustedAgentEntry("message", {
         role: "agent",
-        blocks: [{ type: "tool_call", name, arguments: parseArguments(argumentsJson) }],
+        blocks: [
+            {
+                type: "tool_call",
+                ...(callId === undefined ? {} : { id: callId }),
+                name,
+                arguments: parseArguments(argumentsJson),
+            },
+        ],
     });
 }
 
@@ -66,15 +77,17 @@ export function assistantToolCallEvidence(name: string, argumentsJson: string): 
  * One tool result. An ordinary result is untrusted tool output; a result carrying the human-owned
  * answer to an interactive request is trusted `User response through …` evidence, and only that
  * portion is trusted. The tool's string name never decides this — the caller passes the recorded
- * user answer when, and only when, it was a genuine answered user-input request.
+ * user answer when, and only when, it was a genuine answered user-input request, with the call ID
+ * that names the question it answers.
  */
 export function toolResultEvidence(options: {
     toolName: string;
+    callId?: string;
     content: readonly SessionOutputBlock[];
     isError: boolean;
     trustedUserAnswer?: readonly { readonly type: "text"; readonly text: string }[];
 }): AutoEvidenceEntry {
-    const { toolName, content, isError, trustedUserAnswer } = options;
+    const { toolName, callId, content, isError, trustedUserAnswer } = options;
     const rendered = outputBlocks(content);
     const trusted = trustedUserAnswer !== undefined;
     const entry: AutoTranscriptMessage = {
@@ -82,6 +95,7 @@ export function toolResultEvidence(options: {
         blocks: [
             {
                 type: "tool_result",
+                ...(callId === undefined ? {} : { toolCallId: callId }),
                 toolName,
                 rendered,
                 isError,

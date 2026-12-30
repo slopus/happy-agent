@@ -138,6 +138,9 @@ async function reviewWorld(
     } = {},
 ): Promise<{
     world: ReviewWorld;
+    /** The module's own hooks, to record evidence between reviews. */
+    hooks: Awaited<ReturnType<typeof resolveModuleHooks>>;
+    context: Context;
     review(): Promise<Awaited<ReturnType<AutoModule["reviewer"]["review"]>>>;
 }> {
     const lifetime = createRootContext().named("auto-review-system-test");
@@ -270,6 +273,8 @@ async function reviewWorld(
                 mainDatabase.close();
             },
         },
+        hooks,
+        context: reviewContext,
         review: () => {
             const signal =
                 options.signals?.[reviewCount] ??
@@ -809,6 +814,59 @@ describe("AutoModule reviewer", () => {
         expect(JSON.stringify(requests[1]?.context)).toContain(
             "No new conversation since your last review.",
         );
+    });
+
+    it("continues with the question of a new answer when an earlier review had no room for it", async () => {
+        const { world, hooks, context, review } = await reviewWorld([allow, allow]);
+        worlds.push(world);
+        const scope = {
+            agent: { id: MAIN_AGENT_ID, provider: "scripted", model: "scripted/model" },
+        } as unknown as AgentModuleScope;
+        for (let index = 0; index < 5; index += 1) {
+            await hooks.messageAcceptedTransact!(context, scope, {
+                id: `message-${String(index)}`,
+                kind: "send",
+                message: { role: "user", content: [{ type: "text", text: "x".repeat(7_950) }] },
+                profile: null,
+                metadata: { messageOrigin: "user" },
+            } as never);
+        }
+        const question = `May agents push the docs? ${"Background. ".repeat(100)}`;
+        await hooks.onEventTransact!(context, scope, {
+            type: "toolcall_end",
+            block: {
+                type: "tool_call",
+                callId: "question-1",
+                name: "request_user_input",
+                arguments: JSON.stringify({ questions: [{ id: "scope", question }] }),
+            },
+        } as never);
+        await review();
+        await world.auto.recordUserInputEventTransactional(context, {
+            type: "user_input_answered",
+            agentId: MAIN_AGENT_ID,
+            requestId: "question-1",
+            answer: "Yes, docs only",
+        });
+        await hooks.afterToolCallTransact!(context, scope, {
+            role: "tool",
+            callId: "question-1",
+            content: [{ type: "text", text: "Answered." }],
+            isError: false,
+        });
+        await review();
+
+        const requests = world.provider.sessions.flatMap((session) => session.requests);
+        expect(requests).toHaveLength(2);
+        expect(JSON.stringify(requests[0]?.context)).not.toContain("May agents push the docs?");
+        const continued = toolText(requests[1]?.context.messages.at(-1));
+        expect(continued).toContain('<conversation continued="true">');
+        expect(continued.indexOf("May agents push the docs?")).toBeGreaterThan(-1);
+        expect(continued.indexOf("Yes, docs only")).toBeGreaterThan(
+            continued.indexOf("May agents push the docs?"),
+        );
+        // Nothing else the reviewer has already read is repeated.
+        expect(continued).not.toContain("x".repeat(100));
     });
 
     it("serializes concurrent reviews for one agent in FIFO order", async () => {

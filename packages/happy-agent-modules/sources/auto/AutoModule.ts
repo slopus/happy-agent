@@ -40,6 +40,7 @@ import type {
 } from "../permissions/PermissionReviewer.js";
 import {
     createAutoPermissionTranscript,
+    transcriptMessagesSince,
     type AutoTranscriptMessage,
 } from "./impl/createAutoPermissionTranscript.js";
 import { createPermissionReviewInstructions } from "./impl/createPermissionReviewInstructions.js";
@@ -76,7 +77,11 @@ import {
     toolResultEvidence,
     userMessageEvidence,
 } from "./impl/evidenceEntries.js";
-import { type AutoReviewerCursor, autoReviewerCursorSchema } from "./AutoReviewTranscript.js";
+import {
+    type AutoEvidenceEntry,
+    type AutoReviewerCursor,
+    autoReviewerCursorSchema,
+} from "./AutoReviewTranscript.js";
 
 /**
  * The Auto-mode automatic permission reviewer, ported from Happy Agent v1's guardian side agent into the v2
@@ -343,7 +348,7 @@ export class AutoModule implements AgentModule {
                 const name = qualifiedToolName(event.block);
                 this.#callTools.set(callKey(scope.agent.id, event.block.callId), name);
                 await this.#appendEvidence(ctx, scope.agent.id, () =>
-                    assistantToolCallEvidence(name, event.block.arguments),
+                    assistantToolCallEvidence(name, event.block.arguments, event.block.callId),
                 );
             }
         },
@@ -368,7 +373,10 @@ export class AutoModule implements AgentModule {
                     isError: result.isError === true,
                     ...(answer === undefined
                         ? {}
-                        : { trustedUserAnswer: trustedAnswerText(answer) }),
+                        : {
+                              callId: result.callId,
+                              trustedUserAnswer: trustedAnswerText(answer),
+                          }),
                 }),
             );
         },
@@ -390,9 +398,17 @@ export class AutoModule implements AgentModule {
             }
         },
 
-        /** A compaction erased the conversation the evidence described; start a new generation. */
+        /**
+         * A compaction erased the conversation the evidence described; start a new generation. The
+         * person's answers to interactive questions go into it, because no other record can show a
+         * reviewer that they are the person's.
+         */
         historyErasedTransact: async (ctx: Context, scope: AgentModuleScope): Promise<void> => {
-            await this.#startGeneration(ctx, scope.agent.id);
+            const retained = await this.#evidence.readRetainable(
+                this.#databaseOf(ctx),
+                scope.agent.id,
+            );
+            await this.#startGeneration(ctx, scope.agent.id, retained);
         },
 
         /** A (re)created identity may reuse an ID; clear any stale evidence under it atomically. */
@@ -416,8 +432,12 @@ export class AutoModule implements AgentModule {
      * agent ID and a call ID, and a result labelled from the erased conversation would name a tool
      * this conversation never called.
      */
-    async #startGeneration(ctx: Context, agentId: string): Promise<void> {
-        await this.#evidence.bumpGeneration(this.#databaseOf(ctx), agentId);
+    async #startGeneration(
+        ctx: Context,
+        agentId: string,
+        retained: readonly AutoEvidenceEntry[] = [],
+    ): Promise<void> {
+        await this.#evidence.bumpGeneration(this.#databaseOf(ctx), agentId, retained);
         const prefix = callKey(agentId, "");
         for (const key of this.#callTools.keys()) {
             if (key.startsWith(prefix)) this.#callTools.delete(key);
@@ -427,7 +447,8 @@ export class AutoModule implements AgentModule {
     /**
      * Record the human-owned answer to one interactive request as trusted evidence, keyed by the
      * request ID the tool result will carry. Only this path marks anything trusted; a model-authored
-     * question and all other tool output remain untrusted.
+     * question and all other tool output remain untrusted. An answer that could not be recorded may
+     * be a refusal, so the archive is marked unhealthy instead of keeping only what came before it.
      */
     async recordUserInputEventTransactional(ctx: Context, event: unknown): Promise<void> {
         if (!Value.Check(userInputAnsweredSchema, event)) {
@@ -437,12 +458,13 @@ export class AutoModule implements AgentModule {
             role: "user",
             blocks: [{ type: "text", text: event.answer }],
         };
-        await this.#evidence.recordUserAnswer(
-            this.#databaseOf(ctx),
-            event.agentId,
-            event.requestId,
-            answer,
-        );
+        const database = this.#databaseOf(ctx);
+        try {
+            await this.#evidence.recordUserAnswer(database, event.agentId, event.requestId, answer);
+        } catch (error: unknown) {
+            await this.#evidence.markUnhealthy(database, event.agentId);
+            throw error;
+        }
     }
 
     // ---- Review ------------------------------------------------------------------------------
@@ -566,7 +588,9 @@ export class AutoModule implements AgentModule {
         const whole = createAutoPermissionTranscript(entries);
         const delta = first
             ? whole
-            : createAutoPermissionTranscript(entries.slice(activeCursor.reviewedPosition));
+            : createAutoPermissionTranscript(
+                  transcriptMessagesSince(entries, activeCursor.reviewedPosition),
+              );
 
         const parentAgentId = await this.#askableParent(ctx, mainAgentId, [mainAgentId]);
         const instructions = await this.#buildInstructions(
