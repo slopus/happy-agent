@@ -58,3 +58,17 @@ child; Bun's terminal does not.
 
 The compute now clears the flag in its own process for the one synchronous terminal spawn, then
 sets it back, so the shell answers Ctrl+C and nothing else the daemon starts changes.
+
+## A terminal is its shell's controlling terminal
+
+With fish as the login shell, a terminal ended at once with "Exited 1" and
+`setpgid: Inappropriate ioctl for device`. On macOS and Linux, Bun makes a terminal the program's
+controlling terminal only when `Bun.spawn` opens it for that spawn, not when it is handed a
+`Bun.Terminal` made beforehand (oven-sh/bun#33237). The compute did the latter, so every shell ran
+without one: Ctrl+C reached nothing, bash and zsh had no job control, and fish refused to start.
+
+The compute now passes the terminal's options to `Bun.spawn` there, so the shell leads its own
+session with the terminal as its controlling terminal, as it did under node-pty. Windows has no
+controlling terminal and keeps the terminal it made beforehand. Agent commands that run under a
+pseudo-terminal are not terminals and stay as they were: a shell that leads a session hangs up its
+foreground group when it exits, which would end the programs a command leaves running.

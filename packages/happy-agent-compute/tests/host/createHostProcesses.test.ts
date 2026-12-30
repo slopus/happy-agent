@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 import { createRootContext, type Context } from "@steve.kite/stdlib";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import type { ComputeProcess } from "../../sources/ComputeProcesses.js";
 import { createHostProcesses, type HostProcesses } from "../../sources/host/index.js";
 
 const underBun = "bun" in process.versions;
+const fish = findProgram("fish");
 const ctx: Context = createRootContext().named("host-processes-test");
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -75,6 +76,68 @@ describe.runIf(process.platform !== "win32")("host processes", () => {
         await started.exited;
         expect(output).toContain("40 120");
     });
+
+    // Bun makes a terminal the program's controlling terminal only when it opens the terminal for
+    // that spawn: https://github.com/oven-sh/bun/issues/33237
+    it.runIf(underBun)("interrupts a terminal program with Ctrl+C", async () => {
+        const { processes } = await hostProcesses();
+        const started = await processes.start(ctx, {
+            command: "sh",
+            args: ["-c", "echo ready; sleep 30"],
+            terminal: { cols: 100, rows: 30 },
+        });
+        let output = "";
+        started.onStdout((chunk) => {
+            output += Buffer.from(chunk).toString();
+        });
+        await waitFor(() => output.includes("ready"));
+
+        await started.write("\x03");
+
+        await expect(within(started.exited, 3_000)).resolves.toEqual({
+            exitCode: null,
+            signal: "SIGINT",
+        });
+    });
+
+    // fish refuses to start without a controlling terminal: "setpgid: Inappropriate ioctl for device".
+    it.runIf(underBun && fish !== undefined)(
+        "runs an interactive fish with job control",
+        async () => {
+            const { processes } = await hostProcesses();
+            const started = await processes.start(ctx, {
+                command: fish!,
+                args: ["--no-config", "--private", "--interactive"],
+                environment: { TERM: "dumb" },
+                terminal: { cols: 100, rows: 30 },
+            });
+            let output = "";
+            started.onStdout((chunk) => {
+                output += Buffer.from(chunk).toString();
+            });
+
+            await started.write("echo ready-(math 6 \\* 7)\r");
+            await waitFor(() => output.includes("ready-42"));
+
+            // A job of its own that owns the terminal: its group is the terminal's foreground group.
+            await started.write(
+                `sh -c 'echo job-$(ps -o tpgid= -p $$ | tr -d " ")-$$; exec sleep 30'\r`,
+            );
+            await waitFor(() => /job-\d+-\d+/.test(output));
+            const [, foreground, job] = /job-(\d+)-(\d+)/.exec(output)!;
+            expect(foreground).toBe(job);
+
+            await started.write("\x03");
+            await started.write("echo after-(math 6 \\* 7)\r");
+            await waitFor(() => output.includes("after-42"));
+
+            await started.write("exit\r");
+            await expect(within(started.exited, 3_000)).resolves.toEqual({
+                exitCode: 0,
+                signal: null,
+            });
+        },
+    );
 
     it.skipIf(underBun)(
         "refuses a terminal outside Bun instead of loading a native addon",
@@ -219,6 +282,33 @@ function isRunning(pid: number): boolean {
         return readFileSync(`/proc/${String(pid)}/stat`, "utf8").split(" ")[2] !== "Z";
     } catch {
         return true;
+    }
+}
+
+function findProgram(name: string): string | undefined {
+    for (const folder of (process.env.PATH ?? "").split(delimiter)) {
+        const path = join(folder, name);
+        try {
+            accessSync(path, constants.X_OK);
+            return path;
+        } catch {
+            // Not in this folder.
+        }
+    }
+    return undefined;
+}
+
+async function within<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            promise,
+            new Promise<never>((_resolve, reject) => {
+                timer = setTimeout(() => reject(new Error("Still running.")), timeoutMs);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
