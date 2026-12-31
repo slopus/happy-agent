@@ -203,21 +203,40 @@ function validateGitRemoteUrl(remote: string): string {
     if (remote.length === 0 || remote.includes("\0") || remote !== remote.trim()) {
         throw new Error("The Git remote URL is invalid.");
     }
+    if (isScpStyleSshRemote(remote)) return remote;
     let url: URL;
     try {
         url = new URL(remote);
     } catch {
         throw new Error("The Git remote URL is invalid.");
     }
-    if (
-        url.protocol !== "https:" ||
-        url.hostname.length === 0 ||
-        url.username.length > 0 ||
-        url.password.length > 0
-    ) {
-        throw new Error("The Git remote URL must be an HTTPS URL without credentials.");
+    if (url.hostname.length === 0 || url.search.length > 0 || url.hash.length > 0) {
+        throw new Error("The Git remote URL is invalid.");
     }
-    return url.toString();
+    if (
+        url.protocol === "https:" &&
+        url.username.length === 0 &&
+        url.password.length === 0 &&
+        url.pathname.length > 1
+    ) {
+        return url.toString();
+    }
+    if (url.protocol === "ssh:" && url.password.length === 0 && url.pathname.length > 1) {
+        return url.toString();
+    }
+    throw new Error(
+        "The Git remote URL must use HTTPS or SSH without embedded passwords or unsupported protocols.",
+    );
+}
+
+function isScpStyleSshRemote(remote: string): boolean {
+    return (
+        !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//iu.test(remote) &&
+        !/^[A-Za-z]:[/\\]/u.test(remote) &&
+        /^(?:[A-Za-z0-9._-]+@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[^:\u0000-\u0020\u007F\\][^\u0000-\u0020\u007F\\]*$/u.test(
+            remote,
+        )
+    );
 }
 
 export function remoteUrlsMatch(
@@ -226,14 +245,26 @@ export function remoteUrlsMatch(
     sourceKind: GitRemoteSource["kind"],
 ): boolean {
     try {
-        const normalizedActual = new URL(actual).toString();
-        const normalizedExpected = new URL(expected).toString();
-        return sourceKind === "github"
-            ? normalizedActual.toLowerCase() === normalizedExpected.toLowerCase()
-            : normalizedActual === normalizedExpected;
+        if (sourceKind === "github") {
+            const normalizedActual = new URL(actual).toString();
+            const normalizedExpected = new URL(expected).toString();
+            return normalizedActual.toLowerCase() === normalizedExpected.toLowerCase();
+        }
+        return (
+            normalizeGitRemoteForComparison(actual) === normalizeGitRemoteForComparison(expected)
+        );
     } catch {
         return false;
     }
+}
+
+function normalizeGitRemoteForComparison(remote: string): string {
+    if (/^(?:https|ssh):\/\//iu.test(remote)) {
+        const url = new URL(remote);
+        url.hostname = url.hostname.toLowerCase();
+        return url.toString();
+    }
+    return remote;
 }
 
 async function exists(path: string): Promise<boolean> {

@@ -6583,8 +6583,10 @@ Fields:
 - `worktreeSupport` — `"supported"`, `"unsupported"`, or `"unknown"`; whether child workspaces
   can be created as Git worktrees. `worktreeUnsupportedReason` accompanies `"unsupported"`.
 - `remoteSource` — where a cloned project came from: `{ "kind": "github", "repository":
-"owner/name" }` or `{ "kind": "git", "url": "https://..." }`; `null` for a registered local
-  folder.
+"owner/name" }` or `{ "kind": "git", "url": "..." }`; `null` for a registered local folder.
+  A Git URL may use HTTPS, an `ssh://` URL, or the common SSH form `user@host:path`. HTTPS URLs
+  cannot contain credentials, and SSH URLs cannot contain passwords. Git uses the authentication
+  configured on the machine that runs the clone.
 - `avatar` — the project picture, or `null`. An `"image"` avatar carries a `thumbhash` — a
   ThumbHash placeholder the client renders before fetching the image bytes from
   `GET /v0/projects/:projectId/avatar` — and a `source` of `"user"` or `"generated"`. The
@@ -6660,11 +6662,14 @@ Request:
 
 - `name` — the folder name for the clone.
 - `source` — `{ "kind": "github", "repository": "owner/name" }` or `{ "kind": "git", "url":
-"https://..." }`. Only plain HTTPS remotes without embedded credentials are accepted.
+"..." }`. A Git URL may use HTTPS, an `ssh://` URL, or the common SSH form `user@host:path`.
+  HTTPS URLs cannot contain credentials, and SSH URLs cannot contain passwords. Local paths and
+  other Git transport protocols are not accepted.
 - `runnerId` — optional; the runner to clone onto, chosen as in registration.
 - `projectId` — optional client-supplied ID, as in registration.
 
-Clones use ordinary Git authentication configured on the machine that runs Git. The former
+Clones use ordinary Git authentication configured on the machine that runs Git, including its SSH
+agent and SSH configuration for SSH remotes. The former
 `secret` selector is no longer accepted; requests containing it return `400 invalid_request`.
 
 Response — `202`: `{ "project": { ... } }`. The clone runs in the background: the project row

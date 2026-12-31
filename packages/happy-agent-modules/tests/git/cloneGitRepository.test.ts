@@ -4,17 +4,60 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Value } from "@sinclair/typebox/value";
 
 import {
     cloneRemoteRepository,
+    remoteUrlForSource,
+    remoteUrlsMatch,
     type GitCloneExecFile,
 } from "../../sources/git/cloneRemoteRepository.js";
+import { projectRemoteSourceSchema } from "../../sources/projects/Project.js";
 import { cleanupRoots, commitFile, createRepository, createRoot, git } from "./helpers.js";
 
 const execFile = promisify(execFileCallback);
 afterEach(cleanupRoots);
 
 describe("cloneRemoteRepository", () => {
+    it.each([
+        "https://git.example.test/team/example.git",
+        "ssh://git@git.example.test/team/example.git",
+        "git@git.example.test:team/example.git",
+        "git@gitee.com:youquinc/wandou-api.git",
+    ])("accepts supported Git remotes through the project schema: %s", (url) => {
+        const source = { kind: "git" as const, url };
+
+        expect(Value.Check(projectRemoteSourceSchema, source)).toBe(true);
+        expect(remoteUrlForSource(source)).toBe(url);
+    });
+
+    it.each([
+        "file:///tmp/repository",
+        "/tmp/repository",
+        "ext::sh -c whoami",
+        "ext::sh",
+        "https://token:secret@git.example.test/team/example.git",
+        "ssh://git:secret@git.example.test/team/example.git",
+        "https://git.example.test/team/example.git?ref=main",
+        "https://git.example.test/team/example.git#main",
+        "git@git.example.test:team\\example.git",
+    ])("rejects unsafe remote %j in the project schema and clone boundary", (url) => {
+        const source = { kind: "git" as const, url };
+
+        expect(Value.Check(projectRemoteSourceSchema, source)).toBe(false);
+        expect(() => remoteUrlForSource(source)).toThrow(/Git remote URL/u);
+    });
+
+    it.each([
+        ["git@git.example.test:team/example.git", "git@git.example.test:team/example.git"],
+        [
+            "ssh://git@GIT.EXAMPLE.TEST/team/example.git",
+            "ssh://git@git.example.test/team/example.git",
+        ],
+    ])("proves the cloned origin still matches an SSH source", (actual, expected) => {
+        expect(remoteUrlsMatch(actual, expected, "git")).toBe(true);
+    });
+
     it("uses the machine's configured Git credential helper", async () => {
         const parent = await createRoot();
         const configPath = join(parent, "gitconfig");
@@ -163,7 +206,7 @@ describe("cloneRemoteRepository", () => {
         "/tmp/repository",
         "ext::sh -c whoami",
         "https://token:secret@git.example.test/team/example.git",
-        "ssh://git@git.example.test/team/example.git",
+        "ssh://git:secret@git.example.test/team/example.git",
     ])("rejects unsafe remote %j", async (url) => {
         await expect(
             cloneRemoteRepository({
