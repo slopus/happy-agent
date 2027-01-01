@@ -182,3 +182,67 @@ it("lists every member a spent pool set aside, in configured order", async () =>
     expect(gym.inference.unscripted).toEqual([]);
     expect(gym.errors).toEqual([]);
 }, 30_000);
+
+it("resumes a spent pool on a message from another agent after the first reset", async () => {
+    const now = Date.now;
+    let offset = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+    const hour = 60 * 60_000;
+    const resetAt = now() + hour;
+    let recipient = "";
+    let sender = "";
+    let sent = false;
+    const gym = await poolGym((request) => {
+        if (request.sessionId === sender && !sent) {
+            sent = true;
+            return {
+                content: [
+                    {
+                        type: "tool_call",
+                        name: "send_agent_message",
+                        callId: "notify",
+                        arguments: {
+                            toAgentId: recipient,
+                            text: "Continue.",
+                            textShort: "Continue.",
+                        },
+                    },
+                ],
+            };
+        }
+        if (request.sessionId !== recipient) return { content: [{ type: "text", text: "Done." }] };
+        if (offset > 0) return { content: [{ type: "text", text: "Recovered." }] };
+        return {
+            error: {
+                kind: "billing_error",
+                message: "Quota spent.",
+                providerError: {
+                    type: "out_of_tokens",
+                    resetAt: request.providerId === "gym" ? resetAt : resetAt + 4 * hour,
+                },
+            },
+        };
+    });
+    recipient = gym.defaultSessionId;
+    sender = (await gym.createSession({ title: "Sender" })).id;
+    await gym.send("Start.", mode("pool"));
+    const history = () => gym.client.getMessages(recipient);
+    expect((await history()).runs[0]?.messages).toContainEqual(
+        expect.objectContaining({
+            failure: expect.objectContaining({ kind: "no_account_available" }),
+        }),
+    );
+
+    offset = 2 * hour;
+    await gym.send("Notify the recipient.", { ...mode("gym"), sessionId: sender });
+    const followUp = await gym.waitUntil(async () => {
+        const run = (await history()).runs[1];
+        return run?.reason ? run : undefined;
+    }, "the recipient's next run to settle");
+    expect(followUp.reason).toBe("completed");
+    expect(JSON.stringify(followUp.messages)).toContain("Recovered.");
+    const attempts = gym.inference.requests.filter((request) => request.sessionId === recipient);
+    expect(attempts).toHaveLength(3);
+    expect(attempts.at(-1)?.providerId).toBe("gym");
+    expect(gym.errors).toEqual([]);
+}, 30_000);

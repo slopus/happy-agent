@@ -21,6 +21,7 @@ export interface RoundRobinRouterProviderOptions {
     readonly model: string;
     readonly region?: string;
     readonly random?: () => number;
+    readonly now?: () => number;
     readonly isEnabled?: (providerId: string) => boolean;
     readonly signal?: (providerId: string) => AbortSignal | undefined;
     readonly resolve: (providerId: string, model: string) => Promise<BaseProvider | null>;
@@ -28,7 +29,7 @@ export interface RoundRobinRouterProviderOptions {
 
 interface AgentRouteState {
     current: number;
-    /** The accounts set aside since the last accepted message, by candidate index. */
+    /** Accounts still set aside after a sign-in rejection or usage limit, by candidate index. */
     readonly failed: Map<number, RoutedFailure>;
     acceptedMessageId?: string;
     /** An excluded account whose sign-in was rejected: what the person can fix right away. */
@@ -56,6 +57,7 @@ interface RoundRobinRouting {
     readonly candidates: readonly RoundRobinRouterCandidate[];
     readonly isEnabled: (providerId: string) => boolean;
     readonly model: string;
+    readonly refresh: () => void;
     readonly resolve: RoundRobinRouterProviderOptions["resolve"];
     readonly signal: (providerId: string) => AbortSignal | undefined;
 }
@@ -66,6 +68,7 @@ export class RoundRobinRouterProvider extends BaseProvider {
     readonly #candidates: readonly RoundRobinRouterCandidate[];
     readonly #model: string;
     readonly #random: () => number;
+    readonly #now: () => number;
     readonly #isEnabled: (providerId: string) => boolean;
     readonly #signal: (providerId: string) => AbortSignal | undefined;
     readonly #resolve: RoundRobinRouterProviderOptions["resolve"];
@@ -77,6 +80,7 @@ export class RoundRobinRouterProvider extends BaseProvider {
         this.#model = options.model;
         this.region = options.region;
         this.#random = options.random ?? Math.random;
+        this.#now = options.now ?? Date.now;
         this.#isEnabled = options.isEnabled ?? (() => true);
         this.#signal = options.signal ?? (() => undefined);
         this.#resolve = options.resolve;
@@ -105,12 +109,13 @@ export class RoundRobinRouterProvider extends BaseProvider {
             candidates: this.#candidates,
             isEnabled: this.#isEnabled,
             model: this.#model,
+            refresh: () => this.#refreshRoute(id),
             resolve: this.#resolve,
             signal: this.#signal,
         });
     }
 
-    /** A committed human submission permits reevaluation, never an automatic inference retry. */
+    /** A new human submission reopens every account, including rejected sign-ins. */
     acceptUserMessage(id: string, messageId: string): void {
         const state = this.#stateFor(id);
         if (state.acceptedMessageId === messageId) return;
@@ -126,14 +131,14 @@ export class RoundRobinRouterProvider extends BaseProvider {
      * is not spent; the person has to sign in, not wait.
      */
     spent(id: string): boolean {
-        const terminal = this.#agents.get(id)?.terminal;
+        const terminal = this.#refreshRoute(id)?.terminal;
         if (terminal !== undefined) return terminal.event.providerError?.type === "out_of_tokens";
         return this.#candidates.every((candidate) => !this.#isEnabled(candidate.providerId));
     }
 
     /** The account whose failure this agent's exhausted pool reports, while it stays exhausted. */
     failedAccount(id: string): string | undefined {
-        return this.#agents.get(id)?.terminal?.providerId;
+        return this.#refreshRoute(id)?.terminal?.providerId;
     }
 
     /**
@@ -141,7 +146,7 @@ export class RoundRobinRouterProvider extends BaseProvider {
      * accounts turned off since. Empty while the pool is not exhausted.
      */
     failedAccounts(id: string): readonly RoundRobinAccountFailure[] {
-        const state = this.#agents.get(id);
+        const state = this.#refreshRoute(id);
         if (state?.terminal === undefined) return [];
         return [...state.failed.entries()]
             .sort(([left], [right]) => left - right)
@@ -157,6 +162,34 @@ export class RoundRobinRouterProvider extends BaseProvider {
                     message: event.message,
                 };
             });
+    }
+
+    /** Reconsider usage at the start of a request or status read, never during failover. */
+    #refreshRoute(id: string): AgentRouteState | undefined {
+        const state = this.#agents.get(id);
+        if (state === undefined) return undefined;
+        const now = this.#now();
+        for (const [index, failure] of state.failed) {
+            const error = failure.event.providerError;
+            if (
+                error?.type === "out_of_tokens" &&
+                error.resetAt !== undefined &&
+                error.resetAt <= now
+            ) {
+                state.failed.delete(index);
+            }
+        }
+        // Keep any rejected sign-in to report again if the recovered account also fails.
+        if (
+            state.terminal !== undefined &&
+            this.#candidates.some(
+                (candidate, index) =>
+                    !state.failed.has(index) && this.#isEnabled(candidate.providerId),
+            )
+        ) {
+            delete state.terminal;
+        }
+        return state;
     }
 
     #stateFor(id: string): AgentRouteState {
@@ -200,6 +233,7 @@ class RoundRobinRouterSession extends BaseSession {
             yield failedEvent("The routed provider session is closed.");
             return;
         }
+        this.#routing.refresh();
         if (this.#state.terminal !== undefined) {
             yield this.#state.terminal.event;
             return;
@@ -288,6 +322,7 @@ class RoundRobinRouterSession extends BaseSession {
 
     async compact(ctx: Context, options: SessionCompactionOptions): Promise<SessionCompaction> {
         if (this.#destroyed) return compactionFailure("The routed provider session is closed.");
+        this.#routing.refresh();
         if (this.#state.terminal !== undefined) {
             return compactionFailure(this.#state.terminal.event.message);
         }

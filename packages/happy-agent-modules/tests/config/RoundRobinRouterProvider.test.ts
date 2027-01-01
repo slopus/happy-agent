@@ -88,7 +88,7 @@ describe("RoundRobinRouterProvider", () => {
         expect(accounts.third.runs).toBe(2);
     });
 
-    it("advances on account-token exhaustion and never returns to a failed account", async () => {
+    it("keeps skipping a spent account without a reset time", async () => {
         const accounts = {
             first: scriptedAccount([outOfTokens("quota spent")]),
             second: scriptedAccount([normal("fallback"), normal("sticky")]),
@@ -126,26 +126,153 @@ describe("RoundRobinRouterProvider", () => {
         expect(provider.spent("agent-b")).toBe(false);
         provider.acceptUserMessage("agent-a", "retry");
         expect(provider.spent("agent-a")).toBe(false);
+        expect(provider.failedAccounts("agent-a")).toEqual([]);
+    });
+
+    it("retries only the first account to reset without another human message", async () => {
+        let now = 99;
+        const accounts = {
+            first: scriptedAccount([outOfTokens("first spent", 100), normal("recovered")]),
+            second: scriptedAccount([outOfTokens("second spent", 200)]),
+        };
+        const provider = routedProvider(accounts, 0, () => now);
+        const session = await provider.session("agent-a", sessionOptions());
+        try {
+            const failure = await eventsOf(session.run(createRootContext(), request));
+            expect(failure.at(-1)).toMatchObject({ message: "second spent" });
+            expect(await eventsOf(session.run(createRootContext(), request))).toEqual(failure);
+            expect(accounts.first.runs).toBe(1);
+            expect(accounts.second.runs).toBe(1);
+
+            now = 100;
+            expect(await textOf(session.run(createRootContext(), request))).toBe("recovered");
+            expect(accounts.first.runs).toBe(2);
+            expect(accounts.second.runs).toBe(1);
+        } finally {
+            await session.destroy();
+        }
+    });
+
+    it("can fail back to a reset account while the pool is still serving requests", async () => {
+        let now = 0;
+        const accounts = {
+            first: scriptedAccount([outOfTokens("spent", 100), normal("recovered")]),
+            second: scriptedAccount([normal("fallback"), outOfTokens("spent")]),
+        };
+        const provider = routedProvider(accounts, 0, () => now);
+        const session = await provider.session("agent-a", sessionOptions());
+        try {
+            expect(await textOf(session.run(createRootContext(), request))).toBe("fallback");
+            now = 101;
+            expect(await textOf(session.run(createRootContext(), request))).toBe("recovered");
+            expect(accounts.second.runs).toBe(2);
+        } finally {
+            await session.destroy();
+        }
+    });
+
+    it("keeps a rejected sign-in excluded and reports it again if the reset account fails", async () => {
+        let now = 0;
+        const accounts = {
+            signedOut: scriptedAccount([authenticationFailure("signed out")]),
+            spent: scriptedAccount([outOfTokens("spent", 100), outOfTokens("still spent")]),
+        };
+        const provider = routedProvider(accounts, 0, () => now);
+        const session = await provider.session("agent-a", sessionOptions());
+        try {
+            await eventsOf(session.run(createRootContext(), request));
+            expect(provider.failedAccount("agent-a")).toBe("signedOut");
+            now = 101;
+            expect(provider.failedAccount("agent-a")).toBeUndefined();
+            const events = await eventsOf(session.run(createRootContext(), request));
+            expect(events.at(-1)).toMatchObject({ message: "signed out" });
+            expect(provider.failedAccount("agent-a")).toBe("signedOut");
+            expect(provider.spent("agent-a")).toBe(false);
+            expect(accounts.signedOut.runs).toBe(1);
+            expect(accounts.spent.runs).toBe(2);
+        } finally {
+            await session.destroy();
+        }
+    });
+
+    it("keeps the pool spent until a reset account is enabled", async () => {
+        let now = 0;
+        const enabled = new Set(["first", "second"]);
+        const accounts = {
+            first: scriptedAccount([outOfTokens("spent", 100), normal("recovered")]),
+            second: scriptedAccount([outOfTokens("no reset")]),
+        };
+        const provider = new RoundRobinRouterProvider({
+            candidates: Object.keys(accounts).map((providerId) => ({ providerId })),
+            model: request.model!,
+            random: () => 0,
+            now: () => now,
+            isEnabled: (id) => enabled.has(id),
+            resolve: async (id) => accounts[id as keyof typeof accounts].provider,
+        });
+        const session = await provider.session("agent-a", sessionOptions());
+        try {
+            const failure = await eventsOf(session.run(createRootContext(), request));
+            enabled.delete("first");
+            now = 100;
+            expect(provider.spent("agent-a")).toBe(true);
+            expect(await eventsOf(session.run(createRootContext(), request))).toEqual(failure);
+            expect(provider.failedAccounts("agent-a")).toEqual([
+                expect.objectContaining({ providerId: "second", resetsAt: null }),
+            ]);
+            enabled.add("first");
+            expect(provider.spent("agent-a")).toBe(false);
+            expect(provider.failedAccounts("agent-a")).toEqual([]);
+            expect(await textOf(session.run(createRootContext(), request))).toBe("recovered");
+            expect(accounts.second.runs).toBe(1);
+        } finally {
+            await session.destroy();
+        }
+    });
+
+    it("allows compaction as soon as the account resets", async () => {
+        let now = 0;
+        const account = new ScriptedSession("first", [outOfTokens("spent", 100)], { runs: 0 });
+        const compact = vi.spyOn(account, "compact").mockResolvedValue({
+            status: "completed",
+            summary: "Compacted.",
+            preservedMessages: [],
+            context: request.context,
+            usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+        });
+        const provider = new RoundRobinRouterProvider({
+            candidates: [{ providerId: "first" }],
+            model: request.model!,
+            now: () => now,
+            resolve: async () => new ScriptedProvider(account),
+        });
+        const session = await provider.session("agent-a", sessionOptions());
+        try {
+            await eventsOf(session.run(createRootContext(), request));
+            const options = { context: request.context };
+            expect(await session.compact(createRootContext(), options)).toMatchObject({
+                message: "spent",
+            });
+            expect(compact).not.toHaveBeenCalled();
+            now = 100;
+            expect(await session.compact(createRootContext(), options)).toMatchObject({
+                status: "completed",
+            });
+            expect(compact).toHaveBeenCalledOnce();
+        } finally {
+            await session.destroy();
+        }
     });
 
     it("lists the accounts an exhausted pool set aside in configured order", async () => {
-        const resetAt = 1_755_832_000_000;
+        let now = 0;
+        const resetAt = 100;
         const accounts = {
-            first: scriptedAccount([
-                [
-                    {
-                        type: "done",
-                        state: "error",
-                        kind: "billing_error",
-                        message: "first quota spent",
-                        providerError: { type: "out_of_tokens", resetAt },
-                    },
-                ],
-            ]),
+            first: scriptedAccount([outOfTokens("first quota spent", resetAt)]),
             second: scriptedAccount([outOfTokens("second quota spent")]),
         };
         // Starting on the second account still lists the first one first.
-        const provider = routedProvider(accounts, 0.9);
+        const provider = routedProvider(accounts, 0.9, () => now);
         const session = await provider.session("agent-a", sessionOptions());
         try {
             await eventsOf(session.run(createRootContext(), request));
@@ -166,8 +293,10 @@ describe("RoundRobinRouterProvider", () => {
                 },
             ]);
             expect(provider.failedAccounts("agent-b")).toEqual([]);
-            provider.acceptUserMessage("agent-a", "retry");
+            now = resetAt;
             expect(provider.failedAccounts("agent-a")).toEqual([]);
+            expect(provider.failedAccount("agent-a")).toBeUndefined();
+            expect(provider.spent("agent-a")).toBe(false);
         } finally {
             await session.destroy();
         }
@@ -359,7 +488,7 @@ describe("RoundRobinRouterProvider", () => {
         }
     });
 
-    it("reevaluates failed accounts only after a newly accepted human message", async () => {
+    it("reevaluates rejected sign-ins only after a newly accepted human message", async () => {
         const root = await mkdtemp(join(tmpdir(), "router-human-recovery-"));
         const account = scriptedAccount([
             authenticationFailure("expired"),
@@ -551,11 +680,13 @@ describe("RoundRobinRouterProvider", () => {
 function routedProvider(
     accounts: Readonly<Record<string, ScriptedAccount>>,
     random: number,
+    now: () => number = Date.now,
 ): RoundRobinRouterProvider {
     return new RoundRobinRouterProvider({
         candidates: Object.keys(accounts).map((providerId) => ({ providerId })),
         model: request.model!,
         random: () => random,
+        now,
         resolve: async (providerId) => accounts[providerId]?.provider ?? null,
     });
 }
@@ -643,14 +774,14 @@ function authenticationFailure(message: string): readonly SessionEvent[] {
     ];
 }
 
-function outOfTokens(message: string): readonly SessionEvent[] {
+function outOfTokens(message: string, resetAt?: number): readonly SessionEvent[] {
     return [
         {
             type: "done",
             state: "error",
             kind: "billing_error",
             message,
-            providerError: { type: "out_of_tokens" },
+            providerError: { type: "out_of_tokens", ...(resetAt === undefined ? {} : { resetAt }) },
         },
     ];
 }
