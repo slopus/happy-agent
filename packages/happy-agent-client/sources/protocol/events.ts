@@ -94,6 +94,7 @@ import type { Terminal } from "./terminals.js";
 import { providerAccountUsageSnapshotSchema, type AgentContextUsage } from "./usage.js";
 import type { Workspace } from "./workspaces.js";
 import { userDeviceEnvironmentSchema } from "./userEnvironment.js";
+import type { SidebarUpdatedPayload } from "./sidebar.js";
 import { storedUserSettingSchema } from "./userSettings.js";
 import { mobileConnectorSchema } from "./mobileConnector.js";
 import type { SlashCommand } from "./slashCommands.js";
@@ -924,6 +925,7 @@ export type HappyAgentEvent =
     | EventEnvelope<"cloud.updated", CloudUpdatedPayload>
     | EventEnvelope<"happy.integration.updated", HappyIntegrationUpdatedPayload>
     | EventEnvelope<"user_settings.updated", UserSettingsUpdatedPayload>
+    | EventEnvelope<"sidebar.updated", SidebarUpdatedPayload>
     | EventEnvelope<"user_environment.updated", UserEnvironmentUpdatedPayload>
     | EventEnvelope<"mobile_connector.updated", MobileConnectorUpdatedPayload>
     | EventEnvelope<"feed.item.created", FeedItemCreatedPayload>

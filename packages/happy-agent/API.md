@@ -822,7 +822,13 @@ types, and no longer reports `stemCellIdentities`, `sidebarOperations`, `sidebar
 `sidebarProposals`, `sidebarSeparatorPins`, `stories`, `agentStories`, `stickers`, `onboarding`, or
 `chatActions` from health. Clients treat it as a daemon that never had them: they draw the sidebar
 from bots, tasks, and Surfaces, and run their own onboarding against `GET /v0/onboarding` and
-`POST /v0/onboarding/complete`.
+`POST /v0/onboarding/complete`. The layout described under [Sidebar](#sidebar) is a separate, later
+feature with its own capabilities and routes; it does not bring any of these back.
+
+The sidebar layout is additive and does not increment the protocol version. A daemon that keeps it
+reports `capabilities.sidebarLayout`, `sidebarSplits`, and `sidebarFolders`, each `true`, from
+health. Older daemons omit them, answer the routes under `/v0/sidebar` with `404`, and never emit
+`sidebar.updated`; clients then draw the sidebar from bots, tasks, and Surfaces, as before.
 
 Artifact covers and summaries are additive and do not increment the protocol version. A daemon
 that has them reports `capabilities.artifactCovers: true` from health and always includes `cover`
@@ -926,7 +932,9 @@ Failed requests return an appropriate 4xx/5xx status with a JSON body:
   limit), `attachment_not_found` (400, a sent `file` block naming no complete uploaded media
   the daemon holds; on older daemons, no attachment of that conversation), `name_taken` (409,
   a vault folder or file name already used in its folder),
-  `settings_full` (409, a person's user settings are at their limit), `variant_not_ready` (503,
+  `settings_full` (409, a person's user settings are at their limit), `too_many_avatars` and
+  `not_a_list` (400), `last_space`, `too_many_spaces`, `too_many_widgets`, and `too_many_pinned`
+  (409), all described under Sidebar, `variant_not_ready` (503,
   a media variant still being made), `variant_unavailable` (404, a media variant that will not
   be made), `unsupported` (501),
   `internal` (500).
@@ -1725,6 +1733,8 @@ Fields:
   `providerAccounts: true` advertises `POST /v0/providers`, `DELETE /v0/providers/:providerId`,
   and `origin` on `GET /v0/config` provider entries, described under Provider accounts; it is
   reported in team mode too.
+  `sidebarLayout: true` advertises the routes under `/v0/sidebar` and the `sidebar.updated` event,
+  `sidebarSplits: true` its splits, and `sidebarFolders: true` its folders, described under Sidebar.
   `webSocketTunnels: true` advertises the WebSocket twins of the proxy tunnels,
   described under WebSocket tunnels, and the WebSocket keepalive pings described under Keepalive.
   `artifactCovers: true` advertises artifact `cover` and `summary`, described under Artifacts.
@@ -3477,6 +3487,164 @@ changed, and which kind of device the person is now on when that changed too. Se
 before the agent's next accepted message produce one notice, a committed notice is never repeated,
 idle agents are never woken, and moving between devices that agree says nothing. In team mode an
 agent belongs to the owner of the task at the root of its tree; bots are told nothing.
+
+## Sidebar
+
+Each person has a sidebar layout: the items they pinned, the order they put them in, and the recents
+below. The daemon keeps it, so it is the same on every device and survives restarts. The model,
+routes, limits, and errors are Happy Cluster's, for the items a daemon has.
+
+It is independent of every other order. Bots, tasks, projects, workspaces, and Surfaces keep their
+own `orderKey` and their own reorder routes; arranging the sidebar never changes them, and changing
+them never moves anything here. Projects are not sidebar items: clients draw them in a section of
+their own, in the projects' order.
+
+**Owner.** As with user settings: in team mode the authenticated member, in standalone mode the
+installation's one person. Nobody else can read, change, or be told of a layout.
+
+### The sidebar object
+
+```json
+{
+    "spaces": [
+        {
+            "id": "a7k2m9x4",
+            "name": "Home",
+            "orderKey": "5",
+            "widgets": [{ "id": "b3n8q1z6", "kind": "list", "orderKey": "5" }]
+        }
+    ],
+    "entries": [
+        { "spaceId": "a7k2m9x4", "item": "nav:activity", "widgetId": "b3n8q1z6", "orderKey": "5" },
+        { "spaceId": "a7k2m9x4", "item": "bot:c5t1w8y2", "widgetId": null, "orderKey": "5" }
+    ],
+    "hidden": [{ "spaceId": "a7k2m9x4", "item": "task:d4r7v2u9" }],
+    "splits": [],
+    "folders": [],
+    "links": [],
+    "revision": 4
+}
+```
+
+- `spaces` — the person's spaces, 1 to 24, in order. Each has a `name` and its `widgets`, 0 to 16, in
+  order. A widget's `kind` is `"list"` (items one under another), `"icons"` (small tiles), or
+  `"avatars"` (large avatars, at most 3). Ignore a widget of an unknown kind.
+- `entries` — where each item stands, ordered by space, then widget, then the person's order.
+  `widgetId` names the widget an item is pinned in; `null` means the space's recents, which come
+  last. An item stands in at most one place in a space. Spaces are independent of each other.
+- `hidden` — items the person removed from a space, by space, then item. They are never in
+  `entries`.
+- `splits` — the splits among the entries: `{ id, spaceId, items: [leading, trailing], ratio }`,
+  `ratio` being the leading item's share of the width.
+- `folders` — every folder standing in one of the spaces, by ID:
+  `{ id, name, items, createdBy, revision, shared, avatar }`. A daemon's folders belong to one
+  person, so `shared` is always `false`, and they have no picture, so `avatar` is always `null`.
+  `createdBy` is the person's user ID, or `"standalone"`.
+- `links` — always empty. Happy Cluster keeps links here.
+- `revision` — moves on with every change. Clients keep the sidebar with the greatest one.
+
+Only the daemon makes order keys. Callers say where something goes: first, or after something else.
+
+### Items
+
+| Item | Is |
+| --- | --- |
+| `nav:activity`, `nav:artifacts` | the app's own Activity and Artifacts pages |
+| `bot:<botId>` | a bot, while it is active |
+| `task:<taskId>` | a task the person has joined, while it is active |
+| `artifact:<artifactId>` | an artifact that is not deleted |
+| `vault:<surfaceId>` | a vault Surface |
+| `agent:<agentId>` | a conversation that is no bot's, task's, or Surface's own: a subtask's or a helper's, while neither it nor the bot or task it belongs to is archived |
+| `split:<splitId>` | two items standing side by side as one |
+| `folder:<folderId>` | items grouped under one row |
+
+Any other item is `400 invalid_request`, except in a visit. IDs follow the rules for client-supplied
+IDs under [Identifiers](#identifiers).
+
+A read leaves out an item the person does not see now, such as an archived bot or a task they left,
+and keeps its place: it is back where it was once they see it again.
+
+**Splits.** A split joins two different items of one space, neither a split nor a folder. It stands
+in a `list` widget or in the recents, and its two items have no entry of their own there. It counts
+as two toward a widget's limit. When the person sees only one of the two, that one is listed in the
+split's place and the split is not listed.
+
+**Folders.** A folder holds up to 96 items, none a folder or a split, each once. It stands in a
+`list` widget or in the recents. In a space where it stands, its items have no entry of their own;
+where it does not, they are plain items. An item is in at most one folder.
+
+### Recents
+
+The person's bots, the tasks they joined, and the vaults they are a member of are **implicit**: they
+belong in every space's recents unless pinned or hidden there. A read gives an implicit item without
+a place one at the bottom of the recents: bots in catalog order, then tasks in the person's order,
+then vaults in the person's order.
+
+The first read makes one space, Home, with `nav:activity` and `nav:artifacts` pinned in a list, and
+fills its recents the same way. Nothing that existed before is moved or deleted.
+
+An item goes to the top of the recents of every space where it is not pinned, and is shown again
+where it was hidden, when the person sends a message in that bot or task, creates a bot, task, or
+vault, or joins one of those. An item in a split or a folder takes that to the top instead. Nothing
+moves for a person who has never read their sidebar.
+
+### Changes
+
+Every change takes an optional `mutationId`, echoed in `sidebar.updated`. Bodies are strict: an
+unknown field is `400`. A change answers `200` with the whole sidebar after it, flat, as in
+`{ "spaces": [], "entries": [], "revision": 5 }` with every field above. A change that changes
+nothing keeps the revision and emits nothing. These routes take no `If-Match`.
+
+**The sidebar routes depart from the usual `mutationId` rule in one way:** a route that makes a
+space, widget, split, or folder answers a repeated `mutationId` with the one it made the first time,
+so a retry never makes two.
+
+| Request | Body | Does |
+| --- | --- | --- |
+| `GET /v0/sidebar` | | The sidebar with `cursor`, the event cursor taken before the read. |
+| `POST /v0/sidebar/spaces` | `{ name?, afterSpaceId? }` | Makes a space with one empty list; named "Space N" unless told. Last when `afterSpaceId` is left out, first when `null`. Adds `spaceId`. |
+| `PATCH /v0/sidebar/spaces/:spaceId` | `{ name?, afterSpaceId? }` | Renames it, moves it (`null`: first), or both. |
+| `DELETE /v0/sidebar/spaces/:spaceId` | none, or `{}` | Deletes it and everything placed in it. The last one is `409 last_space`; one that is not there changes nothing. |
+| `POST /v0/sidebar/spaces/:spaceId/widgets` | `{ kind, afterWidgetId? }` | Makes an empty widget, last unless placed. Adds `widgetId`. |
+| `PATCH /v0/sidebar/widgets/:widgetId` | `{ afterWidgetId? }` | Moves it within its space; `null` or left out: first. |
+| `DELETE /v0/sidebar/widgets/:widgetId` | none, or `{}` | Deletes it. Its items go to the top of the recents, in its order. One that is not there changes nothing. |
+| `POST /v0/sidebar/entries/move` | `{ spaceId, item, widgetId, afterItem? }` | Puts the item in the widget, or in the recents when `widgetId` is `null`, after `afterItem` (`null`: first). Left out, an item already there stays, and one from elsewhere goes last in a widget and first in the recents. Shows a hidden item again. |
+| `POST /v0/sidebar/entries/remove` | `{ spaceId, item }` | Hides the item in that space until it is moved, opened, or goes to the top as described under Recents. |
+| `POST /v0/sidebar/entries/open` | `{ spaceId?, item }` | Puts the item on top of the recents when it has no place in the space or is hidden there. Without `spaceId`, a visit; see below. |
+| `POST /v0/sidebar/splits` | `{ spaceId, item, onto, side }` | Drops `item` onto `onto`. A split stands where `onto` stood, with `item` on `side`, `"leading"` or `"trailing"`. Adds `splitId`. |
+| `PATCH /v0/sidebar/splits/:splitId` | `{ ratio?, items? }` | Resizes it, swaps its sides (`items`: the same two), or both. |
+| `DELETE /v0/sidebar/splits/:splitId` | none, or `{}` | Separates it: the leading item in its place, the trailing one right after. One that is not there changes nothing. |
+| `POST /v0/sidebar/folders` | `{ spaceId, name?, items? }` | Groups the items, in that order, where the first of them stood, or on top of the recents when it stood nowhere, was hidden, or stood in an `icons` or `avatars` widget. Named "Folder" unless told. Adds `folderId`. |
+| `GET /v0/sidebar/folders/:folderId` | | `{ folder, placed: [{ spaceId, widgetId }], canShare: false }`. |
+| `PATCH /v0/sidebar/folders/:folderId` | `{ name }` | Renames it. |
+| `DELETE /v0/sidebar/folders/:folderId` | none, or `{}` | Ungroups it: its items take its place, in its order. One that is not there changes nothing. |
+| `POST /v0/sidebar/folders/:folderId/items/move` | `{ item, afterItem?, spaceId? }` | Puts the item in the folder or moves it within, after `afterItem` (`null`: first; left out: stays, or last). `spaceId` is the space it is dragged from, where it loses its own place. |
+| `POST /v0/sidebar/folders/:folderId/items/remove` | `{ item, spaceId? }` | Takes it out. With `spaceId`, it stands right after the folder there. One not in it changes nothing. |
+
+A `name` is 1 to 64 characters once trimmed, without control characters. A `ratio` is 0.2 to 0.8, and
+a new split has 0.5. Moving or hiding one half of a split leaves the other half in the split's place;
+hiding `split:<id>` hides both. Moving or hiding an item of a folder that stands in the space takes
+it out of the folder. An `afterItem` that stands in a split or a folder means after that split or
+folder.
+
+**Visits.** Clients send `entries/open` without `spaceId` whenever the person opens something, from
+anywhere. It opens the item in every space and is never refused for what it names: an item that is
+not one of the above, that the person does not see, or that is a split answers the sidebar unchanged.
+An `agent:<id>` whose conversation is a bot's, task's, or vault's own is a visit to that bot, task, or
+vault. Any other conversation is placed only in the spaces that show neither it nor anything it
+belongs to, and never when it belongs to a project, whose section shows it.
+
+Errors:
+
+| Status | Code | When |
+| --- | --- | --- |
+| `400` | `invalid_request` | A malformed body, item, name, kind, side, or ratio. |
+| `400` | `too_many_avatars` | A fourth item in an `avatars` widget. |
+| `400` | `not_a_list` | A split or a folder in an `icons` or `avatars` widget, or a split made there. |
+| `404` | `not_found` | The space, widget, split, or folder is not one of the person's, or they do not see the item. |
+| `409` | `conflict` | `afterSpaceId`, `afterWidgetId`, or `afterItem` names nothing in that place, or the thing being moved. A new split's `item` or `onto` is a split or a folder, both are the same, or `onto` is already in one or stands nowhere in the space. A split's new `items` are not its own two. A folder's item is a split or a folder, or is named twice. |
+| `409` | `last_space` | Deleting the only space. |
+| `409` | `too_many_spaces`, `too_many_widgets`, `too_many_pinned` | Past 24 spaces, 16 widgets in a space, or 96 items in a widget or a folder. |
 
 ## Onboarding
 
@@ -17621,6 +17789,16 @@ version rules. Snapshot-to-stream cursor and version-gap recovery rules remain u
     - `setting` (the complete setting object; `value` is `null` for a clear).
     - `mutationId` — echoed when the write supplied one.
 
+**Sidebar**
+
+- `sidebar.updated` — the person's sidebar layout changed, or what it shows did: their own change,
+  a read that placed new items, or something moved on its own. It is a hint to read
+  `GET /v0/sidebar` again; clients keep the answer with the greatest `revision` and ignore an event
+  whose `revision` is not above the one they hold. In team mode only that person receives it, in
+  journal pulls, replay, and live delivery, and the payload never names them.
+    - `revision` (integer).
+    - `mutationId` — echoed when the change supplied one.
+
 **User environment**
 
 - `user_environment.updated` — one of the person's devices reported. In team mode only that
@@ -17688,7 +17866,7 @@ Response — `200`:
 `cursor` is where this page ended — pass it as the next `after`. `latestCursor` is the newest
 event the daemon holds, so the client knows how far behind it still is.
 
-In team mode, private Happy integration, draft, and user-settings events are filtered by
+In team mode, private Happy integration, draft, sidebar, and user-settings events are filtered by
 authenticated owner before their payloads are returned. Journal cursors remain opaque installation-wide positions: `cursor`
 advances past scanned events hidden from that user, and `latestCursor` still describes the
 journal, not just visible events. A page may therefore contain no events while advancing its

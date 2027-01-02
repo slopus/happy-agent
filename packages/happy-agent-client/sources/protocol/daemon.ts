@@ -232,6 +232,13 @@ export const healthResponseSchema = Type.Object({
              */
             userEnvironment: Type.Optional(Type.Boolean()),
             /**
+             * True when the daemon keeps each person's sidebar layout: it serves `/v0/sidebar` and
+             * emits `sidebar.updated`, under Sidebar. The next two advertise its splits and folders.
+             */
+            sidebarLayout: Type.Optional(Type.Boolean()),
+            sidebarSplits: Type.Optional(Type.Boolean()),
+            sidebarFolders: Type.Optional(Type.Boolean()),
+            /**
              * True when the daemon serves `PUT /v0/viewers/streams/:streamId` and emits
              * `viewers.updated`, under Viewers; reported only in team mode.
              */

@@ -102,6 +102,7 @@ export * from "./protocol/runners.js";
 export * from "./protocol/clusterSecrets.js";
 export * from "./protocol/secrets.js";
 export * from "./protocol/services.js";
+export * from "./protocol/sidebar.js";
 export * from "./protocol/skills.js";
 export * from "./protocol/plugins.js";
 export * from "./protocol/slashCommands.js";

@@ -286,6 +286,26 @@ import {
     type UserSettingsResponse,
 } from "./protocol/userSettings.js";
 import type {
+    CreateSidebarFolderRequest,
+    CreateSidebarSpaceRequest,
+    CreateSidebarSplitRequest,
+    CreateSidebarWidgetRequest,
+    MoveSidebarEntryRequest,
+    MoveSidebarFolderItemRequest,
+    MoveSidebarWidgetRequest,
+    OpenSidebarEntryRequest,
+    RemoveSidebarEntryRequest,
+    RemoveSidebarFolderItemRequest,
+    RenameSidebarFolderRequest,
+    SidebarChangeResponse,
+    SidebarFolderResponse,
+    SidebarId,
+    SidebarMutationRequest,
+    SidebarResponse,
+    UpdateSidebarSpaceRequest,
+    UpdateSidebarSplitRequest,
+} from "./protocol/sidebar.js";
+import type {
     ReportEnvironmentRequest,
     ReportEnvironmentResponse,
 } from "./protocol/userEnvironment.js";
@@ -1528,6 +1548,261 @@ export class HappyAgentClient {
         return await this.#json({
             method: "PUT",
             path: userSettingPath(key),
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    // Sidebar
+
+    /** `GET /v0/sidebar` — the caller's own layout, made on the first read. Older daemons answer `404`. */
+    async getSidebar(options: RequestOptions = {}): Promise<SidebarResponse> {
+        return await this.#json({
+            method: "GET",
+            path: "v0/sidebar",
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/spaces` — answers with `spaceId`. */
+    async createSidebarSpace(
+        request: CreateSidebarSpaceRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/spaces",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `PATCH /v0/sidebar/spaces/:spaceId` */
+    async updateSidebarSpace(
+        spaceId: SidebarId,
+        request: UpdateSidebarSpaceRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/sidebar/spaces/${encodeURIComponent(spaceId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `DELETE /v0/sidebar/spaces/:spaceId` */
+    async deleteSidebarSpace(
+        spaceId: SidebarId,
+        request: SidebarMutationRequest = {},
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/sidebar/spaces/${encodeURIComponent(spaceId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/spaces/:spaceId/widgets` — answers with `widgetId`. */
+    async createSidebarWidget(
+        spaceId: SidebarId,
+        request: CreateSidebarWidgetRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/sidebar/spaces/${encodeURIComponent(spaceId)}/widgets`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `PATCH /v0/sidebar/widgets/:widgetId` */
+    async moveSidebarWidget(
+        widgetId: SidebarId,
+        request: MoveSidebarWidgetRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/sidebar/widgets/${encodeURIComponent(widgetId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `DELETE /v0/sidebar/widgets/:widgetId` */
+    async deleteSidebarWidget(
+        widgetId: SidebarId,
+        request: SidebarMutationRequest = {},
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/sidebar/widgets/${encodeURIComponent(widgetId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/entries/move` — pins an item, or puts it in the recents. */
+    async moveSidebarEntry(
+        request: MoveSidebarEntryRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/entries/move",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/entries/remove` */
+    async removeSidebarEntry(
+        request: RemoveSidebarEntryRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/entries/remove",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/entries/open` — without `spaceId`, a visit. */
+    async openSidebarEntry(
+        request: OpenSidebarEntryRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/entries/open",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/splits` — answers with `splitId`. */
+    async createSidebarSplit(
+        request: CreateSidebarSplitRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/splits",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `PATCH /v0/sidebar/splits/:splitId` */
+    async updateSidebarSplit(
+        splitId: SidebarId,
+        request: UpdateSidebarSplitRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/sidebar/splits/${encodeURIComponent(splitId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `DELETE /v0/sidebar/splits/:splitId` — separates it. */
+    async deleteSidebarSplit(
+        splitId: SidebarId,
+        request: SidebarMutationRequest = {},
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/sidebar/splits/${encodeURIComponent(splitId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/folders` — answers with `folderId`. */
+    async createSidebarFolder(
+        request: CreateSidebarFolderRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: "v0/sidebar/folders",
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `GET /v0/sidebar/folders/:folderId` */
+    async getSidebarFolder(
+        folderId: SidebarId,
+        options: RequestOptions = {},
+    ): Promise<SidebarFolderResponse> {
+        return await this.#json({
+            method: "GET",
+            path: `v0/sidebar/folders/${encodeURIComponent(folderId)}`,
+            signal: options.signal,
+        });
+    }
+
+    /** `PATCH /v0/sidebar/folders/:folderId` */
+    async renameSidebarFolder(
+        folderId: SidebarId,
+        request: RenameSidebarFolderRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "PATCH",
+            path: `v0/sidebar/folders/${encodeURIComponent(folderId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `DELETE /v0/sidebar/folders/:folderId` — ungroups it. */
+    async deleteSidebarFolder(
+        folderId: SidebarId,
+        request: SidebarMutationRequest = {},
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "DELETE",
+            path: `v0/sidebar/folders/${encodeURIComponent(folderId)}`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/folders/:folderId/items/move` */
+    async moveSidebarFolderItem(
+        folderId: SidebarId,
+        request: MoveSidebarFolderItemRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/sidebar/folders/${encodeURIComponent(folderId)}/items/move`,
+            json: request,
+            signal: options.signal,
+        });
+    }
+
+    /** `POST /v0/sidebar/folders/:folderId/items/remove` */
+    async removeSidebarFolderItem(
+        folderId: SidebarId,
+        request: RemoveSidebarFolderItemRequest,
+        options: RequestOptions = {},
+    ): Promise<SidebarChangeResponse> {
+        return await this.#json({
+            method: "POST",
+            path: `v0/sidebar/folders/${encodeURIComponent(folderId)}/items/remove`,
             json: request,
             signal: options.signal,
         });
