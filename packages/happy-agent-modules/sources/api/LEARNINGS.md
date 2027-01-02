@@ -149,6 +149,14 @@ unowned one from every team member, as it does drafts and the Happy integration.
 not raise the protocol version: clients detect it by the bootstrap field, and older daemons
 answer `404`.
 
+## The sidebar is a hint and a read
+
+`/v0/sidebar` serves the sidebar module's layout, owned by the caller and never by a route parameter.
+Every change answers with the whole layout, so a client never works out what its change did.
+`sidebar.updated` carries only a revision and is filtered by owner like `user_settings.updated`. A
+change the sidebar made on its own, such as raising a task someone just made, is announced outside
+the request's mutation, so it is never mistaken for the echo of that request.
+
 ## Filter archived agents before building catalog resources
 
 Desktop bootstrap used to build every attached agent's activity and resource, discard archived

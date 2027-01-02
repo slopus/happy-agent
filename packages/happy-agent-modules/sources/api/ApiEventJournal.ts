@@ -94,6 +94,7 @@ export class ApiEventJournal {
             (event.type !== "happy.integration.updated" &&
                 event.type !== "agent.draft.updated" &&
                 event.type !== "user_settings.updated" &&
+                event.type !== "sidebar.updated" &&
                 event.type !== "story.changed" &&
                 event.type !== "story.removed" &&
                 !event.type.startsWith("feed.") &&

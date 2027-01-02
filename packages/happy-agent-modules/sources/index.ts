@@ -61,6 +61,9 @@ export * from "./artifactData/index.js";
 // User settings: each person's opaque key-value preferences, synced across their devices.
 export * from "./userSettings/index.js";
 
+// Sidebar: each person's own layout of pinned items and recents, apart from every other order.
+export * from "./sidebar/index.js";
+
 // User environment: each person's reported time zone, languages, clock, week, and calendar,
 // announced to their agents once and again when it changes.
 export * from "./userEnvironment/index.js";

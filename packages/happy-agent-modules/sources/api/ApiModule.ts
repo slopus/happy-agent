@@ -48,6 +48,8 @@ import {
 } from "../providerRoutes/index.js";
 import { FeedError, FeedModule } from "../feed/index.js";
 import { ViewersModule } from "../viewers/index.js";
+import { SidebarError, SidebarModule, STANDALONE_SIDEBAR_OWNER } from "../sidebar/index.js";
+import { sidebarErrorStatus, sidebarRoute } from "./sidebarRoutes.js";
 import { NodeSearchModule } from "../nodeSearch/index.js";
 import {
     closeWorkspaceBridgeRequestSchema,
@@ -736,6 +738,7 @@ export class ApiModule implements AgentModule {
     readonly #feed: FeedModule | undefined;
     readonly #nodeSearch: NodeSearchModule | undefined;
     readonly #viewers: ViewersModule | undefined;
+    readonly #sidebar: SidebarModule | undefined;
     readonly #teammates: TeammatesModule | undefined;
     /** The revocation signals each mobile connection already closes on. */
     readonly #mobileConnections = new WeakMap<MobileConnection, Set<AbortSignal>>();
@@ -914,8 +917,10 @@ export class ApiModule implements AgentModule {
         secretRequests?: SecretRequestsModule,
         attachments?: AttachmentsModule,
         viewers?: ViewersModule,
+        sidebar?: SidebarModule,
     ) {
         this.#viewers = viewers;
+        this.#sidebar = sidebar;
         this.#secretRequests = secretRequests;
         this.#teammates = teammates;
         this.#userEnvironment = userEnvironment;
@@ -2005,6 +2010,19 @@ export class ApiModule implements AgentModule {
                     url.pathname.slice("/v0/user-settings/".length),
                     this.#userSettings,
                 );
+                return;
+            }
+            if (
+                this.#sidebar !== undefined &&
+                (url.pathname === "/v0/sidebar" || url.pathname.startsWith("/v0/sidebar/")) &&
+                (await this.#handleSidebarRoute(
+                    ctx,
+                    request,
+                    response,
+                    url.pathname.slice("/v0/sidebar/".length),
+                    this.#sidebar,
+                ))
+            ) {
                 return;
             }
             if (request.method === "GET" && url.pathname === "/v0/profile") {
@@ -3512,6 +3530,20 @@ export class ApiModule implements AgentModule {
                         Date.now(),
                         event.owner === STANDALONE_USER_ENVIRONMENT_OWNER ? undefined : event.owner,
                     );
+                }),
+            );
+        if (this.#sidebar !== undefined)
+            this.#unsubscribe.push(
+                this.#sidebar.onEvent((_eventCtx, { owner, revision, background }) => {
+                    const append = () =>
+                        this.#journal.append(
+                            "sidebar.updated",
+                            { revision },
+                            Date.now(),
+                            owner === STANDALONE_SIDEBAR_OWNER ? undefined : owner,
+                        );
+                    if (background) this.#mutationIds.exit(append);
+                    else append();
                 }),
             );
         if (this.#userSettings !== undefined)
@@ -10692,6 +10724,44 @@ export class ApiModule implements AgentModule {
         }
     }
 
+    /** Read or change the caller's sidebar layout; false when there is no such route. */
+    async #handleSidebarRoute(
+        ctx: Context,
+        request: IncomingMessage,
+        response: ServerResponse,
+        path: string,
+        sidebar: SidebarModule,
+    ): Promise<boolean> {
+        try {
+            if (request.method === "GET" && path === "") {
+                // Capture first, so a change concurrent with the read is replayed after it.
+                const cursor = this.#journal.cursor();
+                sendJson(response, 200, { ...(await sidebar.read(ctx)), cursor });
+                return true;
+            }
+            const folder = /^folders\/([^/]+)$/.exec(path);
+            if (request.method === "GET" && folder !== null) {
+                sendJson(response, 200, await sidebar.folder(ctx, folder[1]!));
+                return true;
+            }
+            const found = sidebarRoute(request.method, path);
+            if (found === undefined) return false;
+            const body = await readJson(request, MAX_JSON_BODY_BYTES, found.route.emptyBody);
+            if (!Value.Check(found.route.schema, body)) {
+                throw invalidRequest("The sidebar change is invalid.");
+            }
+            const answer = await this.#withMutationId(
+                (body as { mutationId?: string }).mutationId,
+                async () => await found.route.run(ctx, sidebar, found.id, body),
+            );
+            sendJson(response, 200, answer);
+            return true;
+        } catch (error: unknown) {
+            if (!(error instanceof SidebarError)) throw error;
+            throw new ApiError(sidebarErrorStatus(error.code), error.code, error.message);
+        }
+    }
+
     async #handleProfilePatch(
         ctx: Context,
         request: IncomingMessage,
@@ -11442,6 +11512,9 @@ export class ApiModule implements AgentModule {
                     ? {}
                     : { collaborativeArtifacts: true }),
                 ...(this.#userEnvironment === undefined ? {} : { userEnvironment: true }),
+                ...(this.#sidebar === undefined
+                    ? {}
+                    : { sidebarLayout: true, sidebarSplits: true, sidebarFolders: true }),
                 ...(this.#attachments === undefined ? {} : { attachments: true }),
                 ...(this.#secretRequests === undefined ? {} : { artifactSecretActions: true }),
                 ...(this.#live === undefined

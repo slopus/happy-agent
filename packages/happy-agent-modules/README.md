@@ -174,6 +174,7 @@ its public methods, and its storage and event contracts.
 | [Presence](sources/presence/README.md)           | Configured versus effective availability, custom and temporary states, schedules, and status events.    |
 | [Profile](sources/profile/README.md)             | The one person this installation belongs to, and the machine that may speak for them.                   |
 | [User settings](sources/userSettings/README.md)  | Each person's opaque key-value preferences, last-write-wins per key and synced across their devices.    |
+| [Sidebar](sources/sidebar/README.md)             | Each person's own layout of pinned items and recents, apart from the order each kind keeps.             |
 | [Happy teams](sources/happyTeams/README.md)      | Reviewed standalone tools for Cloud identity, team management, and publishing server endpoints.         |
 | [Exported bots](sources/exportedBots/README.md)  | Bots people reach from Telegram or a bridge, as guests with a subtask each, let in by the Chief.        |
 

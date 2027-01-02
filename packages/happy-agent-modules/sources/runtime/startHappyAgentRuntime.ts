@@ -106,6 +106,7 @@ import { UsageModule } from "../usage/index.js";
 import { UserInputModule } from "../userInput/index.js";
 import { UserEnvironmentModule } from "../userEnvironment/index.js";
 import { UserSettingsModule } from "../userSettings/index.js";
+import { SidebarModule } from "../sidebar/index.js";
 import { TaskAutoJoinModule } from "../taskAutoJoin/index.js";
 import { TeammatesModule } from "../teammates/index.js";
 import { SurfaceAutoJoinModule } from "../surfaceAutoJoin/index.js";
@@ -233,6 +234,7 @@ export interface HappyAgentRuntimeModules {
     readonly userEnvironment: UserEnvironmentModule;
     readonly userSettings: UserSettingsModule;
     readonly surfaces: SurfacesModule;
+    readonly sidebar: SidebarModule;
     readonly feed: FeedModule;
     readonly nodeSearch: NodeSearchModule;
     readonly viewers: ViewersModule;
@@ -796,6 +798,7 @@ export async function startHappyAgentRuntime(
             team,
             globalSkills,
         );
+        const sidebar = new SidebarModule(team, bots, tasks, surfaces, artifacts);
         const secretRequests = new SecretRequestsModule(artifacts, secrets);
         const viewers = new ViewersModule();
         registerShutdown("viewers", async () => await viewers.close());
@@ -848,6 +851,7 @@ export async function startHappyAgentRuntime(
             secretRequests,
             attachments,
             viewers,
+            sidebar,
         );
         api = apiModule;
 
@@ -921,6 +925,7 @@ export async function startHappyAgentRuntime(
             userEnvironment,
             userSettings,
             surfaces,
+            sidebar,
             feed,
             nodeSearch,
             viewers,
@@ -1005,6 +1010,7 @@ export async function startHappyAgentRuntime(
             gemini,
             imageGeneration,
             feed,
+            sidebar,
             nodeSearch,
             viewers,
             compute.skillsModule,
